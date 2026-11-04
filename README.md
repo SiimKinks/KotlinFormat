@@ -1,3 +1,8 @@
+<!--suppress HtmlDeprecatedAttribute -->
+<p align="center">
+  <img src="docs/logo/logo.svg" alt="KotlinFormat" width="360">
+</p>
+
 # kotlinformat
 
 A Kotlin formatter that pairs SwiftFormat-style configurable rewrite rules with ktfmt-style deterministic layout:
