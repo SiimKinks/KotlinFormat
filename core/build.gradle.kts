@@ -21,3 +21,25 @@ dependencies {
   testImplementation(libs.truth)
   testRuntimeOnly(libs.junit.platform.launcher)
 }
+
+tasks.test {
+  useJUnitPlatform {
+    excludeTags("corpus")
+  }
+}
+
+val corpusTest by tasks.registering(Test::class) {
+  description = "Formats an external corpus: ./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]"
+  group = "verification"
+  testClassesDirs = sourceSets.test.get().output.classesDirs
+  classpath = sourceSets.test.get().runtimeClasspath
+  useJUnitPlatform {
+    includeTags("corpus")
+  }
+  systemProperty("kotlinformat.corpus", providers.gradleProperty("corpus").getOrElse(""))
+  maxHeapSize = "2g"
+  outputs.upToDateWhen { false }
+  testLogging {
+    showStandardStreams = true
+  }
+}

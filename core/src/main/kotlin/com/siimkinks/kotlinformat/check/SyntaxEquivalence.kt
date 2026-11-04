@@ -1,5 +1,6 @@
 package com.siimkinks.kotlinformat.check
 
+import com.siimkinks.kotlinformat.collapseWhitespace
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -27,7 +28,7 @@ internal object SyntaxEquivalence {
       val type = node.elementType
       when {
         type == TokenType.WHITE_SPACE -> Unit
-        type in KtTokens.COMMENTS -> result += "$type:${normalizeComment(node.text)}"
+        type in KtTokens.COMMENTS -> result += "$type:${node.text.trim().collapseWhitespace()}"
         node.firstChildNode == null -> result += "$type:${node.text}"
         else -> {
           result += "$type("
@@ -44,9 +45,4 @@ internal object SyntaxEquivalence {
     return result
   }
 
-  private fun normalizeComment(text: String) = text
-    .split(whitespace)
-    .joinToString(" ")
-
-  private val whitespace = Regex("\\s+")
 }

@@ -29,8 +29,14 @@ internal class KotlinParser : AutoCloseable {
     psiFactory = KtPsiFactory(environment.project, markGenerated = false)
   }
 
-  fun parse(source: String): KtFile {
-    val file = psiFactory.createFile("Input.kt", source)
+  fun parse(source: String, isScript: Boolean = false): KtFile {
+    val file = psiFactory.createFile(
+      fileName = when {
+        isScript -> "Input.kts"
+        else -> "Input.kt"
+      },
+      text = source
+    )
     val error = PsiTreeUtil.findChildOfType(file, PsiErrorElement::class.java)
     if (error != null) {
       throw syntaxError(

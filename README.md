@@ -38,7 +38,12 @@ Exit codes: `0` success, `1` `--check` found unformatted files, `2` usage or syn
 | `core` | `KotlinFormatter` API, parser, rewrite rules, layout engine, equivalence check |
 | `cli` | Command-line entry point |
 
-## Status
 
-Skeleton. File-level layout (package, imports, blank lines between top-level elements) and one rule (`sortImports`)
-are implemented. Declarations are still emitted verbatim.
+## Testing
+
+- `./gradlew build` runs unit tests and fixtures. Each fixture in `core/src/test/resources/fixtures` must format to
+  its expected file, stay unchanged when formatted again, and format to the same output after its whitespace is
+  randomly perturbed.
+- `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories and checks
+  that formatting never fails, never changes program structure and is idempotent. It also reports which node types
+  are most often still copied through.

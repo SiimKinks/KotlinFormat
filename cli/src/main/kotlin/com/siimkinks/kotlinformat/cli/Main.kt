@@ -35,7 +35,7 @@ internal fun run(args: List<String>): Int {
 }
 
 private fun formatStdin(formatter: KotlinFormatter): Int = try {
-  print(formatter.format(generateSequence(::readLine).joinToString("\n")))
+  print(formatter.format(System.`in`.bufferedReader().readText()))
   0
 } catch (e: FormatException) {
   System.err.println("<stdin>:${e.message}")
@@ -52,7 +52,10 @@ private fun formatFiles(
   for (file in files) {
     val source = file.readText()
     val formatted = try {
-      formatter.format(source)
+      formatter.format(
+        source = source,
+        isScript = file.extension == "kts"
+      )
     } catch (e: FormatException) {
       System.err.println("${file.path}:${e.message}")
       failed++

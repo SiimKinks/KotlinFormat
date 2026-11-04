@@ -23,16 +23,16 @@ internal sealed interface Doc {
 
   data class Indent(val amount: Int, val doc: Doc) : Doc
 
+  /** Indents line breaks inside [doc] to the indentation of the line [doc] starts on, ignoring enclosing [Indent]s. */
+  data class AtLineIndent(val doc: Doc) : Doc
+
   data class Concat(val parts: List<Doc>) : Doc
 
-  class Group(val doc: Doc) : Doc {
-    val hasHardBreak: Boolean = doc.containsHardBreak()
-
-    override fun equals(other: Any?) = other is Group && other.doc == doc
-
-    override fun hashCode() = doc.hashCode()
-
-    override fun toString() = "Group($doc)"
+  data class Group(
+    val doc: Doc,
+    val forceBreak: Boolean = false
+  ) : Doc {
+    val hasHardBreak = forceBreak || doc.containsHardBreak()
   }
 }
 
@@ -41,6 +41,7 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
   is Doc.Verbatim -> '\n' in text
   Doc.HardLine -> true
   is Doc.Indent -> doc.containsHardBreak()
+  is Doc.AtLineIndent -> doc.containsHardBreak()
   is Doc.Concat -> parts.any(Doc::containsHardBreak)
   is Doc.Group -> hasHardBreak
 }
@@ -49,7 +50,10 @@ internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.toList())
 
 internal fun text(text: String): Doc = Doc.Text(text)
 
-internal fun group(vararg parts: Doc): Doc = Doc.Group(Doc.Concat(parts.toList()))
+internal fun group(vararg parts: Doc, forceBreak: Boolean = false): Doc = Doc.Group(
+  doc = Doc.Concat(parts.toList()),
+  forceBreak = forceBreak
+)
 
 internal fun indent(amount: Int, vararg parts: Doc): Doc = Doc.Indent(
   amount = amount,

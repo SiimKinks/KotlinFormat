@@ -3,6 +3,7 @@ package com.siimkinks.kotlinformat
 import com.siimkinks.kotlinformat.check.SyntaxEquivalence
 import com.siimkinks.kotlinformat.layout.DocBuilder
 import com.siimkinks.kotlinformat.layout.DocPrinter
+import com.siimkinks.kotlinformat.layout.Fallback
 import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.rewrite.RuleEngine
 import com.siimkinks.kotlinformat.rewrite.defaultRules
@@ -20,17 +21,39 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     rules = defaultRules.filterNot { it.id in config.disabledRules }
   )
 
-  public fun format(source: String): String {
-    val rewritten = ruleEngine.rewrite(normalizeLineEndings(source))
-    val rewrittenFile = parser.parse(rewritten)
-    val doc = DocBuilder(config).build(rewrittenFile)
-    val output = DocPrinter(maxWidth = config.maxLineLength).print(doc)
+  /** Formats [source]. Set [isScript] for `.kts` files. */
+  public fun format(source: String, isScript: Boolean = false): String = formatWithDiagnostics(
+    source = source,
+    isScript = isScript
+  ).output
+
+  internal fun formatWithDiagnostics(source: String, isScript: Boolean = false): FormatResult {
+    val rewritten = ruleEngine.rewrite(
+      source = normalizeLineEndings(source),
+      isScript = isScript
+    )
+    val rewrittenFile = parser.parse(
+      source = rewritten,
+      isScript = isScript
+    )
+    val builder = DocBuilder(
+      config = config,
+      file = rewrittenFile
+    )
+    val output = DocPrinter(maxWidth = config.maxLineLength).print(builder.build())
     val difference = SyntaxEquivalence.firstDifference(
       expected = rewrittenFile,
-      actual = parser.parse(output)
+      actual = parser.parse(
+        source = output,
+        isScript = isScript
+      )
     )
     if (difference != null) throw FormatException.NonEquivalentOutput(difference)
-    return output
+    return FormatResult(
+      output = output,
+      rewritten = rewritten,
+      fallbacks = builder.fallbacks
+    )
   }
 
   override fun close() {
@@ -41,3 +64,10 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     .replace("\r\n", "\n")
     .replace('\r', '\n')
 }
+
+/** [fallbacks] are the nodes emitted verbatim, as ranges in [rewritten]. */
+internal data class FormatResult(
+  val output: String,
+  val rewritten: String,
+  val fallbacks: List<Fallback>
+)

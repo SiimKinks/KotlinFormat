@@ -1,13 +1,13 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
+import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtImportDirective
 
-/** Sorts imports lexicographically and removes exact duplicates. Leaves import lists containing comments alone. */
+/** Sorts imports lexicographically and removes duplicates. Leaves import lists containing comments alone. */
 internal object SortImportsRule : Rule {
   override val id = "sortImports"
 
@@ -17,11 +17,11 @@ internal object SortImportsRule : Rule {
     if (imports.isEmpty() || PsiTreeUtil.findChildOfType(importList, PsiComment::class.java) != null) {
       return emptyList()
     }
-    val sorted = imports
-      .map(KtImportDirective::getText)
+    val current = imports.map { it.text.collapseWhitespace() }
+    val sorted = current
       .distinct()
       .sorted()
-    if (sorted == imports.map(KtImportDirective::getText)) return emptyList()
+    if (sorted == current) return emptyList()
     return listOf(
       TextEdit(
         start = importList.textRange.startOffset,

@@ -20,6 +20,7 @@ internal class DocPrinter(private val maxWidth: Int) {
     val out = StringBuilder()
     var column = 0
     var pendingIndent = 0
+    var lineIndent = 0
     val stack = ArrayDeque<Command>()
     stack.addLast(
       Command(
@@ -49,6 +50,7 @@ internal class DocPrinter(private val maxWidth: Int) {
       out.append('\n')
       column = 0
       pendingIndent = indent
+      lineIndent = indent
     }
 
     while (stack.isNotEmpty()) {
@@ -64,6 +66,13 @@ internal class DocPrinter(private val maxWidth: Int) {
         is Doc.Indent -> stack.addLast(
           Command(
             indent = command.indent + current.amount,
+            mode = command.mode,
+            doc = current.doc
+          )
+        )
+        is Doc.AtLineIndent -> stack.addLast(
+          Command(
+            indent = lineIndent,
             mode = command.mode,
             doc = current.doc
           )
@@ -119,6 +128,7 @@ internal class DocPrinter(private val maxWidth: Int) {
         }
         Doc.HardLine -> return true
         is Doc.Indent -> pending.addLast(mode to current.doc)
+        is Doc.AtLineIndent -> pending.addLast(mode to current.doc)
         is Doc.Concat -> current.parts
           .asReversed()
           .forEach { pending.addLast(mode to it) }
