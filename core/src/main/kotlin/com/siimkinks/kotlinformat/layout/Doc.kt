@@ -1,0 +1,63 @@
+package com.siimkinks.kotlinformat.layout
+
+/**
+ * Layout document in the Wadler/Oppen style. A [Group] is printed flat when it fits in the remaining width,
+ * otherwise every [Line] directly inside it breaks.
+ */
+internal sealed interface Doc {
+  /** Single-line text. */
+  data class Text(val text: String) : Doc {
+    init {
+      require('\n' !in text) { "Text must not contain line breaks, use Verbatim" }
+    }
+  }
+
+  /** Text printed exactly as given, including line breaks, such as multi-line string literals. */
+  data class Verbatim(val text: String) : Doc
+
+  /** A possible line break. Printed as [flat] when its group fits, otherwise as a newline plus indentation. */
+  data class Line(val flat: String = " ") : Doc
+
+  /** A mandatory line break. Forces every enclosing group to break. */
+  data object HardLine : Doc
+
+  data class Indent(val amount: Int, val doc: Doc) : Doc
+
+  data class Concat(val parts: List<Doc>) : Doc
+
+  class Group(val doc: Doc) : Doc {
+    val hasHardBreak: Boolean = doc.containsHardBreak()
+
+    override fun equals(other: Any?) = other is Group && other.doc == doc
+
+    override fun hashCode() = doc.hashCode()
+
+    override fun toString() = "Group($doc)"
+  }
+}
+
+internal fun Doc.containsHardBreak(): Boolean = when (this) {
+  is Doc.Text, is Doc.Line -> false
+  is Doc.Verbatim -> '\n' in text
+  Doc.HardLine -> true
+  is Doc.Indent -> doc.containsHardBreak()
+  is Doc.Concat -> parts.any(Doc::containsHardBreak)
+  is Doc.Group -> hasHardBreak
+}
+
+internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.toList())
+
+internal fun text(text: String): Doc = Doc.Text(text)
+
+internal fun group(vararg parts: Doc): Doc = Doc.Group(Doc.Concat(parts.toList()))
+
+internal fun indent(amount: Int, vararg parts: Doc): Doc = Doc.Indent(
+  amount = amount,
+  doc = Doc.Concat(parts.toList())
+)
+
+internal val line: Doc = Doc.Line()
+
+internal val softLine: Doc = Doc.Line(flat = "")
+
+internal val blankLine: Doc = Doc.Concat(listOf(Doc.HardLine, Doc.HardLine))

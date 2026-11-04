@@ -1,0 +1,136 @@
+package com.siimkinks.kotlinformat.layout
+
+/** Prints a [Doc] within [maxWidth] columns. Never emits trailing whitespace. */
+internal class DocPrinter(private val maxWidth: Int) {
+  private enum class Mode { FLAT, BREAK }
+
+  private class Command(
+    val indent: Int,
+    val mode: Mode,
+    val doc: Doc
+  ) {
+    fun with(doc: Doc) = Command(
+      indent = indent,
+      mode = mode,
+      doc = doc
+    )
+  }
+
+  fun print(doc: Doc): String {
+    val out = StringBuilder()
+    var column = 0
+    var pendingIndent = 0
+    val stack = ArrayDeque<Command>()
+    stack.addLast(
+      Command(
+        indent = 0,
+        mode = Mode.BREAK,
+        doc = doc
+      )
+    )
+
+    fun write(value: String) {
+      if (value.isEmpty()) return
+      if (pendingIndent > 0) {
+        repeat(pendingIndent) { out.append(' ') }
+        column = pendingIndent
+        pendingIndent = 0
+      }
+      out.append(value)
+      val lastBreak = value.lastIndexOf('\n')
+      column = when {
+        lastBreak < 0 -> column + value.length
+        else -> value.length - lastBreak - 1
+      }
+    }
+
+    fun newline(indent: Int) {
+      while (out.isNotEmpty() && out.last() == ' ') out.setLength(out.length - 1)
+      out.append('\n')
+      column = 0
+      pendingIndent = indent
+    }
+
+    while (stack.isNotEmpty()) {
+      val command = stack.removeLast()
+      when (val current = command.doc) {
+        is Doc.Text -> write(current.text)
+        is Doc.Verbatim -> write(current.text)
+        is Doc.Line -> when (command.mode) {
+          Mode.FLAT -> write(current.flat)
+          Mode.BREAK -> newline(command.indent)
+        }
+        Doc.HardLine -> newline(command.indent)
+        is Doc.Indent -> stack.addLast(
+          Command(
+            indent = command.indent + current.amount,
+            mode = command.mode,
+            doc = current.doc
+          )
+        )
+        is Doc.Concat -> current.parts
+          .asReversed()
+          .forEach { stack.addLast(command.with(it)) }
+        is Doc.Group -> {
+          val flat = command.mode == Mode.FLAT || !current.hasHardBreak && fits(
+            doc = current.doc,
+            rest = stack,
+            width = maxWidth - maxOf(column, pendingIndent)
+          )
+          stack.addLast(
+            Command(
+              indent = command.indent,
+              mode = when {
+                flat -> Mode.FLAT
+                else -> Mode.BREAK
+              },
+              doc = current.doc
+            )
+          )
+        }
+      }
+    }
+    return out.toString()
+  }
+
+  /** Whether [doc] printed flat, followed by the rest of the line, fits in [width] columns. */
+  private fun fits(doc: Doc, rest: ArrayDeque<Command>, width: Int): Boolean {
+    var remaining = width
+    val pending = ArrayDeque<Pair<Mode, Doc>>()
+    pending.addLast(Mode.FLAT to doc)
+    var restIndex = rest.lastIndex
+    while (remaining >= 0) {
+      if (pending.isEmpty()) {
+        if (restIndex < 0) return true
+        val next = rest[restIndex--]
+        pending.addLast(next.mode to next.doc)
+      }
+      val (mode, current) = pending.removeLast()
+      when (current) {
+        is Doc.Text -> remaining -= current.text.length
+        is Doc.Verbatim -> {
+          val firstBreak = current.text.indexOf('\n')
+          if (firstBreak >= 0) return remaining >= firstBreak
+          remaining -= current.text.length
+        }
+        is Doc.Line -> when (mode) {
+          Mode.FLAT -> remaining -= current.flat.length
+          Mode.BREAK -> return true
+        }
+        Doc.HardLine -> return true
+        is Doc.Indent -> pending.addLast(mode to current.doc)
+        is Doc.Concat -> current.parts
+          .asReversed()
+          .forEach { pending.addLast(mode to it) }
+        is Doc.Group -> {
+          val groupMode = when {
+            current.hasHardBreak -> Mode.BREAK
+            else -> mode
+          }
+          pending.addLast(groupMode to current.doc)
+        }
+      }
+    }
+    return false
+  }
+}
