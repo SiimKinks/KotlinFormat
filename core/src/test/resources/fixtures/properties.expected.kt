@@ -32,5 +32,7 @@ class Environment {
   val items: List<String>
     field = mutableListOf()
 
-  val lazyValue by lazy { compute() }
+  val lazyValue by lazy {
+    compute()
+  }
 }

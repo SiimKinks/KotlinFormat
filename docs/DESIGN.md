@@ -161,6 +161,16 @@ Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`
 
 Sorts imports lexicographically and removes duplicates. Import lists containing comments are left alone.
 
+### `clarifyingParentheses`
+
+Wraps every `&&` operand of `||` in parentheses, so precedence is visible without knowing that `&&` binds tighter.
+The parentheses change no meaning, and Android Studio's inspections don't warn about them as redundant.
+
+```kotlin
+val ok = a && b || c            →  val ok = (a && b) || c
+val any = a && b || c && d      →  val any = (a && b) || (c && d)
+```
+
 ## Layout
 
 ### Blank lines and bodies
@@ -287,7 +297,9 @@ class Environment {
   val items: List<String>
     field = mutableListOf()
 
-  val lazyValue by lazy { compute() }
+  val lazyValue by lazy {
+    compute()
+  }
 }
 ```
 
@@ -320,8 +332,9 @@ The first link may stay on a plain name or `this` receiver when the line so far,
 than the continuation indent and the call's arguments fit there. What counts is the whole line, not the receiver:
 after `val names = ` the line is long enough to break.
 
-When the receiver is a call whose arguments break, every link starts its own line at the column of the call's `)`,
-as in SwiftFormat. The arguments keep their normal indentation, whatever comes before the call.
+When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
+starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
+whatever comes before the call.
 
 ```kotlin
 val names = users
@@ -387,15 +400,56 @@ val user = findUserById(
 ?: return
 ```
 
-### Lambdas
+### Logical operators
 
-A lambda stays on one line when it fits and has one statement. Otherwise its body goes on its own lines. An empty
-lambda is `{}`. Parameters are separated by `, `, destructured ones as `(key, value)`, and a label stays attached to
-the brace (`label@{`).
+`&&` and `||` stay on one line when they fit. Otherwise the line breaks after every `&&` and `||`, and the operands
+that follow are indented like chain links. Mixed chains break all their operators at one level. Operands in parentheses
+break whenever the chain breaks, with every operand inside on its own line at one indent. A first operand `(…)`
+indents its inside one extra level, so its `)` lines up with the operands that follow. Unlike `.`, `?.` and
+`?:`, which start a line, these operators end one, as in ktlint, ktfmt and IntelliJ's default Kotlin style.
 
 ```kotlin
-user?.let { save(it) }
-items.fold(0) { acc, item -> acc + item.count }
+val enabled = featureFlags.isEnabled(FEATURE_NEW_CHECKOUT) &&
+  user.hasCompletedOnboarding &&
+  !user.isBlocked &&
+  cart.isNotEmpty()
+val valid = (
+    user.active &&
+    user.verified &&
+    user.email.endsWith("@example.com")
+  ) ||
+  user.isAdmin ||
+  user.hasRole(Role.OWNER)
+val middle = user.isAdmin ||
+  (
+    user.active &&
+    user.verified &&
+    user.email.endsWith("@example.com") &&
+    user.createdAt > threshold
+  )
+```
+
+### Lambdas
+
+A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
+that does work always goes on its own lines: one that calls something not reached through a parameter
+(`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). Bodies with more than one
+statement, or that don't fit, also break. An empty lambda is `{}`. Parameters are separated by `, `, destructured ones
+as `(key, value)`, and a label stays attached to the brace (`label@{`). A trailing lambda goes on its own lines whenever
+the call's arguments break, so its body never hides behind a multi-line argument list. A comment on the `{` line stays
+there and keeps the body broken. A body that is a single `&&` or `||` expression breaks after every operator when the
+lambda breaks.
+
+```kotlin
+val names = items.map { it.name }
+val total = items.fold(0) { acc, item -> acc + item.count }
+val any = items.any { it.id == selectedId }
+val user = withContext(Dispatchers.IO) {
+  database.load(key)
+}
+user?.let {
+  save(it)
+}
 listOf(1, 2, 3).forEach { value ->
   println(value)
   println(value * 2)
@@ -403,6 +457,20 @@ listOf(1, 2, 3).forEach { value ->
 items.forEach label@{
   if (it.skip) return@label
   process(it)
+}
+dialog(
+  title = "Delete",
+  message = "Are you sure?"
+) { confirmed ->
+  if (confirmed) delete()
+}
+items.forEach { item -> // log every item
+  log(item)
+}
+items.filter {
+  it.active &&
+    it.verified &&
+    it.email.endsWith("@example.com")
 }
 ```
 

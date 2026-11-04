@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite
 
 import com.siimkinks.kotlinformat.FormatConfig
+import com.siimkinks.kotlinformat.rewrite.rules.ClarifyingParenthesesRule
 import com.siimkinks.kotlinformat.rewrite.rules.EmptyClassBodyRule
 import com.siimkinks.kotlinformat.rewrite.rules.ExpressionBodyRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantSemicolonsRule
@@ -16,5 +17,6 @@ internal fun defaultRules(config: FormatConfig): List<Rule> = listOf(
     explicitApi = config.explicitApi
   ),
   EmptyClassBodyRule,
-  SortImportsRule
+  SortImportsRule,
+  ClarifyingParenthesesRule
 )

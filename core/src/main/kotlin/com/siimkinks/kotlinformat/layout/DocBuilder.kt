@@ -124,6 +124,7 @@ internal class DocBuilder(
     is KtQualifiedExpression -> chain(node).first
     is KtBinaryExpression -> when {
       node.isElvis() -> elvis(node)
+      node.isLogical() -> logical(node)
       else -> throw Unsupported()
     }
     is KtLambdaExpression -> lambda(node)
@@ -309,7 +310,11 @@ internal class DocBuilder(
         ),
         node
       )
-      is KtTypeReference, is KtTypeConstraintList, is KtPropertyDelegate, is KtConstructorDelegationCall -> word(
+      is KtPropertyDelegate -> word(
+        delegate(node),
+        node
+      )
+      is KtTypeReference, is KtTypeConstraintList, is KtConstructorDelegationCall -> word(
         verbatim(node),
         node
       )
@@ -392,11 +397,19 @@ internal class DocBuilder(
     return Doc.Concat(parts)
   }
 
+  private fun delegate(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 2 || children[0].elementType != KtTokens.BY_KEYWORD || children[1].psi !is KtExpression) {
+      return verbatim(node)
+    }
+    return concat(text("by"), initializer(children[1]))
+  }
+
   private fun initializer(node: ASTNode): Doc {
     val expression = element(node)
     return when {
       node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
-        node.isElvis() || expression.containsHardBreak() -> concat(text(" "), expression)
+        node.isElvis() || node.isLogical() || expression.containsHardBreak() -> concat(text(" "), expression)
       else -> group(
         indent(
           config.continuationIndent,
@@ -500,17 +513,22 @@ internal class DocBuilder(
   }
 
   private fun call(node: ASTNode, argumentsId: GroupId? = null): Doc {
+    val children = node.significantChildren()
+    val id = argumentsId ?: GroupId().takeIf { children.any { it.psi is KtLambdaArgument } }
     val parts = mutableListOf<Doc>()
-    for (child in node.significantChildren()) {
+    for (child in children) {
       parts += when (child.psi) {
         is KtTypeArgumentList -> verbatim(child)
         is KtValueArgumentList -> arguments(
           node = child,
-          id = argumentsId
+          id = id
         )
         is KtLambdaArgument -> concat(
           text(" "),
-          element(child.significantChildren().single())
+          trailingLambda(
+            node = child.significantChildren().single(),
+            breakWith = id
+          )
         )
         else -> when {
           parts.isEmpty() -> element(child)
@@ -661,6 +679,7 @@ internal class DocBuilder(
 
   /** The receiver of a chain or first operand of an elvis, and the id of its argument list if it ends in one. */
   private fun head(node: ASTNode): Pair<Doc, GroupId?> {
+    if (node.isParenthesizedLogical()) return parenthesizedLogical(node)
     val children = node.significantChildren()
     if (node.psi !is KtCallExpression || children.last().psi !is KtValueArgumentList) return element(node) to null
     val id = GroupId()
@@ -731,6 +750,115 @@ internal class DocBuilder(
 
   private fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
 
+  private fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken in logicalOperators
+
+  /**
+   * `a && b || c` on one line when it fits, otherwise breaking after every `&&` and `||`, all at one indent. With
+   * [breakWith], it also breaks when that group breaks. Operands in parentheses break whenever the chain breaks, and
+   * a first one indents its inside one extra level, so its `)` lines up with the operands that follow. [nested] lays
+   * out the inside of such parentheses: operands share the enclosing indent and break with the enclosing group.
+   */
+  private fun logical(node: ASTNode, breakWith: GroupId? = null, nested: Boolean = false): Doc {
+    val operands = mutableListOf<ASTNode>()
+    val operators = mutableListOf<String>()
+    fun collect(current: ASTNode) {
+      if (!current.isLogical()) {
+        operands += current
+        return
+      }
+      val children = current.significantChildren()
+      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
+      collect(children[0])
+      operators += children[1].text
+      collect(children[2])
+    }
+    collect(node)
+    val separator = when (breakWith) {
+      null -> line
+      else -> Doc.IfGroupBreaks(
+        id = breakWith,
+        breakDoc = Doc.HardLine,
+        flatDoc = line
+      )
+    }
+    val id = GroupId()
+    val docs = operands.mapIndexed { index, operand ->
+      when {
+        operand.isParenthesizedLogical() -> parenthesizedLogical(
+          node = operand,
+          shifted = index == 0 && !nested,
+          breakWith = when {
+            nested -> breakWith
+            else -> id
+          }
+        ).first
+        else -> element(operand)
+      }
+    }
+    val first = docs.first()
+    val rest = docs.drop(1)
+    fun tail(separator: Doc) = Doc.Concat(
+      operators.mapIndexed { index, operator -> concat(text(" $operator"), separator, rest[index]) }
+    )
+    if (nested) return concat(first, tail(separator))
+    return Doc.Group(
+      doc = concat(
+        first,
+        indent(
+          config.indent,
+          tail(separator)
+        )
+      ),
+      id = id
+    )
+  }
+
+  private fun ASTNode.isParenthesizedLogical(): Boolean {
+    val children = significantChildren()
+    return psi is KtParenthesizedExpression && children.size == 3 && children[1].isLogical()
+  }
+
+  /**
+   * `(a && b)` on one line when it fits, otherwise with every operand on its own line inside the parentheses. With
+   * [shifted], the inside and `)` are indented one extra level. With [breakWith], it also breaks when that group
+   * breaks. Also returns the id of the parentheses' group.
+   */
+  private fun parenthesizedLogical(
+    node: ASTNode,
+    shifted: Boolean = false,
+    breakWith: GroupId? = null
+  ): Pair<Doc, GroupId> {
+    val id = GroupId()
+    val shift = when {
+      shifted -> config.indent
+      else -> 0
+    }
+    return Doc.Group(
+      doc = concat(
+        text("("),
+        indent(
+          config.indent + shift,
+          softLine,
+          logical(
+            node = node.significantChildren()[1],
+            breakWith = id,
+            nested = true
+          )
+        ),
+        indent(
+          shift,
+          softLine
+        ),
+        text(")")
+      ),
+      id = id,
+      breakWith = listOfNotNull(breakWith)
+    ) to id
+  }
+
+
+
+
   private fun lambdaParameters(node: ASTNode): Doc {
     if (node.comments().isNotEmpty()) return verbatim(node)
     val parameters = node
@@ -766,15 +894,42 @@ internal class DocBuilder(
     )
   }
 
-  private fun labeled(node: ASTNode): Doc {
+  private fun trailingLambda(node: ASTNode, breakWith: GroupId?): Doc = try {
+    when (node.psi) {
+      is KtLambdaExpression -> lambda(
+        node = node,
+        breakWith = breakWith
+      )
+      is KtLabeledExpression -> labeled(
+        node = node,
+        breakWith = breakWith
+      )
+      else -> element(node)
+    }
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
+  private fun labeled(node: ASTNode, breakWith: GroupId? = null): Doc {
     val children = node.significantChildren()
     if (children.size != 2 || children[0].psi !is KtContainerNode || children[1].psi !is KtLambdaExpression) {
       throw Unsupported()
     }
-    return concat(text(children[0].text), lambda(children[1]))
+    return concat(
+      text(children[0].text),
+      lambda(
+        node = children[1],
+        breakWith = breakWith
+      )
+    )
   }
 
-  private fun lambda(node: ASTNode): Doc {
+  /**
+   * With [breakWith], the body also goes on its own lines when that group, the call's arguments, breaks. A body that
+   * is a single `&&` or `||` expression breaks after every operator when the lambda breaks. A body that does work
+   * rather than compute a value from the parameters always goes on its own lines, see [isAction].
+   */
+  private fun lambda(node: ASTNode, breakWith: GroupId? = null): Doc {
     val literal = node.significantChildren().singleOrNull { it.psi is KtFunctionLiteral } ?: throw Unsupported()
     val children = literal.significantChildren()
     if (children.first().elementType != KtTokens.LBRACE || children.last().elementType != KtTokens.RBRACE) {
@@ -800,9 +955,29 @@ internal class DocBuilder(
     opening
       .filter(ASTNode::isComment)
       .forEach { header += concat(text(" "), comment(it)) }
+    val id = GroupId()
+    val single = bodyChildren
+      .drop(opening.size)
+      .singleOrNull { !it.isWhitespace && it.textLength > 0 }
+    val action = isAction(
+      expression = single?.psi as? KtExpression,
+      parameters = (literal.psi as KtFunctionLiteral).parameterNames()
+    )
     val statements = members(
       nodes = bodyChildren.drop(opening.size),
-      member = ::element
+      member = { statement ->
+        when {
+          statement == single && statement.isLogical() -> try {
+            logical(
+              node = statement,
+              breakWith = id
+            )
+          } catch (_: Unsupported) {
+            verbatim(statement)
+          }
+          else -> element(statement)
+        }
+      }
     )
     if (statements.isEmpty()) {
       return when {
@@ -811,16 +986,27 @@ internal class DocBuilder(
         else -> Doc.Concat(header + text(" }"))
       }
     }
-    return group(
-      Doc.Concat(header),
-      indent(
-        config.indent,
-        line,
-        Doc.Concat(statements)
+    val bodyLine = when (breakWith) {
+      null -> line
+      else -> Doc.IfGroupBreaks(
+        id = breakWith,
+        breakDoc = Doc.HardLine,
+        flatDoc = line
+      )
+    }
+    return Doc.Group(
+      doc = concat(
+        Doc.Concat(header),
+        indent(
+          config.indent,
+          bodyLine,
+          Doc.Concat(statements)
+        ),
+        bodyLine,
+        text("}")
       ),
-      line,
-      text("}"),
-      forceBreak = opening.isNotEmpty() || bodyChildren.any(ASTNode::endsWithLineComment)
+      forceBreak = action || opening.isNotEmpty() || bodyChildren.any(ASTNode::endsWithLineComment),
+      id = id
     )
   }
 
@@ -850,6 +1036,7 @@ internal class DocBuilder(
   private fun parenthesized(node: ASTNode): Doc {
     val children = node.significantChildren()
     if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
+    if (children[1].isLogical()) return parenthesizedLogical(node).first
     return concat(
       text("("),
       element(children[1]),
@@ -1092,3 +1279,5 @@ private val ASTNode.endsWithLineComment
   get() = generateSequence(this, ASTNode::getLastChildNode)
     .last()
     .elementType == KtTokens.EOL_COMMENT
+
+private val logicalOperators = setOf(KtTokens.ANDAND, KtTokens.OROR)

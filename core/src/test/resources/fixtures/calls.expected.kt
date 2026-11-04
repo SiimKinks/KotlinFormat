@@ -24,7 +24,9 @@ fun examples() {
     println(value)
     println(value * 2)
   }
-  user?.let { save(it) }
+  user?.let {
+    save(it)
+  }
   run {}
   items.forEach { item -> }
   items.fold(0) { acc, item -> acc + item.count }

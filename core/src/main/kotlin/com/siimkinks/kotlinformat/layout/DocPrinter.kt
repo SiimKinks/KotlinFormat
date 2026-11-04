@@ -115,11 +115,14 @@ internal class DocPrinter(private val maxWidth: Int) {
           )
         )
         is Doc.Group -> {
-          val flat = command.mode == Mode.FLAT || !current.hasHardBreak && fits(
-            doc = current.doc,
-            rest = stack,
-            width = maxWidth - maxOf(column, pendingIndent),
-            groupModes = groupModes
+          val brokenWith = current.breakWith.any { groupModes[it] == Mode.BREAK }
+          val flat = !brokenWith && (
+            command.mode == Mode.FLAT || !current.hasHardBreak && fits(
+              doc = current.doc,
+              rest = stack,
+              width = maxWidth - maxOf(column, pendingIndent),
+              groupModes = groupModes
+            )
           )
           val mode = when {
             flat -> Mode.FLAT
@@ -196,7 +199,7 @@ internal class DocPrinter(private val maxWidth: Int) {
         }
         is Doc.Group -> {
           val groupMode = when {
-            current.hasHardBreak -> Mode.BREAK
+            current.hasHardBreak || current.breakWith.any { groupModes[it] == Mode.BREAK } -> Mode.BREAK
             else -> mode
           }
           pending.addLast(groupMode to current.doc)

@@ -10,9 +10,13 @@ fun statements() {
   first()
   second()
   third()
-  run { fourth() }
+  run {
+    fourth()
+  }
   val lambda = make();
-  { kept() }
+  {
+    kept()
+  }
 }
 
 enum class Color { RED, GREEN; fun next() = GREEN }

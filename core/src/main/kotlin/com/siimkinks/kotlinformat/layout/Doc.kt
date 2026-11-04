@@ -59,10 +59,12 @@ internal sealed interface Doc {
     val flatDoc: Doc
   ) : Doc
 
+  /** Breaks when it doesn't fit, when [forceBreak] is set, or when any group in [breakWith] has broken. */
   data class Group(
     val doc: Doc,
     val forceBreak: Boolean = false,
-    val id: GroupId? = null
+    val id: GroupId? = null,
+    val breakWith: List<GroupId> = emptyList()
   ) : Doc {
     val hasHardBreak = forceBreak || doc.containsHardBreak()
   }
