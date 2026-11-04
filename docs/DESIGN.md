@@ -1,0 +1,381 @@
+# KotlinFormat design
+
+KotlinFormat pairs SwiftFormat-style rewrite rules with ktfmt-style deterministic layout. This document is the
+reference for what the formatter does and why. Change it in the same commit as any rule or layout change.
+
+## Output contract
+
+- Output depends only on the parsed code, `FormatConfig` and the formatter version. Code that differs only in
+  whitespace formats to the same output. The only parts of the input layout that survive are blank lines (capped at
+  one) and comment placement.
+- There are no hidden inputs: no locale-sensitive string operations, no hash-ordered iteration, no dependence on file
+  order or threads. Output uses `\n` line endings and ends with a single newline.
+- Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
+  `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
+  lambda changes meaning.
+
+## Pipeline
+
+1. **Parse** with the Kotlin compiler's PSI parser (`kotlin-compiler-embeddable`).
+2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, and whole
+   passes repeat until no rule makes an edit. Rules see the tree, not whitespace, and make no edits on their own
+   output.
+3. **Lay out** by converting the tree into a Wadler/Oppen-style document of text, groups, indents and possible line
+   breaks, then printing it within the line width. The original whitespace is ignored.
+4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace.
+
+### Safety checks
+
+- A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The
+  tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`.
+- A rule that produces unparseable code, or removes or changes a comment, fails formatting.
+
+### Unsupported nodes
+
+Nodes without a layout yet are copied through: their original text, re-indented relative to the line they start on.
+Multi-line string literals are kept exactly. Each is recorded as a fallback, and `corpusTest` ranks them, which shows
+what to lay out next. Fallbacks are temporary and must never be relied on for canonical output.
+
+## Rewrite rules
+
+Rules run in this order. Each can be disabled through `FormatConfig.disabledRules` by its id.
+
+### `redundantSemicolons`
+
+Removes semicolons that only end a statement. One followed by more code on the same line becomes a line break.
+
+```kotlin
+init { load(); start() }    →    init {
+                                   load()
+                                   start()
+                                 }
+```
+
+Semicolons are kept in enums and `when`, and before a line starting with `{`, `(`, `[`, `++` or `--`, where removing
+them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block into a
+trailing lambda.
+
+### `expressionBody`
+
+Turns a block body that only returns a value into an expression body, for functions and getters.
+
+```kotlin
+fun one(): Int { return 1 }    →    fun one(): Int = 1
+
+val size: Int                  →    val size: Int
+  get() { return 1 }                  get() = 1
+```
+
+Only declarations with an explicit type are changed, so the declared type stays the same. A block body without a
+return type returns `Unit`, and converting it could change the type or break explicit API mode. Blocks with comments
+outside the returned expression are left alone so no comment is lost.
+
+### `redundantType`
+
+Removes a declared type that the declaration's expression infers to anyway.
+
+```kotlin
+private val retries: Int = 3          →    private val retries = 3
+private fun label(): String = "x"     →    private fun label() = "x"
+private val max: Int                 →    private val max get() = 10
+  get() = 10
+```
+
+The expression is a function's expression body, a property initializer, or the expression-body getter of a `val`
+without an initializer. The formatter has no type information, so `FormatConfig.typeInference` sets which
+expressions it trusts. Each level includes the ones before it:
+
+- `LITERALS`: a literal of exactly the declared type: `Int`, `Long`, `Double`, `Float`, `Boolean`, `Char` or
+  `String`. Always safe.
+- `NAMED_CALLS` (default): also calls whose name says what they create: a constructor of exactly the declared type,
+  or a Kotlin collection factory returning it (`emptyList`, `listOf`, `mutableMapOf`, `arrayOf` and so on). For
+  generic calls, the declared type arguments move onto the call, so the result keeps exactly the declared type.
+- `EXPRESSIONS`: also other calls, chains and references assigned to a `val` or returned from a function, as in
+  `private val names: List<String> = users.map(User::name)`. A declared supertype is replaced by the inferred type.
+
+With `FormatConfig.explicitApi` (default), only `private`, `internal` and local declarations change, because explicit
+API mode requires public and protected declarations to state their types. Turn it off for code that doesn't use
+explicit API mode.
+
+```kotlin
+private val parser: Parser = Parser()                        →  private val parser = Parser()
+private val buffer: ArrayList<Byte> = ArrayList()            →  private val buffer = ArrayList<Byte>()
+private val items: List<String> = emptyList()                →  private val items = emptyList<String>()
+private val names: MutableList<CharSequence> = mutableListOf("a")
+                                                             →  private val names = mutableListOf<CharSequence>("a")
+```
+
+A factory's type arguments are dropped instead when its arguments infer exactly the declared element types: literals
+of exactly those types, or `key to value` pairs of them for maps. Anything else keeps them, because the arguments
+would otherwise decide the type: integer literals adapt to the declared type, an invariant `MutableList<Number>`
+would become `MutableList<Int>`, and lambdas or callable references may not compile without it.
+
+```kotlin
+private val ids: List<Int> = listOf(1, 2)               →  private val ids = listOf(1, 2)
+private val limits: Map<String, Int> = mapOf("a" to 1)   →  private val limits = mapOf("a" to 1)
+private val longs: List<Long> = listOf(1, 2)            →  private val longs = listOf<Long>(1, 2)
+private val users: List<User> = listOf(user)            →  private val users = listOf<User>(user)
+```
+
+With `EXPRESSIONS`, references and calls count as inferring their own type for non-nullable element types of a
+`val`, so `listOf(user)` keeps no type arguments either.
+
+`NAMED_CALLS` trusts names, so it skips files where a name might mean something else: files that declare a function
+with the called name, explicitly import a collection factory from outside Kotlin, declare an `operator fun invoke`
+in a class with the called name, or use `*` imports. A shadowing function declared elsewhere in the same package is
+the remaining risk. The declared type must name exactly what the call creates, so these keep their types:
+
+```kotlin
+private var state: State = Idle()                    // declared base type
+private val items: Collection<String> = emptyList()  // emptyList() returns a List
+private val repo: Repo = get()                       // unknown generic function
+```
+
+These keep their types at every level:
+
+```kotlin
+private val timeout: Long = 30            // 30 alone is an Int
+private val nickname: String? = "svc"     // would become non-null
+private var value: Number = 1             // declared base type
+private val name: String by lazy { "x" }  // delegate
+private val items: List<String>           // explicit backing field: the declared type is the point
+  field = mutableListOf()
+```
+
+`EXPRESSIONS` never changes `var`s or nullable types, which later assignments may rely on. It never changes
+zero-argument calls such as `emptyList()`, whose type arguments may come only from the declared type; lambdas,
+callable references, `if`, `when`, `try` and operators, whose types may depend on the declared type or widen; or
+expressions that refer to the declaration itself, which would make inference recursive.
+
+### `emptyClassBody`
+
+Removes empty bodies from classes, interfaces, objects, companion objects and enum entries.
+
+```kotlin
+object Empty {}    →    object Empty
+```
+
+Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`.
+
+### `sortImports`
+
+Sorts imports lexicographically and removes duplicates. Import lists containing comments are left alone.
+
+## Layout
+
+### Blank lines and bodies
+
+- `package` and the import block are each followed by a blank line.
+- Consecutive blank lines collapse to one. Blank lines right after `{` and right before `}` are removed.
+- Declarations are separated by a blank line unless both are properties, destructuring declarations or type aliases.
+  Otherwise, a blank line is kept only where the input had one. A comment directly above a declaration stays attached
+  to it, so the blank line goes above the comment.
+- A body with statements always spans lines. An empty body is `{}`.
+
+```kotlin
+class Service {
+  val a = 1
+  val b = 2
+
+  fun one(): Int = 1
+
+  fun empty() {}
+}
+```
+
+### Annotations
+
+Declaration annotations each go on their own line. Parameter and constructor annotations stay inline.
+
+```kotlin
+@Suppress("unused")
+data class User @Inject constructor(@Named("id") val id: Long)
+```
+
+### Parameter lists
+
+This applies to functions and to primary and secondary constructors. A broken list puts every parameter on its own
+line, with `)` on its own line. A list breaks when it doesn't fit, or when it has two or more parameters and at least
+one of them declares more than a name and a type: a default value, an annotation, `val`/`var`, `vararg` or a function
+type. Plain `name: Type` parameters read fine inline; defaults, annotations, properties and lambdas are what make a
+list hard to scan.
+
+```kotlin
+fun sum(a: Int, b: Int) = a + b
+
+fun short(
+  a: Int,
+  b: String = "x"
+) {}
+
+class Point(
+  val x: Int,
+  val y: Int
+)
+
+fun retry(
+  times: Int,
+  block: () -> Unit
+) {}
+```
+
+Trailing commas follow `FormatConfig.trailingCommas`: with it, a broken list ends with a comma; without it, no list
+does. A list on one line never has one. The input's trailing commas are ignored, so they never decide whether a list
+breaks. The tree comparison ignores parameter-list trailing commas for this reason.
+
+Argument lists don't follow this option yet: a trailing comma in the input is kept and forces the list to break.
+
+### Class headers
+
+A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own
+line at the continuation indent. With a primary constructor that has parameters, the supertypes break exactly when
+the parameter list breaks, so the later supertypes line up under the first one after `) : `. Without one, they break
+when they don't fit.
+
+```kotlin
+class Repository(
+  private val database: Database,
+  private val cache: Cache
+) : BaseRepository(database),
+    Closeable,
+    Flushable {
+  fun flush() {}
+}
+
+class Small(val id: Long) : Base(id), Closeable
+
+object Registry : FirstVeryLongInterfaceName,
+    SecondVeryLongInterfaceName,
+    ThirdVeryLongInterfaceName,
+    FourthInterfaceName {
+  fun register() {}
+}
+```
+
+A constructor class whose header doesn't fit breaks its parameter list first, even if the parameters alone would fit
+on one line.
+
+### Properties
+
+The getter of a computed `val` stays on the property's line when it is the only accessor, has an expression body and
+no modifiers, and its first line fits there. Its continuation lines indent under the property. Otherwise accessors
+and explicit backing fields go on their own lines, indented under the property, and accessor bodies are laid out like
+function bodies.
+
+In class bodies and files, a property that always spans lines gets a blank line before and after it. That covers
+accessors on their own lines, backing fields, and bodies that always break, such as chains with several calls.
+Single-line properties stay grouped. A property that breaks only because it is too long is not separated: line
+breaks forced by width are decided while printing, after blank lines are placed.
+
+```kotlin
+class Environment {
+  val name: String = ""
+  val isSubmodule get() = !submoduleName.isNullOrEmpty()
+
+  val activeNames: List<String> get() = users
+    .filter { it.active }
+    .map(User::name)
+
+  val summary
+    get() = "Environment $name with ${submoduleDatabases.size} submodules and ${transformerElements.size} transformers"
+
+  var label: String = ""
+    set(value) {
+      field = value.trim()
+    }
+
+  val items: List<String>
+    field = mutableListOf()
+
+  val lazyValue by lazy { compute() }
+}
+```
+
+### Argument lists
+
+Argument lists follow the same rule as parameter lists. With `FormatConfig.namedArgumentsOnSeparateLines` (on by
+default), a call with more than one named argument always puts each argument on its own line.
+
+```kotlin
+render(title = "Report")
+configure(
+  name = "x",
+  enabled = true
+)
+```
+
+### Call chains
+
+In a chain with more than one call, every link from the first call on starts on its own line. Property accesses
+before the first call stay on the receiver. The first call may stay on a receiver no wider than the continuation
+indent if it fits there.
+
+```kotlin
+whenever(it.search(any())).thenReturn(Single.fromCallable { response })
+gateway
+  .searchTransactionsForAccount(
+    accountId = accountId,
+    keyword = keyword
+  )
+  .test()
+  .assertResult(QueryResult.Success)
+val short = it.map { it.name }
+  .toList()
+```
+
+### Lambdas
+
+A lambda stays on one line when it fits and has one statement. Otherwise its body goes on its own lines. An empty
+lambda is `{}`.
+
+```kotlin
+user?.let { save(it) }
+listOf(1, 2, 3).forEach { value ->
+  println(value)
+  println(value * 2)
+}
+```
+
+### Comments
+
+Comments keep their position relative to code: on their own line, or at the end of a line, including right after an
+opening brace. KDoc continuation lines are aligned to ` *`.
+
+```kotlin
+fun first() { // after brace
+  call() // trailing
+  /* own line */
+  other()
+}
+```
+
+## Roadmap
+
+- **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
+  deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
+  one, expanding `*` imports into explicit ones, or turning lambdas into callable references, belong in a separate,
+  opt-in command built on the Kotlin Analysis API. Its output would depend on the classpath, which is why it stays
+  out of formatting.
+
+## Configuration
+
+| `FormatConfig` option | Default | Effect |
+|---|---|---|
+| `maxLineLength` | 120 | Line width the layout fits within |
+| `indent` | 2 | Indentation of bodies, argument and parameter lists, and chains |
+| `continuationIndent` | 4 | Indentation of wrapped expression bodies and supertypes |
+| `namedArgumentsOnSeparateLines` | `true` | More than one named argument puts each on its own line |
+| `trailingCommas` | `false` | Broken parameter lists end with a trailing comma |
+| `typeInference` | `NAMED_CALLS` | Which expressions `redundantType` removes declared types for |
+| `explicitApi` | `true` | Public and protected declarations keep their declared types |
+| `disabledRules` | empty | Rule ids to skip |
+
+Every option changes the output in a fixed way. No option preserves the input's layout.
+
+## Testing
+
+- **Fixtures** in `core/src/test/resources/fixtures`: each `<name>.input.kt` must format to `<name>.expected.kt`, the
+  expected file must be unchanged by formatting, and it must still format to itself after its whitespace is randomly
+  perturbed outside fallbacks.
+- **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories
+  and fails on any error, structure change or non-idempotent output.

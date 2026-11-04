@@ -17,6 +17,7 @@ internal class DocPrinter(private val maxWidth: Int) {
   }
 
   fun print(doc: Doc): String {
+    val groupModes = HashMap<GroupId, Mode>()
     val out = StringBuilder()
     var column = 0
     var pendingIndent = 0
@@ -63,6 +64,15 @@ internal class DocPrinter(private val maxWidth: Int) {
           Mode.BREAK -> newline(command.indent)
         }
         Doc.HardLine -> newline(command.indent)
+        is Doc.IfBreak -> if (command.mode == Mode.BREAK) stack.addLast(command.with(current.doc))
+        is Doc.IfGroupBreaks -> stack.addLast(
+          command.with(
+            when (groupModes[current.id]) {
+              Mode.BREAK -> current.breakDoc
+              else -> current.flatDoc
+            }
+          )
+        )
         is Doc.Indent -> stack.addLast(
           Command(
             indent = command.indent + current.amount,
@@ -84,15 +94,18 @@ internal class DocPrinter(private val maxWidth: Int) {
           val flat = command.mode == Mode.FLAT || !current.hasHardBreak && fits(
             doc = current.doc,
             rest = stack,
-            width = maxWidth - maxOf(column, pendingIndent)
+            width = maxWidth - maxOf(column, pendingIndent),
+            groupModes = groupModes
           )
+          val mode = when {
+            flat -> Mode.FLAT
+            else -> Mode.BREAK
+          }
+          current.id?.let { groupModes[it] = mode }
           stack.addLast(
             Command(
               indent = command.indent,
-              mode = when {
-                flat -> Mode.FLAT
-                else -> Mode.BREAK
-              },
+              mode = mode,
               doc = current.doc
             )
           )
@@ -103,7 +116,12 @@ internal class DocPrinter(private val maxWidth: Int) {
   }
 
   /** Whether [doc] printed flat, followed by the rest of the line, fits in [width] columns. */
-  private fun fits(doc: Doc, rest: ArrayDeque<Command>, width: Int): Boolean {
+  private fun fits(
+    doc: Doc,
+    rest: ArrayDeque<Command>,
+    width: Int,
+    groupModes: Map<GroupId, Mode>
+  ): Boolean {
     var remaining = width
     val pending = ArrayDeque<Pair<Mode, Doc>>()
     pending.addLast(Mode.FLAT to doc)
@@ -127,6 +145,14 @@ internal class DocPrinter(private val maxWidth: Int) {
           Mode.BREAK -> return true
         }
         Doc.HardLine -> return true
+        is Doc.IfBreak -> if (mode == Mode.BREAK) pending.addLast(mode to current.doc)
+        is Doc.IfGroupBreaks -> pending.addLast(
+          when (groupModes[current.id]) {
+            Mode.BREAK -> mode to current.breakDoc
+            Mode.FLAT -> mode to current.flatDoc
+            null -> Mode.FLAT to current.flatDoc
+          }
+        )
         is Doc.Indent -> pending.addLast(mode to current.doc)
         is Doc.AtLineIndent -> pending.addLast(mode to current.doc)
         is Doc.Concat -> current.parts

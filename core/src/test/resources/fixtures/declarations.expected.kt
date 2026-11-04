@@ -12,15 +12,18 @@ data class User(
   val id: Long,
   val name: String = "anonymous",
   private val tags: List<String>
-) : Base(id), Comparable<User> {
-  val display: String
-    get() = "$name#$id"
+) : Base(id),
+    Comparable<User> {
+  val display: String get() = "$name#$id"
+
+  val items: List<String>
+    field = mutableListOf()
 
   var counter: Int = 0
     private set
 
   init {
-    require(id > 0);
+    require(id > 0)
     counter++
   }
 
@@ -31,9 +34,7 @@ data class User(
   override fun compareTo(other: User): Int = id.compareTo(other.id)
 
   @JvmStatic
-  fun <T : Any> T.describe(
-    prefix: String,
-  ): String {
+  fun <T : Any> T.describe(prefix: String): String {
     val text = """
       prefix=$prefix
         value=$this
@@ -53,10 +54,11 @@ interface Factory
 fun interface Callback {
   fun invoke(value: Int)
 }
-object Empty {}
+
+object Empty
 
 fun main() {
-  val user = User("x");
+  val user = User("x")
   println(user)
 }
 

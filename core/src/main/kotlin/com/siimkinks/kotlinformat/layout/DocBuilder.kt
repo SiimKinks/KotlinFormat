@@ -2,6 +2,8 @@ package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.FormatConfig
 import com.siimkinks.kotlinformat.collapseWhitespace
+import com.siimkinks.kotlinformat.parse.comments
+import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
@@ -11,32 +13,54 @@ import org.jetbrains.kotlin.lexer.KtModifierKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBackingField
 import org.jetbrains.kotlin.psi.KtBlockExpression
+import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassInitializer
+import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
+import org.jetbrains.kotlin.psi.KtDeclaration
+import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtImportList
+import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
+import org.jetbrains.kotlin.psi.KtLambdaArgument
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtModifierList
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtNullableType
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParameterList
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPrimaryConstructor
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtPropertyDelegate
+import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtScript
 import org.jetbrains.kotlin.psi.KtSecondaryConstructor
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtSuperTypeList
 import org.jetbrains.kotlin.psi.KtSuperTypeListEntry
+import org.jetbrains.kotlin.psi.KtThisExpression
+import org.jetbrains.kotlin.psi.KtThrowExpression
+import org.jetbrains.kotlin.psi.KtTypeAlias
+import org.jetbrains.kotlin.psi.KtTypeArgumentList
 import org.jetbrains.kotlin.psi.KtTypeConstraintList
 import org.jetbrains.kotlin.psi.KtTypeParameterList
 import org.jetbrains.kotlin.psi.KtTypeReference
+import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtValueArgumentList
+import org.jetbrains.kotlin.psi.KtValueArgumentName
 
 /**
  * A node emitted verbatim because its layout is not implemented yet. Offsets are in the formatted source. Multi-line
@@ -60,6 +84,7 @@ internal class DocBuilder(
   private val file: KtFile
 ) {
   private val source = file.text
+  private val parameterGroups = HashMap<ASTNode, GroupId>()
 
   val fallbacks: List<Fallback>
     field = mutableListOf()
@@ -68,7 +93,8 @@ internal class DocBuilder(
     val parts = members(
       nodes = file.node.childList(),
       member = ::element,
-      blankLineAfter = { it.psi is KtPackageDirective || it.psi is KtImportList }
+      blankLineAfter = { it.psi is KtPackageDirective || it.psi is KtImportList },
+      separateMultilineProperties = true
     )
     return when {
       parts.isEmpty() -> Doc.Concat(parts)
@@ -91,50 +117,102 @@ internal class DocBuilder(
       node = node,
       annotationsOnOwnLine = true
     )
+    is KtCallExpression -> call(node)
+    is KtQualifiedExpression -> chain(node)
+    is KtLambdaExpression -> lambda(node)
+    is KtReturnExpression, is KtThrowExpression -> jump(node)
+    is KtParenthesizedExpression -> parenthesized(node)
+    is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
+    is KtStringTemplateExpression -> string(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
     }
   }
 
+  /**
+   * Lays out a sequence of members or statements, one per line. A blank line is kept where the input had one and
+   * added between declarations unless both are properties; with [separateMultilineProperties], also around
+   * properties that span lines. Comments directly above a declaration stay attached to it.
+   */
   private fun members(
     nodes: List<ASTNode>,
     member: (ASTNode) -> Doc,
-    blankLineAfter: (ASTNode) -> Boolean = { false }
+    blankLineAfter: (ASTNode) -> Boolean = { false },
+    separateMultilineProperties: Boolean = false
   ): List<Doc> {
-    val parts = mutableListOf<Doc>()
-    var lineStart: ASTNode? = null
-    var lineEndsWithComment = false
+    val items = mutableListOf<ASTNode>()
+    val newlinesBefore = mutableListOf<Int>()
     var newlines = 0
     for (node in nodes) {
-      if (node.isWhitespace) {
-        newlines += node.text.count { it == '\n' }
-        continue
-      }
-      if (node.textLength == 0) continue
-      val sameLine = lineStart != null && !lineEndsWithComment && newlines == 0
       when {
-        sameLine && node.elementType == KtTokens.SEMICOLON -> parts += text(";")
-        sameLine && node.isComment -> parts += concat(text(" "), comment(node))
+        node.isWhitespace -> newlines += node.text.count { it == '\n' }
+        node.textLength > 0 -> {
+          items += node
+          newlinesBefore += newlines
+          newlines = 0
+        }
+      }
+    }
+
+    val docs = items.map { node ->
+      when {
+        node.isComment -> comment(node)
+        else -> member(node)
+      }
+    }
+
+    val parts = mutableListOf<Doc>()
+    var lineStart = -1
+    var lineEndsWithComment = false
+    items.forEachIndexed { index, node ->
+      val sameLine = lineStart >= 0 && !lineEndsWithComment && newlinesBefore[index] == 0
+      when {
+        sameLine && (node.elementType == KtTokens.SEMICOLON || node.isComment) -> {
+          if (node.isComment) parts += text(" ")
+          parts += docs[index]
+        }
         else -> {
-          if (lineStart != null) {
+          if (lineStart >= 0) {
+            val next = (index until items.size).firstOrNull { !items[it].isComment }
+            val blank = blankLineAfter(items[lineStart]) || newlinesBefore[index] >= 2 ||
+              next != null && needsBlankLine(
+                previous = items[lineStart],
+                previousDoc = docs[lineStart],
+                next = items[next],
+                nextDoc = docs[next],
+                separateMultilineProperties = separateMultilineProperties
+              )
             parts += when {
-              blankLineAfter(lineStart) || newlines >= 2 -> blankLine
+              blank -> blankLine
               else -> Doc.HardLine
             }
           }
-          parts += when {
-            node.isComment -> comment(node)
-            else -> member(node)
-          }
-          lineStart = node
+          parts += docs[index]
+          lineStart = index
         }
       }
       lineEndsWithComment = node.endsWithLineComment
-      newlines = 0
     }
     return parts
   }
+
+  private fun needsBlankLine(
+    previous: ASTNode,
+    previousDoc: Doc,
+    next: ASTNode,
+    nextDoc: Doc,
+    separateMultilineProperties: Boolean
+  ): Boolean {
+    val previousPsi = previous.psi
+    val nextPsi = next.psi
+    if (previousPsi !is KtDeclaration || nextPsi !is KtDeclaration) return false
+    return !(previousPsi.isGroupable && nextPsi.isGroupable) ||
+      separateMultilineProperties && (previousDoc.containsHardBreak() || nextDoc.containsHardBreak())
+  }
+
+  private val KtDeclaration.isGroupable
+    get() = this is KtProperty || this is KtDestructuringDeclaration || this is KtTypeAlias
 
   private fun declaration(node: ASTNode, annotationsOnOwnLine: Boolean): Doc {
     val significant = node
@@ -199,15 +277,23 @@ internal class DocBuilder(
         )
       }
       is KtSuperTypeList -> word(
-        superTypes(
-          node = node,
-          breakable = (node.treeParent.psi as? KtClass)?.hasPrimaryConstructor() != true
-        ),
+        superTypes(node),
         node
       )
       is KtClassBody -> word(classBody(node), node)
       is KtBlockExpression -> word(block(node), node)
-      is KtPropertyAccessor -> line(
+      is KtPropertyAccessor -> when {
+        node.isInlineGetter() -> line(inlineGetter(node), node)
+        else -> line(
+          indent(
+            config.indent,
+            Doc.HardLine,
+            accessor(node)
+          ),
+          node
+        )
+      }
+      is KtBackingField -> line(
         indent(
           config.indent,
           Doc.HardLine,
@@ -215,22 +301,68 @@ internal class DocBuilder(
         ),
         node
       )
-      is KtTypeReference, is KtTypeConstraintList, is KtPropertyDelegate, is KtBackingField,
-      is KtConstructorDelegationCall -> word(verbatim(node), node)
+      is KtTypeReference, is KtTypeConstraintList, is KtPropertyDelegate, is KtConstructorDelegationCall -> word(
+        verbatim(node),
+        node
+      )
       else -> when {
         type == KtTokens.DOT -> dot()
+        type == KtTokens.LPAR || type == KtTokens.RPAR -> attach(text(node.text), node)
         type == KtTokens.COLON -> when (next?.psi) {
           is KtSuperTypeList, is KtConstructorDelegationCall -> word(text(":"), node)
           else -> attach(text(":"), node)
         }
         previous?.elementType == KtTokens.EQ && psi is KtExpression -> when (psi.parent) {
-          is KtParameter -> word(verbatim(node), node)
+          is KtParameter -> word(element(node), node)
           else -> attach(initializer(node), node)
         }
         type == KtTokens.IDENTIFIER || type == KtTokens.EQ || type is KtKeywordToken -> word(text(node.text), node)
         else -> throw Unsupported()
       }
     }
+  }
+
+  private fun accessor(node: ASTNode): Doc = try {
+    declaration(
+      node = node,
+      annotationsOnOwnLine = false
+    )
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
+  /**
+   * The only accessor of a computed `val`: an expression-body getter with no modifiers. It stays on the property's
+   * line when its first line fits there.
+   */
+  private fun ASTNode.isInlineGetter(): Boolean {
+    val getter = psi as KtPropertyAccessor
+    val property = getter.parent as? KtProperty ?: return false
+    return getter.isGetter && getter.hasBody() && !getter.hasBlockBody() && getter.modifierList == null &&
+      property.accessors.size == 1 && property.initializer == null && !property.hasDelegate() &&
+      property.fieldDeclaration == null
+  }
+
+  private fun inlineGetter(node: ASTNode): Doc {
+    val getter = accessor(node)
+    val id = GroupId()
+    return concat(
+      Doc.Group(
+        doc = indent(
+          config.indent,
+          line
+        ),
+        id = id
+      ),
+      Doc.IfGroupBreaks(
+        id = id,
+        breakDoc = indent(
+          config.indent,
+          getter
+        ),
+        flatDoc = getter
+      )
+    )
   }
 
   private fun modifiers(node: ASTNode, annotationsOnOwnLine: Boolean): Doc {
@@ -255,7 +387,8 @@ internal class DocBuilder(
   private fun initializer(node: ASTNode): Doc {
     val expression = element(node)
     return when {
-      '\n' in node.text -> concat(text(" "), expression)
+      node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
+        expression.containsHardBreak() -> concat(text(" "), expression)
       else -> group(
         indent(
           config.continuationIndent,
@@ -267,7 +400,7 @@ internal class DocBuilder(
   }
 
   private fun parameters(node: ASTNode): Doc {
-    if (PsiTreeUtil.findChildOfType(node.psi, PsiComment::class.java) != null) return verbatim(node)
+    if (node.comments().isNotEmpty()) return verbatim(node)
     val significant = node
       .childList()
       .filterNot(ASTNode::isWhitespace)
@@ -285,18 +418,31 @@ internal class DocBuilder(
       if (index > 0) items += concat(text(","), line)
       items += parameter(parameter)
     }
-    if (trailingComma) items += text(",")
-    return group(
-      text("("),
-      indent(
-        config.indent,
+    if (config.trailingCommas) items += Doc.IfBreak(text(","))
+    return Doc.Group(
+      doc = concat(
+        text("("),
+        indent(
+          config.indent,
+          softLine,
+          Doc.Concat(items)
+        ),
         softLine,
-        Doc.Concat(items)
+        text(")")
       ),
-      softLine,
-      text(")"),
-      forceBreak = trailingComma
+      forceBreak = parameters.size >= 2 && parameters.any { (it.psi as KtParameter).declaresSomething() },
+      id = parameterGroups.getOrPut(node, ::GroupId)
     )
+  }
+
+  /** Whether the parameter has more than a name and a type, which makes a parameter list hard to scan inline. */
+  private fun KtParameter.declaresSomething(): Boolean {
+    val type = when (val element = typeReference?.typeElement) {
+      is KtNullableType -> element.innerType
+      else -> element
+    }
+    return hasDefaultValue() || hasValOrVar() || isVarArg || type is KtFunctionType ||
+      modifierList?.annotationEntries.orEmpty().isNotEmpty()
   }
 
   private fun parameter(node: ASTNode): Doc = try {
@@ -308,7 +454,15 @@ internal class DocBuilder(
     verbatim(node)
   }
 
-  private fun superTypes(node: ASTNode, breakable: Boolean): Doc {
+  /**
+   * With a primary constructor that has parameters, supertypes break exactly when its parameter list breaks.
+   * Otherwise they break when they don't fit. A broken list keeps the first supertype on the header line.
+   */
+  private fun superTypes(node: ASTNode): Doc {
+    val constructorGroup = (node.treeParent.psi as? KtClass)
+      ?.primaryConstructor
+      ?.valueParameterList
+      ?.let { parameterGroups[it.node] }
     val significant = node
       .childList()
       .filterNot(ASTNode::isWhitespace)
@@ -318,9 +472,13 @@ internal class DocBuilder(
     entries.forEachIndexed { index, entry ->
       if (index > 0) {
         items += text(",")
-        items += when {
-          breakable -> line
-          else -> text(" ")
+        items += when (constructorGroup) {
+          null -> line
+          else -> Doc.IfGroupBreaks(
+            id = constructorGroup,
+            breakDoc = Doc.HardLine,
+            flatDoc = text(" ")
+          )
         }
       }
       items += verbatim(entry)
@@ -333,33 +491,254 @@ internal class DocBuilder(
     )
   }
 
+  private fun call(node: ASTNode): Doc {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when (child.psi) {
+        is KtTypeArgumentList -> verbatim(child)
+        is KtValueArgumentList -> arguments(child)
+        is KtLambdaArgument -> concat(
+          text(" "),
+          element(child.significantChildren().single())
+        )
+        else -> when {
+          parts.isEmpty() -> element(child)
+          else -> throw Unsupported()
+        }
+      }
+    }
+    return Doc.Concat(parts)
+  }
+
+  private fun arguments(node: ASTNode): Doc {
+    val significant = node.significantChildren()
+    val arguments = significant.filter { it.psi is KtValueArgument }
+    val trailingComma = significant.size >= 2 && significant[significant.size - 2].elementType == KtTokens.COMMA
+    val commas = (arguments.size - 1).coerceAtLeast(0) + when {
+      trailingComma -> 1
+      else -> 0
+    }
+    if (significant.size != 2 + arguments.size + commas || arguments.any(ASTNode::endsWithLineComment)) {
+      return verbatim(node)
+    }
+    if (arguments.isEmpty()) return text("()")
+
+    val named = arguments.count { (it.psi as KtValueArgument).isNamed() }
+    val items = mutableListOf<Doc>()
+    arguments.forEachIndexed { index, argument ->
+      if (index > 0) items += concat(text(","), line)
+      items += argument(argument)
+    }
+    if (trailingComma) items += text(",")
+    return group(
+      text("("),
+      indent(
+        config.indent,
+        softLine,
+        Doc.Concat(items)
+      ),
+      softLine,
+      text(")"),
+      forceBreak = trailingComma || config.namedArgumentsOnSeparateLines && named > 1
+    )
+  }
+
+  private fun argument(node: ASTNode): Doc = try {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.psi is KtValueArgumentName -> text(child.text)
+        child.elementType == KtTokens.EQ -> text(" = ")
+        child.elementType == KtTokens.MUL -> text("*")
+        else -> element(child)
+      }
+    }
+    Doc.Concat(parts)
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
+  /**
+   * A receiver followed by `.` or `?.` selectors. With more than one call, each call starts on its own line; the
+   * first call may stay on a receiver no wider than the continuation indent if it fits there.
+   */
+  private fun chain(node: ASTNode): Doc {
+    val links = mutableListOf<Doc>()
+    val selectors = mutableListOf<ASTNode>()
+    var receiver = node
+    while (receiver.psi is KtQualifiedExpression) {
+      val children = receiver.significantChildren()
+      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
+      val (nested, operator, selector) = children
+      links.add(0, concat(text(operator.text), element(selector)))
+      selectors.add(0, selector)
+      receiver = nested
+    }
+    val firstCall = selectors.indexOfFirst { it.psi is KtCallExpression }
+    val calls = selectors.count { it.psi is KtCallExpression }
+    if (calls < 2) return Doc.Concat(listOf(element(receiver)) + links)
+
+    val prefix = listOf(element(receiver)) + links.subList(0, firstCall)
+    val shortReceiver = (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression) &&
+      receiver.textLength + selectors
+        .subList(0, firstCall)
+        .sumOf { it.textLength + 1 } <= config.continuationIndent
+    val parts = prefix.toMutableList()
+    links
+      .drop(firstCall)
+      .forEachIndexed { index, link ->
+        parts += when {
+          index == 0 && shortReceiver -> group(
+            indent(
+              config.indent,
+              softLine,
+              link
+            )
+          )
+          else -> indent(
+            config.indent,
+            Doc.HardLine,
+            link
+          )
+        }
+      }
+    return Doc.Concat(parts)
+  }
+
+  private fun lambda(node: ASTNode): Doc {
+    val literal = node.significantChildren().singleOrNull { it.psi is KtFunctionLiteral } ?: throw Unsupported()
+    val children = literal.significantChildren()
+    if (children.first().elementType != KtTokens.LBRACE || children.last().elementType != KtTokens.RBRACE) {
+      throw Unsupported()
+    }
+    val header = mutableListOf<Doc>(text("{"))
+    var body: ASTNode? = null
+    for (child in children.subList(1, children.size - 1)) {
+      when {
+        child.psi is KtParameterList -> header += concat(text(" "), verbatim(child))
+        child.elementType == KtTokens.ARROW -> header += text(" ->")
+        child.psi is KtBlockExpression -> body = child
+        else -> throw Unsupported()
+      }
+    }
+    val bodyChildren = body
+      ?.childList()
+      .orEmpty()
+    val opening = when {
+      body?.hasLineBreakBefore == false -> openingComment(bodyChildren)
+      else -> emptyList()
+    }
+    opening
+      .filter(ASTNode::isComment)
+      .forEach { header += concat(text(" "), comment(it)) }
+    val statements = members(
+      nodes = bodyChildren.drop(opening.size),
+      member = ::element
+    )
+    if (statements.isEmpty()) {
+      return when {
+        opening.isNotEmpty() -> concat(Doc.Concat(header), Doc.HardLine, text("}"))
+        header.size == 1 -> text("{}")
+        else -> Doc.Concat(header + text(" }"))
+      }
+    }
+    return group(
+      Doc.Concat(header),
+      indent(
+        config.indent,
+        line,
+        Doc.Concat(statements)
+      ),
+      line,
+      text("}"),
+      forceBreak = opening.isNotEmpty() || bodyChildren.any(ASTNode::endsWithLineComment)
+    )
+  }
+
+  /** A comment on the same line as an opening brace, returned with any whitespace before it. */
+  private fun openingComment(inner: List<ASTNode>): List<ASTNode> {
+    val first = inner.indexOfFirst { !it.isWhitespace }
+    val leading = inner.take(first.coerceAtLeast(0))
+    return when {
+      first < 0 || !inner[first].isComment || leading.any { '\n' in it.text } -> emptyList()
+      else -> inner.take(first + 1)
+    }
+  }
+
+  private fun jump(node: ASTNode): Doc {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.elementType is KtKeywordToken -> text(child.text)
+        child.psi is KtLabelReferenceExpression || child.elementType == KtNodeTypes.LABEL_QUALIFIER -> text(child.text)
+        else -> concat(text(" "), element(child))
+      }
+    }
+    return Doc.Concat(parts)
+  }
+
+  private fun parenthesized(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
+    return concat(
+      text("("),
+      element(children[1]),
+      text(")")
+    )
+  }
+
+  private fun atom(node: ASTNode): Doc = when {
+    node.text.any(Char::isWhitespace) -> throw Unsupported()
+    else -> text(node.text)
+  }
+
+  private fun string(node: ASTNode): Doc = when {
+    PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> throw Unsupported()
+    '\n' in node.text -> Doc.Verbatim(node.text)
+    else -> text(node.text)
+  }
+
   private fun classBody(node: ASTNode): Doc {
     val children = node.childList()
     if (children.any { it.psi is KtEnumEntry }) return verbatim(node)
     return braces(
       node = node,
-      member = ::element
+      declarations = true
     )
   }
 
   private fun block(node: ASTNode): Doc = braces(
     node = node,
-    member = ::element
+    declarations = false
   )
 
-  private fun braces(node: ASTNode, member: (ASTNode) -> Doc): Doc {
+  private fun braces(node: ASTNode, declarations: Boolean): Doc {
     val children = node.childList()
     if (children.firstOrNull()?.elementType != KtTokens.LBRACE || children.last().elementType != KtTokens.RBRACE) {
       throw Unsupported()
     }
+    val inner = children.subList(1, children.size - 1)
+    val opening = openingComment(inner)
     val members = members(
-      nodes = children.subList(1, children.size - 1),
-      member = member
+      nodes = inner.drop(opening.size),
+      member = ::element,
+      separateMultilineProperties = declarations
+    )
+    val brace = concat(
+      text("{"),
+      Doc.Concat(
+        opening
+          .filter(ASTNode::isComment)
+          .map { concat(text(" "), comment(it)) }
+      )
     )
     return when {
-      members.isEmpty() -> text("{}")
+      members.isEmpty() && opening.isEmpty() -> text("{}")
+      members.isEmpty() -> concat(brace, Doc.HardLine, text("}"))
       else -> concat(
-        text("{"),
+        brace,
         indent(
           config.indent,
           Doc.HardLine,
@@ -382,7 +761,7 @@ internal class DocBuilder(
   }
 
   private fun imports(node: ASTNode): Doc {
-    if (PsiTreeUtil.findChildOfType(node.psi, PsiComment::class.java) != null) return verbatim(node)
+    if (node.comments().isNotEmpty()) return verbatim(node)
     val parts = mutableListOf<Doc>()
     (node.psi as KtImportList).imports.forEachIndexed { index, import ->
       if (index > 0) parts += Doc.HardLine
@@ -392,7 +771,7 @@ internal class DocBuilder(
   }
 
   private fun normalized(node: ASTNode): Doc = when {
-    PsiTreeUtil.findChildOfType(node.psi, PsiComment::class.java) != null -> verbatim(node)
+    node.comments().isNotEmpty() -> verbatim(node)
     else -> text(node.text.collapseWhitespace())
   }
 
@@ -534,6 +913,8 @@ internal class DocBuilder(
 private fun ASTNode.childList(): List<ASTNode> = generateSequence(firstChildNode, ASTNode::getTreeNext).toList()
 
 private val ASTNode.isWhitespace get() = elementType == TokenType.WHITE_SPACE
+
+private fun ASTNode.significantChildren() = childList().filterNot { it.isWhitespace || it.textLength == 0 }
 
 private val ASTNode.isComment get() = psi is PsiComment
 

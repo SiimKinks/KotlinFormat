@@ -1,7 +1,10 @@
 package com.siimkinks.kotlinformat.rewrite
 
 import com.siimkinks.kotlinformat.FormatException
+import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.KotlinParser
+import com.siimkinks.kotlinformat.parse.comments
+import org.jetbrains.kotlin.psi.KtFile
 
 /** Runs rules in their fixed order, repeating whole passes until no rule produces an edit. */
 internal class RuleEngine(
@@ -20,7 +23,7 @@ internal class RuleEngine(
       for (rule in rules) {
         val edited = text.applyEdits(rule.edits(file))
         if (edited == text) continue
-        file = try {
+        val editedFile = try {
           parser.parse(
             source = edited,
             isScript = isScript
@@ -28,6 +31,8 @@ internal class RuleEngine(
         } catch (e: FormatException.SyntaxError) {
           throw IllegalStateException("Rule '${rule.id}' produced unparseable code: ${e.message}", e)
         }
+        check(file.commentTexts() == editedFile.commentTexts()) { "Rule '${rule.id}' removed or changed a comment" }
+        file = editedFile
         text = edited
         changed = true
       }
@@ -36,3 +41,7 @@ internal class RuleEngine(
     error("Rewrite rules did not converge after $maxPasses passes")
   }
 }
+
+private fun KtFile.commentTexts() = node
+  .comments()
+  .map { it.text.trim().collapseWhitespace() }

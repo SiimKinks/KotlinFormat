@@ -31,6 +31,9 @@ cli/build/install/kotlinformat/bin/kotlinformat - < Foo.kt    # stdin to stdout
 
 Exit codes: `0` success, `1` `--check` found unformatted files, `2` usage or syntax error.
 
+See [docs/DESIGN.md](docs/DESIGN.md) for the output contract, every rewrite rule and layout decision, and
+configuration.
+
 ## Modules
 
 | Module | Contents |

@@ -1,8 +1,20 @@
 package com.siimkinks.kotlinformat.rewrite
 
+import com.siimkinks.kotlinformat.FormatConfig
+import com.siimkinks.kotlinformat.rewrite.rules.EmptyClassBodyRule
+import com.siimkinks.kotlinformat.rewrite.rules.ExpressionBodyRule
+import com.siimkinks.kotlinformat.rewrite.rules.RedundantSemicolonsRule
+import com.siimkinks.kotlinformat.rewrite.rules.RedundantTypeRule
 import com.siimkinks.kotlinformat.rewrite.rules.SortImportsRule
 
 /** Execution order is part of the output contract. Append new rules deliberately. */
-internal val defaultRules: List<Rule> = listOf(
+internal fun defaultRules(config: FormatConfig): List<Rule> = listOf(
+  RedundantSemicolonsRule,
+  ExpressionBodyRule,
+  RedundantTypeRule(
+    typeInference = config.typeInference,
+    explicitApi = config.explicitApi
+  ),
+  EmptyClassBodyRule,
   SortImportsRule
 )

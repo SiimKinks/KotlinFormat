@@ -18,7 +18,7 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
   private val parser = KotlinParser()
   private val ruleEngine = RuleEngine(
     parser = parser,
-    rules = defaultRules.filterNot { it.id in config.disabledRules }
+    rules = defaultRules(config).filterNot { it.id in config.disabledRules }
   )
 
   /** Formats [source]. Set [isScript] for `.kts` files. */

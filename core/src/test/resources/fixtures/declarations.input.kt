@@ -14,6 +14,8 @@ import com.example.Base
   val   display: String   get() = "$name#$id"
 
 
+  val items: List<String>   field = mutableListOf()
+
   var counter: Int = 0
     private set
 

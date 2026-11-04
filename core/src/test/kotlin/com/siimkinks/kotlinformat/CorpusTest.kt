@@ -55,13 +55,17 @@ class CorpusTest {
         }
       }
     }
+    val topFallbacks = fallbackCounts.entries
+      .sortedByDescending { it.value }
+      .take(15)
+      .joinToString("\n") { "  ${it.key}: ${it.value}" }
     println(
       """
       |Corpus: ${files.size} files, ${formattedBytes / 1024} KiB in $duration (unparseable: $unparseable)
       |Failures: ${failures.size}
       |${failures.take(MAX_REPORTED_FAILURES).joinToString("\n")}
       |Most common verbatim fallbacks:
-      |${fallbackCounts.entries.sortedByDescending { it.value }.take(15).joinToString("\n") { "  ${it.key}: ${it.value}" }}
+      |$topFallbacks
       """.trimMargin()
     )
     check(failures.isEmpty()) { "${failures.size} corpus files failed, see output" }

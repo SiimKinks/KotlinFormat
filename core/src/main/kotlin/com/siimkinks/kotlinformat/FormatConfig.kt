@@ -8,5 +8,19 @@ public data class FormatConfig(
   val maxLineLength: Int = 120,
   val indent: Int = 2,
   val continuationIndent: Int = 4,
+  /** Puts every argument of a call with more than one named argument on its own line. */
+  val namedArgumentsOnSeparateLines: Boolean = true,
+  /**
+   * Ends parameter lists that are broken across lines with a trailing comma. Lists on one line never have one. The
+   * input's trailing commas are ignored either way.
+   */
+  val trailingCommas: Boolean = false,
+  /** Which expressions `redundantType` may remove a declared type for. */
+  val typeInference: TypeInference = TypeInference.NAMED_CALLS,
+  /**
+   * Keeps the declared types of public and protected declarations, which explicit API mode requires. Turn off for
+   * code that doesn't use explicit API mode, such as applications, to let `redundantType` change those too.
+   */
+  val explicitApi: Boolean = true,
   val disabledRules: Set<String> = emptySet()
 )

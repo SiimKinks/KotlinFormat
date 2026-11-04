@@ -18,6 +18,9 @@ internal sealed interface Doc {
   /** A possible line break. Printed as [flat] when its group fits, otherwise as a newline plus indentation. */
   data class Line(val flat: String = " ") : Doc
 
+  /** [doc] when the enclosing group breaks, nothing when it is flat. */
+  data class IfBreak(val doc: Doc) : Doc
+
   /** A mandatory line break. Forces every enclosing group to break. */
   data object HardLine : Doc
 
@@ -28,16 +31,25 @@ internal sealed interface Doc {
 
   data class Concat(val parts: List<Doc>) : Doc
 
+  /** [IfGroupBreaks] picks its content by the mode of the group with the same [id]. */
+  data class IfGroupBreaks(
+    val id: GroupId,
+    val breakDoc: Doc,
+    val flatDoc: Doc
+  ) : Doc
+
   data class Group(
     val doc: Doc,
-    val forceBreak: Boolean = false
+    val forceBreak: Boolean = false,
+    val id: GroupId? = null
   ) : Doc {
     val hasHardBreak = forceBreak || doc.containsHardBreak()
   }
 }
 
 internal fun Doc.containsHardBreak(): Boolean = when (this) {
-  is Doc.Text, is Doc.Line -> false
+  is Doc.Text, is Doc.Line, is Doc.IfBreak -> false
+  is Doc.IfGroupBreaks -> flatDoc.containsHardBreak()
   is Doc.Verbatim -> '\n' in text
   Doc.HardLine -> true
   is Doc.Indent -> doc.containsHardBreak()
@@ -45,6 +57,9 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
   is Doc.Concat -> parts.any(Doc::containsHardBreak)
   is Doc.Group -> hasHardBreak
 }
+
+/** Identity of a [Doc.Group] that an [Doc.IfGroupBreaks] printed after it refers to. */
+internal class GroupId
 
 internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.toList())
 

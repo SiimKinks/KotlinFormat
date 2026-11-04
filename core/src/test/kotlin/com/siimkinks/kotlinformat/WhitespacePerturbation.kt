@@ -6,8 +6,8 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import kotlin.random.Random
 
 /**
- * Rewrites whitespace tokens that do not overlap [fallbacks] without changing meaning: spaces stay non-empty, line breaks stay
- * line breaks and blank lines stay blank lines.
+ * Rewrites whitespace tokens that do not overlap [fallbacks] without changing meaning: spaces stay non-empty, line
+ * breaks stay line breaks and blank lines stay blank lines.
  */
 internal fun perturbWhitespace(
   source: String,
