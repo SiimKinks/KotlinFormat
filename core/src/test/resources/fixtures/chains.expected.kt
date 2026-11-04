@@ -1,0 +1,106 @@
+package com.example.chains
+
+fun chains() {
+  val title = repository
+    .users
+    .first()
+    .name
+    .orEmpty()
+  val label = user
+    ?.profile
+    ?.displayName
+    ?: "unknown"
+  val short = user?.name ?: "unknown"
+  val city = user.address.city.name
+  val avatar = viewModel
+    .state
+    .value
+    .selectedConversation
+    .participants
+    .first()
+    .profile
+    .avatarUrl
+    ?: defaultAvatarUrlForUser
+  val upper = name
+    .trim()
+    .uppercase()
+  it.map { it.name }
+    .toList()
+  this.load()
+    .cache()
+  System
+    .currentTimeMillis()
+    .toString()
+}
+
+fun alignedArguments() {
+  val user = findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  .toDomain()
+  .validate()
+  val single = findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  .toDomain()
+  val plain = findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  val loaded = findUser(userId).toDomain()
+  findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  .toDomain()
+  save(
+    findUserById(
+      id = userId,
+      includeDeleted = false
+    )
+    .toDomain()
+  )
+  ids.map {
+    findUserById(
+      id = it,
+      includeDeleted = false
+    )
+    .toDomain()
+  }
+  val mapped = findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  .toDomain()
+  ?: fallback
+}
+
+fun elvis(): User {
+  val found = findUser(userId) ?: return
+  val user = findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  ?: return
+  val name = repository
+    .findUserById(
+      id = userId,
+      includeDeleted = false
+    )
+    ?: return
+  val cached = cache
+    .get(key)
+    ?: database.load(
+      key = key,
+      fresh = true
+    )
+    ?: network.fetch(key)
+    ?: throw IllegalStateException("missing")
+  return findUserById(
+    id = userId,
+    includeDeleted = false
+  )
+  ?: fallback
+}

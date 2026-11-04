@@ -219,11 +219,11 @@ fun retry(
 ) {}
 ```
 
-Trailing commas follow `FormatConfig.trailingCommas`: with it, a broken list ends with a comma; without it, no list
-does. A list on one line never has one. The input's trailing commas are ignored, so they never decide whether a list
-breaks. The tree comparison ignores parameter-list trailing commas for this reason.
-
-Argument lists don't follow this option yet: a trailing comma in the input is kept and forces the list to break.
+Trailing commas follow `FormatConfig.trailingCommas`, the same way in every list the formatter lays out: with it, a
+broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
+commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
+reason. Lists that are still copied through, such as type argument lists, keep the input's comma until they get a
+layout.
 
 ### Class headers
 
@@ -293,25 +293,52 @@ class Environment {
 
 ### Argument lists
 
-Argument lists follow the same rule as parameter lists. With `FormatConfig.namedArgumentsOnSeparateLines` (on by
-default), a call with more than one named argument always puts each argument on its own line.
+A call stays on one line when it fits. Otherwise every argument goes on its own line, with `)` on its own line. With
+`FormatConfig.namedArgumentsOnSeparateLines` (on by default), a call with more than one named argument always breaks.
+A trailing lambda stays after `)`, and its body breaks before the arguments do. Trailing commas follow
+`trailingCommas`, as in parameter lists.
 
 ```kotlin
 render(title = "Report")
+println(a, b)
 configure(
   name = "x",
   enabled = true
 )
+scope.launch(dispatcher, CoroutineStart.LAZY) {
+  repository.refreshEverythingFromTheNetworkAndUpdateTheLocalCache(force = true)
+}
 ```
 
 ### Call chains
 
-In a chain with more than one call, every link from the first call on starts on its own line. Property accesses
-before the first call stay on the receiver. The first call may stay on a receiver no wider than the continuation
-indent if it fits there.
+A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
+Any other chain stays on one line unless its receiver and selectors, measured up to each call's `(`, don't fit;
+then it breaks the same way. A long argument list breaks inside its parentheses instead of breaking the chain.
+
+The first link may stay on a plain name or `this` receiver when the line so far, after its indentation, is no wider
+than the continuation indent and the call's arguments fit there. What counts is the whole line, not the receiver:
+after `val names = ` the line is long enough to break.
+
+When the receiver is a call whose arguments break, every link starts its own line at the column of the call's `)`,
+as in SwiftFormat. The arguments keep their normal indentation, whatever comes before the call.
 
 ```kotlin
-whenever(it.search(any())).thenReturn(Single.fromCallable { response })
+val names = users
+  .filter { it.active }
+  .map(User::name)
+val title = repository
+  .users
+  .first()
+  .name
+  .orEmpty()
+val label = user
+  ?.profile
+  ?.displayName
+  ?: "unknown"
+val city = user.address.city.name
+it.map { it.name }
+  .toList()
 gateway
   .searchTransactionsForAccount(
     accountId = accountId,
@@ -319,8 +346,45 @@ gateway
   )
   .test()
   .assertResult(QueryResult.Success)
-val short = it.map { it.name }
-  .toList()
+System
+  .currentTimeMillis()
+  .toString()
+val user = findUserById(
+  id = userId,
+  includeDeleted = false
+)
+.toDomain()
+.validate()
+```
+
+### Elvis
+
+`a ?: b ?: c` stays on one line when it fits and its first operand is on one line. Otherwise every `?:` starts a
+line, indented like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines
+up with the first `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, the same rule
+as chain links.
+
+```kotlin
+val short = user?.name ?: "unknown"
+val cached = cache
+  .get(key)
+  ?: database.load(key)
+  ?: network.fetch(key)
+  ?: throw IllegalStateException("missing key $key")
+val avatar = viewModel
+  .state
+  .value
+  .selectedConversation
+  .participants
+  .first()
+  .profile
+  .avatarUrl
+  ?: defaultAvatarUrlForUser
+val user = findUserById(
+  id = userId,
+  includeDeleted = false
+)
+?: return
 ```
 
 ### Lambdas
@@ -353,9 +417,10 @@ fun first() { // after brace
 
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
-  one, expanding `*` imports into explicit ones, or turning lambdas into callable references, belong in a separate,
-  opt-in command built on the Kotlin Analysis API. Its output would depend on the classpath, which is why it stays
-  out of formatting.
+  one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
+  (`buildMessage(template = template, …)`, skipping varargs and Java methods), or turning lambdas into callable
+  references, belong in a separate, opt-in command built on the Kotlin Analysis API. Its output would depend on the
+  classpath, which is why it stays out of formatting.
 
 ## Configuration
 
@@ -365,7 +430,7 @@ fun first() { // after brace
 | `indent` | 2 | Indentation of bodies, argument and parameter lists, and chains |
 | `continuationIndent` | 4 | Indentation of wrapped expression bodies and supertypes |
 | `namedArgumentsOnSeparateLines` | `true` | More than one named argument puts each on its own line |
-| `trailingCommas` | `false` | Broken parameter lists end with a trailing comma |
+| `trailingCommas` | `false` | Broken parameter and argument lists end with a trailing comma |
 | `typeInference` | `NAMED_CALLS` | Which expressions `redundantType` removes declared types for |
 | `explicitApi` | `true` | Public and protected declarations keep their declared types |
 | `disabledRules` | empty | Rule ids to skip |

@@ -12,7 +12,10 @@ fun examples() {
   val names = users
     .filter { it.active }
     .map(User::name)
-  val short = it.map { it.name }
+  val long = it
+    .map { it.name }
+    .toList()
+  it.map { it.name }
     .toList()
   println("hello")
   render(title = "Report")
@@ -27,9 +30,7 @@ fun examples() {
   callback { // explain
     work()
   }
-  configure(
-    name = "x",
-  )
+  configure(name = "x")
   val query = """
     SELECT *
       FROM t

@@ -31,6 +31,27 @@ internal sealed interface Doc {
 
   data class Concat(val parts: List<Doc>) : Doc
 
+  /**
+   * [shortDoc] when the current line holds at most [maxWidth] columns after its indentation, otherwise [longDoc].
+   * Measured as if [longDoc] were chosen.
+   */
+  data class IfShortLine(
+    val maxWidth: Int,
+    val shortDoc: Doc,
+    val longDoc: Doc
+  ) : Doc
+
+  /**
+   * [flatDoc] when [measure] printed flat fits in the rest of the line and every group in [breakWith] is flat.
+   * Otherwise [breakDoc].
+   */
+  data class IfFits(
+    val measure: Doc,
+    val flatDoc: Doc,
+    val breakDoc: Doc,
+    val breakWith: List<GroupId> = emptyList()
+  ) : Doc
+
   /** [IfGroupBreaks] picks its content by the mode of the group with the same [id]. */
   data class IfGroupBreaks(
     val id: GroupId,
@@ -55,6 +76,8 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
   is Doc.Indent -> doc.containsHardBreak()
   is Doc.AtLineIndent -> doc.containsHardBreak()
   is Doc.Concat -> parts.any(Doc::containsHardBreak)
+  is Doc.IfShortLine -> shortDoc.containsHardBreak() || longDoc.containsHardBreak()
+  is Doc.IfFits -> flatDoc.containsHardBreak()
   is Doc.Group -> hasHardBreak
 }
 

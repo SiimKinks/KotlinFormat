@@ -111,16 +111,18 @@ class KotlinFormatterTest {
   }
 
   @Test
-  fun `trailing commas follow configuration only in broken parameter lists`() {
-    val source = "class Point(val x: Int, val y: Int,)\nfun single(a: Int,) = call(a, b,)\n"
+  fun `trailing commas follow configuration only in broken lists`() {
+    val source = "class Point(val x: Int, val y: Int,)\nfun single(a: Int,) = call(a, b,)\nfun named() = Point(x = 1, y = 2,)\n"
     val formatted = listOf(false, true).map { enabled ->
       KotlinFormatter(FormatConfig(trailingCommas = enabled)).use { it.format(source) }
     }
 
     assertThat(formatted)
       .containsExactly(
-        "class Point(\n  val x: Int,\n  val y: Int\n)\n\nfun single(a: Int) = call(\n  a,\n  b,\n)\n",
-        "class Point(\n  val x: Int,\n  val y: Int,\n)\n\nfun single(a: Int) = call(\n  a,\n  b,\n)\n"
+        "class Point(\n  val x: Int,\n  val y: Int\n)\n\nfun single(a: Int) = call(a, b)\n\n" +
+          "fun named() = Point(\n  x = 1,\n  y = 2\n)\n",
+        "class Point(\n  val x: Int,\n  val y: Int,\n)\n\nfun single(a: Int) = call(a, b)\n\n" +
+          "fun named() = Point(\n  x = 1,\n  y = 2,\n)\n"
       )
       .inOrder()
   }

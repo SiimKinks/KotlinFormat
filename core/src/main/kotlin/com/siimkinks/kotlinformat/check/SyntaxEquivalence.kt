@@ -1,7 +1,6 @@
 package com.siimkinks.kotlinformat.check
 
 import com.siimkinks.kotlinformat.collapseWhitespace
-import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -28,7 +27,7 @@ internal object SyntaxEquivalence {
     fun visit(node: ASTNode) {
       val type = node.elementType
       when {
-        type == TokenType.WHITE_SPACE || node.isParameterListTrailingComma() -> Unit
+        type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
         type in KtTokens.COMMENTS -> result += "$type:${node.text.trim().collapseWhitespace()}"
         node.firstChildNode == null -> result += "$type:${node.text}"
         else -> {
@@ -48,11 +47,13 @@ internal object SyntaxEquivalence {
 
 }
 
-/** Trailing commas in parameter lists follow `FormatConfig.trailingCommas` and never change meaning. */
-private fun ASTNode.isParameterListTrailingComma(): Boolean {
-  if (elementType != KtTokens.COMMA || treeParent?.elementType != KtNodeTypes.VALUE_PARAMETER_LIST) return false
+/** Trailing commas follow `FormatConfig.trailingCommas` and never change meaning. */
+private fun ASTNode.isTrailingComma(): Boolean {
+  if (elementType != KtTokens.COMMA) return false
   val next = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull {
     it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS
   }
-  return next?.elementType == KtTokens.RPAR
+  return next == null || next.elementType in listClosers
 }
+
+private val listClosers = setOf(KtTokens.RPAR, KtTokens.GT, KtTokens.RBRACKET, KtTokens.ARROW)

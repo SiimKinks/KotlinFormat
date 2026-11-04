@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtModifierKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBackingField
+import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtCallExpression
@@ -118,7 +119,11 @@ internal class DocBuilder(
       annotationsOnOwnLine = true
     )
     is KtCallExpression -> call(node)
-    is KtQualifiedExpression -> chain(node)
+    is KtQualifiedExpression -> chain(node).first
+    is KtBinaryExpression -> when {
+      node.isElvis() -> elvis(node)
+      else -> throw Unsupported()
+    }
     is KtLambdaExpression -> lambda(node)
     is KtReturnExpression, is KtThrowExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
@@ -388,7 +393,7 @@ internal class DocBuilder(
     val expression = element(node)
     return when {
       node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
-        expression.containsHardBreak() -> concat(text(" "), expression)
+        node.isElvis() || expression.containsHardBreak() -> concat(text(" "), expression)
       else -> group(
         indent(
           config.continuationIndent,
@@ -491,12 +496,15 @@ internal class DocBuilder(
     )
   }
 
-  private fun call(node: ASTNode): Doc {
+  private fun call(node: ASTNode, argumentsId: GroupId? = null): Doc {
     val parts = mutableListOf<Doc>()
     for (child in node.significantChildren()) {
       parts += when (child.psi) {
         is KtTypeArgumentList -> verbatim(child)
-        is KtValueArgumentList -> arguments(child)
+        is KtValueArgumentList -> arguments(
+          node = child,
+          id = argumentsId
+        )
         is KtLambdaArgument -> concat(
           text(" "),
           element(child.significantChildren().single())
@@ -510,7 +518,7 @@ internal class DocBuilder(
     return Doc.Concat(parts)
   }
 
-  private fun arguments(node: ASTNode): Doc {
+  private fun arguments(node: ASTNode, id: GroupId? = null): Doc {
     val significant = node.significantChildren()
     val arguments = significant.filter { it.psi is KtValueArgument }
     val trailingComma = significant.size >= 2 && significant[significant.size - 2].elementType == KtTokens.COMMA
@@ -529,17 +537,20 @@ internal class DocBuilder(
       if (index > 0) items += concat(text(","), line)
       items += argument(argument)
     }
-    if (trailingComma) items += text(",")
-    return group(
-      text("("),
-      indent(
-        config.indent,
+    if (config.trailingCommas) items += Doc.IfBreak(text(","))
+    return Doc.Group(
+      doc = concat(
+        text("("),
+        indent(
+          config.indent,
+          softLine,
+          Doc.Concat(items)
+        ),
         softLine,
-        Doc.Concat(items)
+        text(")")
       ),
-      softLine,
-      text(")"),
-      forceBreak = trailingComma || config.namedArgumentsOnSeparateLines && named > 1
+      forceBreak = config.namedArgumentsOnSeparateLines && named > 1,
+      id = id
     )
   }
 
@@ -560,51 +571,162 @@ internal class DocBuilder(
   }
 
   /**
-   * A receiver followed by `.` or `?.` selectors. With more than one call, each call starts on its own line; the
-   * first call may stay on a receiver no wider than the continuation indent if it fits there.
+   * A receiver followed by `.` or `?.` selectors. A chain with two or more calls or two or more safe calls puts every
+   * link on its own line. Any other chain does so only when its receiver and selectors, up to each call's `(`, don't
+   * fit or when the group [breakWith] breaks. The first link may stay on a plain name or `this` receiver when the line
+   * so far is no wider than the continuation indent. When the receiver is a call whose arguments break, every link
+   * starts its own line at the column of its `)`. Also returns the id of that argument list.
    */
-  private fun chain(node: ASTNode): Doc {
+  private fun chain(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId?> {
     val links = mutableListOf<Doc>()
+    val heads = mutableListOf<Doc>()
     val selectors = mutableListOf<ASTNode>()
+    var safeCalls = 0
     var receiver = node
     while (receiver.psi is KtQualifiedExpression) {
       val children = receiver.significantChildren()
       if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
       val (nested, operator, selector) = children
-      links.add(0, concat(text(operator.text), element(selector)))
+      val selectorDoc = element(selector)
+      links.add(0, concat(text(operator.text), selectorDoc))
+      heads.add(
+        0,
+        concat(
+          text(operator.text),
+          when (selector.psi) {
+            is KtCallExpression -> text(callHead(selector))
+            else -> selectorDoc
+          }
+        )
+      )
       selectors.add(0, selector)
+      if (operator.elementType == KtTokens.SAFE_ACCESS) safeCalls++
       receiver = nested
     }
-    val firstCall = selectors.indexOfFirst { it.psi is KtCallExpression }
-    val calls = selectors.count { it.psi is KtCallExpression }
-    if (calls < 2) return Doc.Concat(listOf(element(receiver)) + links)
-
-    val prefix = listOf(element(receiver)) + links.subList(0, firstCall)
-    val shortReceiver = (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression) &&
-      receiver.textLength + selectors
-        .subList(0, firstCall)
-        .sumOf { it.textLength + 1 } <= config.continuationIndent
-    val parts = prefix.toMutableList()
-    links
-      .drop(firstCall)
-      .forEachIndexed { index, link ->
-        parts += when {
-          index == 0 && shortReceiver -> group(
+    val (receiverDoc, receiverArguments) = head(receiver)
+    val simpleReceiver = receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression
+    val broken = links.mapIndexed { index, link ->
+      val brokenLink = indent(
+        config.indent,
+        Doc.HardLine,
+        link
+      )
+      when {
+        index == 0 && simpleReceiver -> Doc.IfShortLine(
+          maxWidth = config.continuationIndent,
+          shortDoc = group(
             indent(
               config.indent,
               softLine,
               link
             )
-          )
-          else -> indent(
-            config.indent,
-            Doc.HardLine,
-            link
-          )
-        }
+          ),
+          longDoc = brokenLink
+        )
+        else -> brokenLink
       }
-    return Doc.Concat(parts)
+    }
+    val calls = selectors.count { it.psi is KtCallExpression }
+    val tail = when {
+      calls >= 2 || safeCalls >= 2 -> Doc.Concat(broken)
+      else -> Doc.IfFits(
+        measure = Doc.Concat(heads),
+        flatDoc = Doc.Concat(links),
+        breakDoc = Doc.Concat(broken),
+        breakWith = listOfNotNull(breakWith)
+      )
+    }
+    return concat(
+      receiverDoc,
+      alignedAfter(
+        arguments = receiverArguments,
+        aligned = links,
+        otherwise = tail
+      )
+    ) to receiverArguments
   }
+
+  /** [aligned], each on its own line at the column of `)`, when the argument list [arguments] breaks. */
+  private fun alignedAfter(arguments: GroupId?, aligned: List<Doc>, otherwise: Doc): Doc = when (arguments) {
+    null -> otherwise
+    else -> Doc.IfGroupBreaks(
+      id = arguments,
+      breakDoc = Doc.Concat(aligned.map { concat(Doc.HardLine, it) }),
+      flatDoc = otherwise
+    )
+  }
+
+  /** The receiver of a chain or first operand of an elvis, and the id of its argument list if it ends in one. */
+  private fun head(node: ASTNode): Pair<Doc, GroupId?> {
+    val children = node.significantChildren()
+    if (node.psi !is KtCallExpression || children.last().psi !is KtValueArgumentList) return element(node) to null
+    val id = GroupId()
+    return try {
+      call(
+        node = node,
+        argumentsId = id
+      ) to id
+    } catch (_: Unsupported) {
+      verbatim(node) to null
+    }
+  }
+
+  private fun callHead(node: ASTNode): String {
+    val children = node.significantChildren()
+    val head = children
+      .takeWhile { it.psi !is KtValueArgumentList && it.psi !is KtLambdaArgument }
+      .joinToString("") { it.text }
+      .collapseWhitespace()
+    return when {
+      children.any { it.psi is KtValueArgumentList } -> "$head("
+      children.any { it.psi is KtLambdaArgument } -> "$head {"
+      else -> head
+    }
+  }
+
+  /**
+   * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines. A first operand
+   * that is a chain breaks with it. After a call whose arguments break, every `?:` starts at the column of its `)`.
+   */
+  private fun elvis(node: ASTNode): Doc {
+    val operands = mutableListOf<ASTNode>()
+    var first = node
+    while (first.isElvis()) {
+      val children = first.significantChildren()
+      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
+      operands.add(0, children[2])
+      first = children[0]
+    }
+    val id = GroupId()
+    val (firstDoc, firstArguments) = when (first.psi) {
+      is KtQualifiedExpression -> try {
+        chain(
+          node = first,
+          breakWith = id
+        )
+      } catch (_: Unsupported) {
+        verbatim(first) to null
+      }
+      else -> head(first)
+    }
+    val rest = operands.map { concat(text("?: "), element(it)) }
+    return Doc.Group(
+      doc = concat(
+        firstDoc,
+        alignedAfter(
+          arguments = firstArguments,
+          aligned = rest,
+          otherwise = indent(
+            config.indent,
+            Doc.Concat(rest.map { concat(line, it) })
+          )
+        )
+      ),
+      id = id
+    )
+  }
+
+  private fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
 
   private fun lambda(node: ASTNode): Doc {
     val literal = node.significantChildren().singleOrNull { it.psi is KtFunctionLiteral } ?: throw Unsupported()

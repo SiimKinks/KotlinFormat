@@ -90,6 +90,30 @@ internal class DocPrinter(private val maxWidth: Int) {
         is Doc.Concat -> current.parts
           .asReversed()
           .forEach { stack.addLast(command.with(it)) }
+        is Doc.IfFits -> {
+          val flat = current.breakWith.none { groupModes[it] == Mode.BREAK } && fits(
+            doc = current.measure,
+            rest = ArrayDeque(),
+            width = maxWidth - maxOf(column, pendingIndent),
+            groupModes = groupModes
+          )
+          stack.addLast(
+            command.with(
+              when {
+                flat -> current.flatDoc
+                else -> current.breakDoc
+              }
+            )
+          )
+        }
+        is Doc.IfShortLine -> stack.addLast(
+          command.with(
+            when {
+              pendingIndent == 0 && column - lineIndent <= current.maxWidth -> current.shortDoc
+              else -> current.longDoc
+            }
+          )
+        )
         is Doc.Group -> {
           val flat = command.mode == Mode.FLAT || !current.hasHardBreak && fits(
             doc = current.doc,
@@ -158,6 +182,18 @@ internal class DocPrinter(private val maxWidth: Int) {
         is Doc.Concat -> current.parts
           .asReversed()
           .forEach { pending.addLast(mode to it) }
+        is Doc.IfShortLine -> pending.addLast(mode to current.longDoc)
+        is Doc.IfFits -> when {
+          current.breakWith.any { groupModes[it] == Mode.BREAK } -> pending.addLast(mode to current.breakDoc)
+          fits(
+            doc = current.measure,
+            rest = ArrayDeque(),
+            width = remaining,
+            groupModes = groupModes
+          ) -> pending.addLast(mode to current.flatDoc)
+          mode == Mode.FLAT -> return false
+          else -> pending.addLast(mode to current.breakDoc)
+        }
         is Doc.Group -> {
           val groupMode = when {
             current.hasHardBreak -> Mode.BREAK
