@@ -27,6 +27,12 @@ fun examples() {
   user?.let { save(it) }
   run {}
   items.forEach { item -> }
+  items.fold(0) { acc, item -> acc + item.count }
+  items.map { (key, value) -> key }
+  items.forEach label@{
+    if (it.skip) return@label
+    process(it)
+  }
   callback { // explain
     work()
   }

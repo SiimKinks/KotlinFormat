@@ -390,13 +390,19 @@ val user = findUserById(
 ### Lambdas
 
 A lambda stays on one line when it fits and has one statement. Otherwise its body goes on its own lines. An empty
-lambda is `{}`.
+lambda is `{}`. Parameters are separated by `, `, destructured ones as `(key, value)`, and a label stays attached to
+the brace (`label@{`).
 
 ```kotlin
 user?.let { save(it) }
+items.fold(0) { acc, item -> acc + item.count }
 listOf(1, 2, 3).forEach { value ->
   println(value)
   println(value * 2)
+}
+items.forEach label@{
+  if (it.skip) return@label
+  process(it)
 }
 ```
 

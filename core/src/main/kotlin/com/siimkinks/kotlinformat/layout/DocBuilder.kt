@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassInitializer
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
+import org.jetbrains.kotlin.psi.KtContainerNode
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
 import org.jetbrains.kotlin.psi.KtEnumEntry
@@ -30,6 +31,7 @@ import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtImportList
 import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
+import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaArgument
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtModifierList
@@ -125,6 +127,7 @@ internal class DocBuilder(
       else -> throw Unsupported()
     }
     is KtLambdaExpression -> lambda(node)
+    is KtLabeledExpression -> labeled(node)
     is KtReturnExpression, is KtThrowExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
     is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
@@ -728,6 +731,49 @@ internal class DocBuilder(
 
   private fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
 
+  private fun lambdaParameters(node: ASTNode): Doc {
+    if (node.comments().isNotEmpty()) return verbatim(node)
+    val parameters = node
+      .significantChildren()
+      .filter { it.psi is KtParameter }
+    return Doc.Concat(
+      parameters.flatMapIndexed { index, parameter ->
+        listOfNotNull(
+          text(", ").takeIf { index > 0 },
+          lambdaParameter(parameter)
+        )
+      }
+    )
+  }
+
+  private fun lambdaParameter(node: ASTNode): Doc {
+    val destructuring = (node.psi as KtParameter).destructuringDeclaration ?: return parameter(node)
+    val type = (node.psi as KtParameter).typeReference
+    val entries = destructuring.entries.map { it.node.text.collapseWhitespace() }
+    val childCount = when (type) {
+      null -> 1
+      else -> 3
+    }
+    val supported = destructuring.node.comments().isEmpty() && entries.none { ':' in it } &&
+      node.significantChildren().size == childCount
+    if (!supported) return verbatim(node)
+    return concat(
+      text(entries.joinToString(prefix = "(", postfix = ")")),
+      when (type) {
+        null -> text("")
+        else -> text(": ${type.text.collapseWhitespace()}")
+      }
+    )
+  }
+
+  private fun labeled(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 2 || children[0].psi !is KtContainerNode || children[1].psi !is KtLambdaExpression) {
+      throw Unsupported()
+    }
+    return concat(text(children[0].text), lambda(children[1]))
+  }
+
   private fun lambda(node: ASTNode): Doc {
     val literal = node.significantChildren().singleOrNull { it.psi is KtFunctionLiteral } ?: throw Unsupported()
     val children = literal.significantChildren()
@@ -738,7 +784,7 @@ internal class DocBuilder(
     var body: ASTNode? = null
     for (child in children.subList(1, children.size - 1)) {
       when {
-        child.psi is KtParameterList -> header += concat(text(" "), verbatim(child))
+        child.psi is KtParameterList -> header += concat(text(" "), lambdaParameters(child))
         child.elementType == KtTokens.ARROW -> header += text(" ->")
         child.psi is KtBlockExpression -> body = child
         else -> throw Unsupported()
