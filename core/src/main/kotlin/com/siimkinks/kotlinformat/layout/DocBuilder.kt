@@ -6,6 +6,7 @@ import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
+import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtKeywordToken
@@ -232,7 +233,7 @@ internal class DocBuilder(
       .drop(leading.size)
       .takeLastWhile(ASTNode::isComment)
     val core = significant.subList(leading.size, significant.size - trailing.size)
-    if (core.isEmpty() || core.any(ASTNode::isComment)) throw Unsupported()
+    if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment }) throw Unsupported()
 
     val header = Header()
     core.forEachIndexed { index, child ->
@@ -244,7 +245,15 @@ internal class DocBuilder(
       )
     }
     val parts = mutableListOf<Doc>()
-    leading.forEach { parts += concat(comment(it), Doc.HardLine) }
+    leading.forEach { comment ->
+      val inline = comment.elementType == KtTokens.BLOCK_COMMENT && '\n' !in comment.text &&
+        !comment.hasLineBreakAfter
+      val separator = when {
+        inline && !annotationsOnOwnLine -> text(" ")
+        else -> Doc.HardLine
+      }
+      parts += concat(comment(comment), separator)
+    }
     parts += header.parts
     trailing.forEach { comment ->
       val separator = when {
@@ -264,6 +273,7 @@ internal class DocBuilder(
   ) {
     val type = node.elementType
     when (val psi = node.psi) {
+      is PsiComment -> word(comment(node), node)
       is KtModifierList -> prefix(
         modifiers(
           node = node,
@@ -421,40 +431,18 @@ internal class DocBuilder(
   }
 
   private fun parameters(node: ASTNode): Doc {
-    if (node.comments().isNotEmpty()) return verbatim(node)
-    val significant = node
-      .childList()
-      .filterNot(ASTNode::isWhitespace)
-    val parameters = significant.filter { it.psi is KtParameter }
-    val trailingComma = significant.size >= 2 && significant[significant.size - 2].elementType == KtTokens.COMMA
-    val commas = (parameters.size - 1).coerceAtLeast(0) + when {
-      trailingComma -> 1
-      else -> 0
-    }
-    if (significant.size != 2 + parameters.size + commas) return verbatim(node)
-    if (parameters.isEmpty()) return text("()")
-
-    val items = mutableListOf<Doc>()
-    parameters.forEachIndexed { index, parameter ->
-      if (index > 0) items += concat(text(","), line)
-      items += parameter(parameter)
-    }
-    if (config.trailingCommas) items += Doc.IfBreak(text(","))
-    return Doc.Group(
-      doc = concat(
-        text("("),
-        indent(
-          config.indent,
-          softLine,
-          Doc.Concat(items)
-        ),
-        softLine,
-        text(")")
-      ),
+    val parameters = node
+      .significantChildren()
+      .filter { it.psi is KtParameter }
+    return commaList(
+      node = node,
+      isItem = { it.psi is KtParameter },
+      item = ::parameter,
       forceBreak = parameters.size >= 2 && parameters.any { (it.psi as KtParameter).declaresSomething() },
       id = parameterGroups.getOrPut(node, ::GroupId)
     )
   }
+
 
   /** Whether the parameter has more than a name and a type, which makes a parameter list hard to scan inline. */
   private fun KtParameter.declaresSomething(): Boolean {
@@ -540,37 +528,115 @@ internal class DocBuilder(
   }
 
   private fun arguments(node: ASTNode, id: GroupId? = null): Doc {
-    val significant = node.significantChildren()
-    val arguments = significant.filter { it.psi is KtValueArgument }
-    val trailingComma = significant.size >= 2 && significant[significant.size - 2].elementType == KtTokens.COMMA
-    val commas = (arguments.size - 1).coerceAtLeast(0) + when {
-      trailingComma -> 1
-      else -> 0
-    }
-    if (significant.size != 2 + arguments.size + commas || arguments.any(ASTNode::endsWithLineComment)) {
+    val named = node
+      .significantChildren()
+      .count { (it.psi as? KtValueArgument)?.isNamed() == true }
+    return commaList(
+      node = node,
+      isItem = { it.psi is KtValueArgument },
+      item = ::argument,
+      forceBreak = config.namedArgumentsOnSeparateLines && named > 1,
+      id = id
+    )
+  }
+
+  /**
+   * `(a, b)` on one line when it fits, otherwise with every item on its own line and `)` on its own line. Comments
+   * between items keep their order and placement: an own-line comment stays on its own line, an end-of-line comment
+   * stays after its item or comma and breaks the list, and an inline `/* … */` stays attached to the item after it.
+   */
+  private fun commaList(
+    node: ASTNode,
+    isItem: (ASTNode) -> Boolean,
+    item: (ASTNode) -> Doc,
+    forceBreak: Boolean,
+    id: GroupId?
+  ): Doc {
+    val children = node.significantChildren()
+    if (children.first().elementType != KtTokens.LPAR || children.last().elementType != KtTokens.RPAR) {
       return verbatim(node)
     }
-    if (arguments.isEmpty()) return text("()")
-
-    val named = arguments.count { (it.psi as KtValueArgument).isNamed() }
-    val items = mutableListOf<Doc>()
-    arguments.forEachIndexed { index, argument ->
-      if (index > 0) items += concat(text(","), line)
-      items += argument(argument)
+    val inner = children.subList(1, children.size - 1)
+    val structure = inner.filterNot(ASTNode::isComment)
+    val items = structure.filter(isItem)
+    val wellFormed = structure.withIndex().all { (index, child) ->
+      when (index % 2) {
+        0 -> isItem(child)
+        else -> child.elementType == KtTokens.COMMA
+      }
     }
-    if (config.trailingCommas) items += Doc.IfBreak(text(","))
+    if (!wellFormed) return verbatim(node)
+    if (items.isEmpty()) {
+      return when {
+        inner.isEmpty() -> text("()")
+        else -> verbatim(node)
+      }
+    }
+
+    val parts = mutableListOf<Doc>()
+    var pendingBreak: Doc? = softLine
+    var needsNewline = false
+    var breaks = forceBreak
+    var lastItemEnd = 0
+    fun lineBreak() {
+      parts += pendingBreak ?: when {
+        needsNewline -> Doc.HardLine
+        else -> text("")
+      }
+      pendingBreak = null
+      needsNewline = false
+    }
+    inner.forEachIndexed { index, child ->
+      val next = inner.getOrNull(index + 1)
+      when {
+        isItem(child) -> {
+          lineBreak()
+          parts += item(child)
+          lastItemEnd = parts.size
+          if (child.endsWithLineComment) {
+            needsNewline = true
+            breaks = true
+          }
+        }
+        child.elementType == KtTokens.COMMA -> {
+          if (inner.drop(index + 1).none(isItem)) return@forEachIndexed
+          if (needsNewline) parts += Doc.HardLine
+          parts += text(",")
+          pendingBreak = line
+          needsNewline = false
+        }
+        child.hasLineBreakBefore -> {
+          parts += pendingBreak ?: Doc.HardLine
+          pendingBreak = null
+          parts += comment(child)
+          needsNewline = true
+          breaks = true
+        }
+        child.isInlineComment && next != null && isItem(next) -> {
+          lineBreak()
+          parts += concat(comment(child), text(" "))
+        }
+        else -> {
+          parts += concat(text(" "), comment(child))
+          if (child.elementType == KtTokens.EOL_COMMENT || child.hasLineBreakAfter) {
+            needsNewline = true
+            breaks = true
+          }
+        }
+      }
+    }
+    if (config.trailingCommas) parts.add(lastItemEnd, Doc.IfBreak(text(",")))
     return Doc.Group(
       doc = concat(
         text("("),
         indent(
           config.indent,
-          softLine,
-          Doc.Concat(items)
+          Doc.Concat(parts)
         ),
         softLine,
         text(")")
       ),
-      forceBreak = config.namedArgumentsOnSeparateLines && named > 1,
+      forceBreak = breaks,
       id = id
     )
   }
@@ -602,12 +668,21 @@ internal class DocBuilder(
     val links = mutableListOf<Doc>()
     val heads = mutableListOf<Doc>()
     val selectors = mutableListOf<ASTNode>()
+    val linkComments = mutableListOf<List<ASTNode>>()
     var safeCalls = 0
     var receiver = node
     while (receiver.psi is KtQualifiedExpression) {
       val children = receiver.significantChildren()
-      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
-      val (nested, operator, selector) = children
+      val operatorIndex = children.indexOfFirst {
+        it.elementType == KtTokens.DOT || it.elementType == KtTokens.SAFE_ACCESS
+      }
+      val supported = operatorIndex >= 1 && operatorIndex == children.size - 2 && !children.first().isComment &&
+        !children.last().isComment && children.subList(1, operatorIndex).all(ASTNode::isComment)
+      if (!supported) throw Unsupported()
+      val nested = children.first()
+      val operator = children[operatorIndex]
+      val selector = children.last()
+      linkComments.add(0, children.subList(1, operatorIndex))
       val selectorDoc = element(selector)
       links.add(0, concat(text(operator.text), selectorDoc))
       heads.add(
@@ -624,9 +699,27 @@ internal class DocBuilder(
       if (operator.elementType == KtTokens.SAFE_ACCESS) safeCalls++
       receiver = nested
     }
-    val (receiverDoc, receiverArguments) = head(receiver)
-    val simpleReceiver = receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression
-    val broken = links.mapIndexed { index, link ->
+    val (plainReceiver, receiverArguments) = head(receiver)
+    val hasComments = linkComments.any(List<ASTNode>::isNotEmpty)
+    val leading = linkComments.map { mutableListOf<Doc>() }
+    val trailing = (0..links.size).map { mutableListOf<Doc>() }
+    linkComments.forEachIndexed { index, comments ->
+      var ownLine = false
+      comments.forEach { comment ->
+        if (comment.hasLineBreakBefore) ownLine = true
+        when {
+          ownLine -> leading[index] += concat(comment(comment), Doc.HardLine)
+          else -> trailing[index] += concat(text(" "), comment(comment))
+        }
+      }
+    }
+    val receiverDoc = Doc.Concat(listOf(plainReceiver) + trailing[0])
+    val commentedLinks = links.mapIndexed { index, link ->
+      Doc.Concat(leading[index] + link + trailing[index + 1])
+    }
+    val simpleReceiver = !hasComments &&
+      (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression)
+    val broken = commentedLinks.mapIndexed { index, link ->
       val brokenLink = indent(
         config.indent,
         Doc.HardLine,
@@ -649,7 +742,7 @@ internal class DocBuilder(
     }
     val calls = selectors.count { it.psi is KtCallExpression }
     val tail = when {
-      calls >= 2 || safeCalls >= 2 -> Doc.Concat(broken)
+      calls >= 2 || safeCalls >= 2 || hasComments -> Doc.Concat(broken)
       else -> Doc.IfFits(
         measure = Doc.Concat(heads),
         flatDoc = Doc.Concat(links),
@@ -661,7 +754,7 @@ internal class DocBuilder(
       receiverDoc,
       alignedAfter(
         arguments = receiverArguments,
-        aligned = links,
+        aligned = commentedLinks,
         otherwise = tail
       )
     ) to receiverArguments
@@ -712,12 +805,19 @@ internal class DocBuilder(
    */
   private fun elvis(node: ASTNode): Doc {
     val operands = mutableListOf<ASTNode>()
+    val before = mutableListOf<List<ASTNode>>()
+    val after = mutableListOf<List<ASTNode>>()
     var first = node
     while (first.isElvis()) {
       val children = first.significantChildren()
-      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
-      operands.add(0, children[2])
-      first = children[0]
+      val operatorIndex = children.indexOfFirst { it.elementType == KtNodeTypes.OPERATION_REFERENCE }
+      val supported = operatorIndex >= 1 && !children.first().isComment && !children.last().isComment &&
+        children.subList(1, children.size - 1).all { it.isComment || it == children[operatorIndex] }
+      if (!supported) throw Unsupported()
+      operands.add(0, children.last())
+      before.add(0, children.subList(1, operatorIndex))
+      after.add(0, children.subList(operatorIndex + 1, children.size - 1))
+      first = children.first()
     }
     val id = GroupId()
     val (firstDoc, firstArguments) = when (first.psi) {
@@ -731,10 +831,36 @@ internal class DocBuilder(
       }
       else -> head(first)
     }
-    val rest = operands.map { concat(text("?: "), element(it)) }
+    val leading = operands.map { mutableListOf<Doc>() }
+    val trailing = (0..operands.size).map { mutableListOf<Doc>() }
+    before.forEachIndexed { index, comments ->
+      var ownLine = false
+      comments.forEach { comment ->
+        if (comment.hasLineBreakBefore) ownLine = true
+        when {
+          ownLine -> leading[index] += concat(comment(comment), Doc.HardLine)
+          else -> trailing[index] += concat(text(" "), comment(comment))
+        }
+      }
+    }
+    val rest = operands.mapIndexed { index, operand ->
+      val operator = when {
+        after[index].isEmpty() -> text("?: ")
+        else -> concat(
+          text("?:"),
+          commentsBefore(
+            comments = after[index],
+            separator = text(" ")
+          )
+        )
+      }
+      Doc.Concat(leading[index] + operator + element(operand) + trailing[index + 1])
+    }
+    val commented = before.any(List<ASTNode>::isNotEmpty) ||
+      after.any { comments -> !comments.all { it.isInlineComment } }
     return Doc.Group(
       doc = concat(
-        firstDoc,
+        Doc.Concat(listOf(firstDoc) + trailing[0]),
         alignedAfter(
           arguments = firstArguments,
           aligned = rest,
@@ -744,8 +870,31 @@ internal class DocBuilder(
           )
         )
       ),
+      forceBreak = commented,
       id = id
     )
+  }
+
+  /**
+   * What goes between an operator and its right operand: [separator] when there are no comments or only inline ones,
+   * which stay attached to the operand. Otherwise the comments in order, end-of-line ones on the operator's line and
+   * own-line ones on their own lines, then a line break.
+   */
+  private fun commentsBefore(comments: List<ASTNode>, separator: Doc): Doc {
+    if (comments.all { it.isInlineComment }) {
+      return Doc.Concat(listOf(separator) + comments.map { concat(comment(it), text(" ")) })
+    }
+    val parts = mutableListOf<Doc>()
+    var ownLine = false
+    comments.forEach { comment ->
+      if (comment.hasLineBreakBefore) ownLine = true
+      parts += when {
+        ownLine -> concat(Doc.HardLine, comment(comment))
+        else -> concat(text(" "), comment(comment))
+      }
+    }
+    parts += Doc.HardLine
+    return Doc.Concat(parts)
   }
 
   private fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
@@ -761,16 +910,21 @@ internal class DocBuilder(
   private fun logical(node: ASTNode, breakWith: GroupId? = null, nested: Boolean = false): Doc {
     val operands = mutableListOf<ASTNode>()
     val operators = mutableListOf<String>()
+    val operatorComments = mutableListOf<List<ASTNode>>()
     fun collect(current: ASTNode) {
       if (!current.isLogical()) {
         operands += current
         return
       }
       val children = current.significantChildren()
-      if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
-      collect(children[0])
+      val supported = children.size >= 3 && children[1].elementType == KtNodeTypes.OPERATION_REFERENCE &&
+        !children.first().isComment && !children.last().isComment &&
+        children.subList(2, children.size - 1).all(ASTNode::isComment)
+      if (!supported) throw Unsupported()
+      collect(children.first())
       operators += children[1].text
-      collect(children[2])
+      operatorComments += children.subList(2, children.size - 1)
+      collect(children.last())
     }
     collect(node)
     val separator = when (breakWith) {
@@ -798,7 +952,16 @@ internal class DocBuilder(
     val first = docs.first()
     val rest = docs.drop(1)
     fun tail(separator: Doc) = Doc.Concat(
-      operators.mapIndexed { index, operator -> concat(text(" $operator"), separator, rest[index]) }
+      operators.mapIndexed { index, operator ->
+        concat(
+          text(" $operator"),
+          commentsBefore(
+            comments = operatorComments[index],
+            separator = separator
+          ),
+          rest[index]
+        )
+      }
     )
     if (nested) return concat(first, tail(separator))
     return Doc.Group(
@@ -1131,6 +1294,7 @@ internal class DocBuilder(
   }
 
   private fun comment(node: ASTNode): Doc {
+    if (node.elementType == KtTokens.DOC_COMMENT && node.startsLine) kdoc(node.text)?.let { return it }
     val lines = node.text.lines()
     val continuation = lines
       .drop(1)
@@ -1274,6 +1438,15 @@ private fun ASTNode.significantChildren() = childList().filterNot { it.isWhitesp
 private val ASTNode.isComment get() = psi is PsiComment
 
 private val ASTNode.hasLineBreakBefore get() = treePrev?.let { it.isWhitespace && '\n' in it.text } == true
+
+private val ASTNode.startsLine
+  get() = PsiTreeUtil.prevLeaf(psi).let { it == null || it is PsiWhiteSpace && '\n' in it.text }
+
+private val ASTNode.hasLineBreakAfter get() = treeNext?.let { it.isWhitespace && '\n' in it.text } == true
+
+/** A `/* … */` comment with code on both sides on the same line. */
+private val ASTNode.isInlineComment
+  get() = elementType == KtTokens.BLOCK_COMMENT && '\n' !in text && !hasLineBreakBefore && !hasLineBreakAfter
 
 private val ASTNode.endsWithLineComment
   get() = generateSequence(this, ASTNode::getLastChildNode)

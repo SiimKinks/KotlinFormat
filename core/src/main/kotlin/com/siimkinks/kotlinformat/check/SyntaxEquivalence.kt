@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.check
 
 import com.siimkinks.kotlinformat.collapseWhitespace
+import com.siimkinks.kotlinformat.layout.kdocContent
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -28,6 +29,7 @@ internal object SyntaxEquivalence {
       val type = node.elementType
       when {
         type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
+        type == KtTokens.DOC_COMMENT -> result += "$type:${kdocContent(node.text).trim().collapseWhitespace()}"
         type in KtTokens.COMMENTS -> result += "$type:${node.text.trim().collapseWhitespace()}"
         node.firstChildNode == null -> result += "$type:${node.text}"
         else -> {

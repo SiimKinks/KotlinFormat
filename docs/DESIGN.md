@@ -476,8 +476,17 @@ items.filter {
 
 ### Comments
 
-Comments keep their position relative to code: on their own line, or at the end of a line, including right after an
-opening brace. KDoc continuation lines are aligned to ` *`.
+Comments keep their order and their placement relative to code: on their own line, at the end of a line (including
+right after an opening brace), or inline between code. The text of `//` and `/* */` comments is never changed apart
+from trailing spaces, and continuation lines that start with `*` are aligned to ` *`. KDoc is laid out (see below).
+Blank lines before comments are capped at one, like all blank lines. A block comment in front of a declaration moves
+above it; in front of a parameter it stays inline.
+
+The same rules hold inside parameter lists, argument lists, call chains and `&&`, `||` and `?:` expressions:
+
+- An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression.
+- An own-line comment stays on its own line above the item or link that follows it.
+- An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers.
 
 ```kotlin
 fun first() { // after brace
@@ -485,6 +494,48 @@ fun first() { // after brace
   /* own line */
   other()
 }
+save(
+  user, // why user
+  overwrite = true
+)
+val total = items
+  .filter { it.active } // filter first
+  .count()
+val x = a && // left
+  b
+fun <T> /* explanation */ convert(value: T, /* target */ type: KClass<T>): T
+```
+
+#### KDoc
+
+A KDoc that starts its line is laid out from its Markdown content, so its line breaks don't depend on the input:
+
+- One paragraph that fits on one line becomes `/** Text. */`. Anything else puts `/**` and `*/` on their own lines,
+  with every line in between starting with ` * `. Text after `/**` moves to the next line, and lines without `*` get
+  one, keeping indentation beyond their common indent.
+- Paragraphs are filled to the line width, with repeated spaces collapsed outside code spans. Code spans are never
+  split. A word longer than the width, such as a URL, gets a line of its own.
+- List items (`-`, `*`, `+`, `1.`, `1)`) start a new line and continue with a hanging indent under their text.
+- Each block tag (`@param`, `@return`, …) starts a new line and continues without indent. The first tag is preceded
+  by a blank line. Tags are never reordered.
+- Fenced and indented code blocks, tables, headings, block quotes and horizontal rules are kept line for line.
+- Blank lines at the start and end are removed, and runs of blank lines become one.
+
+A KDoc that the layout can't read safely is only aligned like a block comment: banners (`/***`, `**/`), code spans
+or fences left open, and KDoc after code on the same line.
+
+```kotlin
+/**
+ * Returns `true` if this channel was closed by an invocation of [close] or its receiving side was
+ * [cancelled][ReceiveChannel.cancel]. This means that calling [send] will result in an exception.
+ *
+ * - `local` cache, which is fast but may be stale when the remote changed recently and the sync job hasn't run yet
+ * - remote
+ *
+ * @param force whether to skip the cache even when it is fresh, which is useful in tests and when the user pulls to
+ * refresh
+ * @return the loaded users
+ */
 ```
 
 ## Roadmap
