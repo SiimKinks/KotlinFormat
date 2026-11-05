@@ -232,7 +232,7 @@ fun retry(
 Trailing commas follow `FormatConfig.trailingCommas`, the same way in every list the formatter lays out: with it, a
 broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
-reason. Lists that are still copied through, such as type argument lists, keep the input's comma until they get a
+reason. Lists that are still copied through, such as annotation arguments, keep the input's comma until they get a
 layout.
 
 ### Class headers
@@ -300,6 +300,76 @@ class Environment {
   val lazyValue by lazy {
     compute()
   }
+}
+```
+
+A property initializer that is a call stays on the `=` line when the call up to its `(` or `{` fits there. Otherwise
+the call moves to the next line at the continuation indent, so a long declared type doesn't push the call's type
+arguments or arguments apart. The move is a last resort: when a list earlier on the line, such as the arguments of a
+call whose trailing lambda starts with the property, measures whether it fits, the call counts as staying on the `=`
+line, so that list breaks first.
+
+```kotlin
+val registry: MutableMap<Class<out ViewModel>, Provider<ViewModel>> =
+    mutableMapOf<Class<out ViewModel>, Provider<ViewModel>>()
+```
+
+### Types
+
+Types are laid out wherever they appear in declarations and calls: declared and return types, receivers, type
+arguments, type parameters, `where` constraints, function types and type aliases. Spacing is fixed: `Map<K, V>`,
+`<T : Any>`, `where T : Comparable<T>`, `T & Any`, `(Int) -> Unit`, `suspend String.(Int) -> Unit` and
+`(() -> Unit)?`.
+
+Type argument and type parameter lists break like argument lists, one item per line with `>` on its own line, but only
+as a last resort: anything that comes before them on the line, such as a parameter list, measures them as flat and
+breaks first. A return type also stays flat unless its function's parameter list breaks. Lambda parameter types never
+break. Function type parameter lists break like parameter lists when they don't fit, without the forced break for
+plain parameters' defaults or function types. A function type's return type that is itself a function type breaks
+only as a last resort, so the outer parameters break first.
+
+A type alias of a function type with parameters keeps the type on the `=` line and breaks its parameters. Any other
+type alias that doesn't fit breaks after `=` at the continuation indent. A `where` clause that doesn't fit moves to
+its own line at the continuation indent, with every constraint after the first on its own line, aligned under the
+first.
+
+```kotlin
+fun <T> UseCase<Flowable<T>>.subscribe(
+  subscriber: DisposableSubscriber<T>
+): Disposable = invoke().subscribeWith(subscriber)
+
+fun interface Reducer<
+  State : Any,
+  Event : Any,
+  Effect : Any,
+  Dependencies : ReducerDependencies,
+  Output : ReducerOutput<State, Effect>
+> {
+  fun reduce(state: State, event: Event): Output
+}
+
+fun subscribe(
+  onEvent: suspend (
+    event: LifecycleEvent,
+    owner: LifecycleOwner,
+    previousState: Lifecycle.State,
+    nextState: Lifecycle.State
+  ) -> Unit
+) = Unit
+
+private typealias BooleanOperator = (
+  SqlExpression<Boolean, *, *>,
+  SqlExpression<Boolean, *, *>
+) -> SqlExpression<Boolean, SqlNullable, Boolean?>
+
+typealias NodeFlowWithFallbackFromRoot<MainFlowInput, FallbackFlowInput, MainFlowEndNode> =
+    NodeFlowWithFallback<RootNode, MainFlowInput, FallbackFlowInput, MainFlowEndNode>
+
+private interface StackTraceRecoverableWithTypeBounds<E>
+    where E : Throwable,
+          E : StackTraceRecoverableWithTypeBounds<E>,
+          E : Comparable<E> {
+  fun copy(): E?
 }
 ```
 
@@ -436,9 +506,13 @@ that does work always goes on its own lines: one that calls something not reache
 (`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). Bodies with more than one
 statement, or that don't fit, also break. An empty lambda is `{}`. Parameters are separated by `, `, destructured ones
 as `(key, value)`, and a label stays attached to the brace (`label@{`). A trailing lambda goes on its own lines whenever
-the call's arguments break, so its body never hides behind a multi-line argument list. A comment on the `{` line stays
-there and keeps the body broken. A body that is a single `&&` or `||` expression breaks after every operator when the
-lambda breaks.
+the call's arguments break, so its body never hides behind a multi-line argument list. The arguments also break when the
+body's first line, up to where it can break, wouldn't fit after the `{`. A function whose expression body is a call with
+a trailing lambda and no arguments breaks its parameters when the lambda's first statement, laid out flat, wouldn't fit
+on the signature line, so the signature reads separately from the body. With a single parameter, only a signature line
+longer than 65 characters up to the `{`, not counting indentation, breaks this way, so short signatures stay whole. A
+comment on the `{` line stays there and keeps the body broken. A body that is a single `&&` or `||` expression breaks
+after every operator when the lambda breaks.
 
 ```kotlin
 val names = items.map { it.name }
@@ -472,6 +546,29 @@ items.filter {
     it.verified &&
     it.email.endsWith("@example.com")
 }
+val job = launch(
+  start = CoroutineStart.UNDISPATCHED
+) {
+  select<Unit> {
+    channel.onReceiveCatching {
+      expectUnreached()
+    }
+  }
+}
+public fun <T> Flow<T>.takeWhile(
+  predicate: suspend (T) -> Boolean
+): Flow<T> = flow {
+  val collector = TakeWhileCollector(this, predicate)
+  collect(collector)
+}
+fun readerConnections(count: Int) = apply {
+  require(count >= 0) { "Reader connection count cannot be negative: $count" }
+  readerConnections = count
+}
+override fun authCredentials(
+  userName: String,
+  password: String
+): Single<Boolean> = Single.fromCallable { password == "psw" }
 ```
 
 ### Comments

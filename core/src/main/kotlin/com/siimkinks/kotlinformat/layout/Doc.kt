@@ -33,38 +33,50 @@ internal sealed interface Doc {
 
   /**
    * [shortDoc] when the current line holds at most [maxWidth] columns after its indentation, otherwise [longDoc].
-   * Measured as if [longDoc] were chosen.
+   * Measured as if [longDoc] were chosen, unless [measureExactly] is set.
    */
   data class IfShortLine(
     val maxWidth: Int,
     val shortDoc: Doc,
-    val longDoc: Doc
+    val longDoc: Doc,
+    val measureExactly: Boolean = false
   ) : Doc
 
   /**
    * [flatDoc] when [measure] printed flat fits in the rest of the line and every group in [breakWith] is flat.
-   * Otherwise [breakDoc].
+   * Otherwise [breakDoc]. A [lastResort] one counts as [flatDoc] when a group that isn't a last resort measures
+   * whether it fits, so that group breaks first.
    */
   data class IfFits(
     val measure: Doc,
     val flatDoc: Doc,
     val breakDoc: Doc,
-    val breakWith: List<GroupId> = emptyList()
+    val breakWith: List<GroupId> = emptyList(),
+    val lastResort: Boolean = false
   ) : Doc
 
-  /** [IfGroupBreaks] picks its content by the mode of the group with the same [id]. */
+  /**
+   * [IfGroupBreaks] picks its content by the mode of the group with the same [id]. Before that group is printed, a
+   * group that measures whether it fits counts this as [undecidedDoc], or as [flatDoc] printed flat when there is none.
+   */
   data class IfGroupBreaks(
     val id: GroupId,
     val breakDoc: Doc,
-    val flatDoc: Doc
+    val flatDoc: Doc,
+    val undecidedDoc: Doc? = null
   ) : Doc
 
-  /** Breaks when it doesn't fit, when [forceBreak] is set, or when any group in [breakWith] has broken. */
+  /**
+   * Breaks when it doesn't fit, when [forceBreak] is set, or when any group in [breakWith] has broken. A
+   * [lastResort] group counts as flat when an earlier group measures whether it fits, so the earlier group breaks
+   * first.
+   */
   data class Group(
     val doc: Doc,
     val forceBreak: Boolean = false,
     val id: GroupId? = null,
-    val breakWith: List<GroupId> = emptyList()
+    val breakWith: List<GroupId> = emptyList(),
+    val lastResort: Boolean = false
   ) : Doc {
     val hasHardBreak = forceBreak || doc.containsHardBreak()
   }
@@ -81,6 +93,26 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
   is Doc.IfShortLine -> shortDoc.containsHardBreak() || longDoc.containsHardBreak()
   is Doc.IfFits -> flatDoc.containsHardBreak()
   is Doc.Group -> hasHardBreak
+}
+
+internal fun Doc.flat(): Doc = when (this) {
+  is Doc.Text, is Doc.Verbatim, Doc.HardLine -> this
+  is Doc.Line -> Doc.Text(flat)
+  is Doc.IfBreak -> Doc.Concat(emptyList())
+  is Doc.Indent -> copy(doc = doc.flat())
+  is Doc.AtLineIndent -> copy(doc = doc.flat())
+  is Doc.Concat -> Doc.Concat(parts.map(Doc::flat))
+  is Doc.IfShortLine -> copy(
+    shortDoc = shortDoc.flat(),
+    longDoc = longDoc.flat()
+  )
+  is Doc.IfFits -> flatDoc.flat()
+  is Doc.IfGroupBreaks -> copy(
+    breakDoc = breakDoc.flat(),
+    flatDoc = flatDoc.flat(),
+    undecidedDoc = undecidedDoc?.flat()
+  )
+  is Doc.Group -> doc.flat()
 }
 
 /** Identity of a [Doc.Group] that an [Doc.IfGroupBreaks] printed after it refers to. */
