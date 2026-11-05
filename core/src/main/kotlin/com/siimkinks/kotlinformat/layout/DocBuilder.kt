@@ -13,19 +13,26 @@ import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtModifierKeywordToken
 import org.jetbrains.kotlin.lexer.KtSingleValueToken
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtAnnotationEntry
+import org.jetbrains.kotlin.psi.KtAnnotationUseSiteTarget
+import org.jetbrains.kotlin.psi.KtArrayAccessExpression
 import org.jetbrains.kotlin.psi.KtBackingField
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassInitializer
+import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtConstructorCalleeExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
 import org.jetbrains.kotlin.psi.KtContainerNode
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
+import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -33,6 +40,7 @@ import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtFunctionTypeReceiver
 import org.jetbrains.kotlin.psi.KtImportList
+import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaArgument
@@ -42,10 +50,13 @@ import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtNullableType
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
+import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
 import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParameterList
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
+import org.jetbrains.kotlin.psi.KtPostfixExpression
+import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtPrimaryConstructor
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
@@ -143,6 +154,13 @@ internal class DocBuilder(
     is KtParenthesizedExpression -> parenthesized(node)
     is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
     is KtStringTemplateExpression -> string(node)
+    is KtDoubleColonExpression -> doubleColon(node)
+    is KtPrefixExpression -> prefix(node)
+    is KtPostfixExpression -> postfix(node)
+    is KtArrayAccessExpression -> arrayAccess(node)
+    is KtCollectionLiteralExpression -> brackets(node)
+    is KtBinaryExpressionWithTypeRHS, is KtIsExpression -> typeCheck(node)
+    is KtObjectLiteralExpression -> objectLiteral(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
@@ -304,10 +322,10 @@ internal class DocBuilder(
           node
         )
       }
-      is KtSuperTypeList -> word(
-        superTypes(node),
-        node
-      )
+      is KtSuperTypeList -> when (psi.parent.parent) {
+        is KtObjectLiteralExpression -> attach(superTypes(node), node)
+        else -> word(superTypes(node), node)
+      }
       is KtClassBody -> word(classBody(node), node)
       is KtBlockExpression -> word(block(node), node)
       is KtPropertyAccessor -> when {
@@ -442,7 +460,7 @@ internal class DocBuilder(
         child.isComment -> throw Unsupported()
         child.elementType is KtModifierKeywordToken -> parts += text("${child.text} ")
         else -> {
-          parts += verbatim(child)
+          parts += annotation(child)
           parts += when {
             annotationsOnOwnLine -> Doc.HardLine
             else -> text(" ")
@@ -521,7 +539,8 @@ internal class DocBuilder(
 
   /**
    * With a primary constructor that has parameters, supertypes break exactly when its parameter list breaks.
-   * Otherwise they break when they don't fit. A broken list keeps the first supertype on the header line.
+   * Otherwise they break when they don't fit. A broken list keeps the first supertype on the header line, except in an
+   * object literal.
    */
   private fun superTypes(node: ASTNode): Doc {
     val constructorGroup = (node.treeParent.psi as? KtClass)
@@ -532,8 +551,15 @@ internal class DocBuilder(
       .childList()
       .filterNot(ASTNode::isWhitespace)
     val entries = significant.filter { it.psi is KtSuperTypeListEntry }
-    if (significant.size != entries.size * 2 - 1 || entries.any(ASTNode::endsWithLineComment)) return verbatim(node)
+    val literal = node.treeParent.treeParent?.psi is KtObjectLiteralExpression
+    if (significant.size != entries.size * 2 - 1 || entries.any(ASTNode::endsWithLineComment)) {
+      return when {
+        literal -> concat(text(" "), verbatim(node))
+        else -> verbatim(node)
+      }
+    }
     val items = mutableListOf<Doc>()
+    if (literal) items += line
     entries.forEachIndexed { index, entry ->
       if (index > 0) {
         items += text(",")
@@ -546,7 +572,7 @@ internal class DocBuilder(
           )
         }
       }
-      items += verbatim(entry)
+      items += Doc.AtLineIndent(superTypeEntry(entry))
     }
     return group(
       indent(
@@ -593,7 +619,8 @@ internal class DocBuilder(
           item = ::parameter,
           forceBreak = false,
           id = null,
-          lastResort = node.psi.parent?.parent is KtFunctionType
+          lastResort = node.psi.parent?.parent is KtFunctionType ||
+            PsiTreeUtil.getParentOfType(node.psi, KtSuperTypeListEntry::class.java) != null
         )
         child.psi is KtNameReferenceExpression -> atom(child)
         type == KtTokens.ARROW -> text(" -> ")
@@ -684,13 +711,16 @@ internal class DocBuilder(
     for (child in children) {
       parts += when (child.psi) {
         is KtTypeArgumentList -> typeArguments(child)
-        is KtValueArgumentList -> arguments(
-          node = child,
-          id = id
+        is KtValueArgumentList -> bodyMeasured(
+          doc = arguments(
+            node = child,
+            id = id
+          ),
+          parameters = bodyParameters.takeUnless { child.forcesBreak() }
         )
         is KtLambdaArgument -> concat(
           text(" "),
-          bodyLambda(
+          bodyMeasured(
             trailingLambda(
               node = child.significantChildren().single(),
               breakWith = id,
@@ -708,24 +738,20 @@ internal class DocBuilder(
     return Doc.Concat(parts)
   }
 
-  private fun arguments(node: ASTNode, id: GroupId? = null): Doc {
-    val named = node
-      .significantChildren()
-      .count { (it.psi as? KtValueArgument)?.isNamed() == true }
-    return measured(
-      id = null,
-      parameters = null,
-      build = {
-        commaList(
-          node = node,
-          isItem = { it.psi is KtValueArgument },
-          item = ::argument,
-          forceBreak = config.namedArgumentsOnSeparateLines && named > 1,
-          id = id
-        )
-      }
-    )
-  }
+  private fun arguments(node: ASTNode, id: GroupId? = null, lastResort: Boolean = false): Doc = measured(
+    id = null,
+    parameters = null,
+    build = {
+      commaList(
+        node = node,
+        isItem = { it.psi is KtValueArgument },
+        item = ::argument,
+        forceBreak = node.forcesBreak(),
+        id = id,
+        lastResort = lastResort
+      )
+    }
+  )
 
   private fun <T> measured(id: GroupId?, parameters: KtParameterList?, build: () -> T): T {
     val outerId = measuredWith
@@ -740,21 +766,40 @@ internal class DocBuilder(
     }
   }
 
-  private fun bodyLambda(lambda: Doc, parameters: KtParameterList?): Doc {
-    val id = parameters?.node?.let(parameterGroups::get) ?: return lambda
+  private fun bodyMeasured(doc: Doc, parameters: KtParameterList?): Doc {
+    val id = parameters?.node?.let(parameterGroups::get) ?: return doc
     return Doc.IfGroupBreaks(
       id = id,
-      breakDoc = lambda,
-      flatDoc = lambda,
-      undecidedDoc = when (parameters.parameters.size) {
-        1 -> Doc.IfShortLine(
-          maxWidth = SHORT_SIGNATURE,
-          shortDoc = lambda,
-          longDoc = lambda.flat(),
-          measureExactly = true
-        )
-        else -> lambda.flat()
-      }
+      breakDoc = doc,
+      flatDoc = doc,
+      undecidedDoc = Doc.IfShortLine(
+        maxWidth = SHORT_SIGNATURE,
+        shortDoc = doc,
+        longDoc = doc.flat(),
+        measureExactly = true
+      )
+    )
+  }
+
+  private fun ASTNode.forcesBreak(): Boolean {
+    val arguments = significantChildren().mapNotNull { it.psi as? KtValueArgument }
+    val named = arguments.count(KtValueArgument::isNamed)
+    return config.namedArgumentsOnSeparateLines && named > 1 ||
+      arguments.size > 1 && arguments.any { it.getArgumentExpression()?.node?.isActionLambda() == true }
+  }
+
+  private fun ASTNode.isLambdaValueArgument(): Boolean {
+    val argument = treeParent.psi
+    return argument is KtValueArgument && argument !is KtLambdaArgument
+  }
+
+  private fun ASTNode.isActionLambda(): Boolean {
+    val lambda = psi as? KtLambdaExpression ?: return false
+    return isAction(
+      expression = lambda.bodyExpression
+        ?.statements
+        ?.singleOrNull(),
+      parameters = lambda.functionLiteral.parameterNames()
     )
   }
 
@@ -891,7 +936,15 @@ internal class DocBuilder(
     val linkComments = mutableListOf<List<ASTNode>>()
     var safeCalls = 0
     var receiver = node
-    while (receiver.psi is KtQualifiedExpression) {
+    var suffix = ""
+    while (true) {
+      val operand = receiver.assertedOperand()
+      if (operand != null) {
+        suffix = "!!$suffix"
+        receiver = operand
+        continue
+      }
+      if (receiver.psi !is KtQualifiedExpression) break
       val children = receiver.significantChildren()
       val operatorIndex = children.indexOfFirst {
         it.elementType == KtTokens.DOT || it.elementType == KtTokens.SAFE_ACCESS
@@ -904,17 +957,18 @@ internal class DocBuilder(
       val selector = children.last()
       linkComments.add(0, children.subList(1, operatorIndex))
       val selectorDoc = element(selector)
-      links.add(0, concat(text(operator.text), selectorDoc))
+      links.add(0, concat(text(operator.text), selectorDoc, text(suffix)))
       heads.add(
         0,
         concat(
           text(operator.text),
           when (selector.psi) {
             is KtCallExpression -> callHead(selector)
-            else -> selectorDoc
+            else -> concat(selectorDoc, text(suffix))
           }
         )
       )
+      suffix = ""
       selectors.add(0, selector)
       if (operator.elementType == KtTokens.SAFE_ACCESS) safeCalls++
       receiver = nested
@@ -1409,7 +1463,8 @@ internal class DocBuilder(
         bodyLine,
         text("}")
       ),
-      forceBreak = action || opening.isNotEmpty() || bodyChildren.any(ASTNode::endsWithLineComment),
+      forceBreak = action && !node.isLambdaValueArgument() || opening.isNotEmpty() ||
+        bodyChildren.any(ASTNode::endsWithLineComment),
       id = id
     )
   }
@@ -1445,6 +1500,147 @@ internal class DocBuilder(
       text("("),
       element(children[1]),
       text(")")
+    )
+  }
+
+  private fun annotation(node: ASTNode): Doc = try {
+    if (node.psi !is KtAnnotationEntry) throw Unsupported()
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.elementType == KtTokens.AT -> text("@")
+        child.elementType == KtTokens.COLON -> text(":")
+        child.psi is KtAnnotationUseSiteTarget -> atom(child)
+        child.psi is KtConstructorCalleeExpression -> constructorCallee(child)
+        child.psi is KtValueArgumentList -> arguments(child)
+        else -> throw Unsupported()
+      }
+    }
+    Doc.Concat(parts)
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
+  private fun constructorCallee(node: ASTNode): Doc {
+    val type = node.significantChildren().singleOrNull { it.psi is KtTypeReference } ?: throw Unsupported()
+    if (node.significantChildren().size != 1) throw Unsupported()
+    return typeReference(type)
+  }
+
+  private fun superTypeEntry(node: ASTNode): Doc = try {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.psi is KtTypeReference -> typeReference(child)
+        child.psi is KtConstructorCalleeExpression -> constructorCallee(child)
+        child.psi is KtValueArgumentList -> arguments(
+          node = child,
+          lastResort = true
+        )
+        child.elementType == KtTokens.BY_KEYWORD -> text(" by ")
+        child.psi is KtExpression -> element(child)
+        else -> throw Unsupported()
+      }
+    }
+    Doc.Concat(parts)
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
+  private fun doubleColon(node: ASTNode): Doc {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.elementType == KtTokens.COLONCOLON -> text("::")
+        child.elementType == KtTokens.QUEST || child.elementType == KtTokens.CLASS_KEYWORD -> text(child.text)
+        child.psi is KtExpression -> element(child)
+        else -> throw Unsupported()
+      }
+    }
+    return Doc.Concat(parts)
+  }
+
+  private fun ASTNode.assertedOperand(): ASTNode? {
+    if (psi !is KtPostfixExpression) return null
+    val children = significantChildren()
+    return children
+      .first()
+      .takeIf { children.size == 2 && children[1].text == "!!" && it.psi is KtQualifiedExpression }
+  }
+
+  private fun prefix(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 2 || children[0].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
+    val operator = children[0].text
+    val operand = children[1]
+    if (operand.psi !is KtExpression) throw Unsupported()
+    val separator = when {
+      operand.text.first() in "+-!" && operator.last() == operand.text.first() -> " "
+      else -> ""
+    }
+    return concat(
+      text(operator + separator),
+      element(operand)
+    )
+  }
+
+  private fun postfix(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 2 || children[1].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
+    if (children[0].psi !is KtExpression) throw Unsupported()
+    return concat(
+      element(children[0]),
+      text(children[1].text)
+    )
+  }
+
+  private fun arrayAccess(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 2 || children[0].psi !is KtExpression || children[1].elementType != KtNodeTypes.INDICES) {
+      throw Unsupported()
+    }
+    return concat(
+      element(children[0]),
+      brackets(children[1])
+    )
+  }
+
+  private fun brackets(node: ASTNode): Doc = measured(
+    id = null,
+    parameters = null,
+    build = {
+      commaList(
+        node = node,
+        isItem = { it.psi is KtExpression },
+        item = ::element,
+        forceBreak = false,
+        id = null,
+        open = KtTokens.LBRACKET,
+        close = KtTokens.RBRACKET
+      )
+    }
+  )
+
+  private fun typeCheck(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    if (children.size != 3 || children[1].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
+    if (children[0].psi !is KtExpression || children[2].psi !is KtTypeReference) throw Unsupported()
+    return concat(
+      element(children[0]),
+      text(" ${children[1].text} "),
+      typeReference(children[2])
+    )
+  }
+
+  private fun objectLiteral(node: ASTNode): Doc {
+    val declaration = node.significantChildren().singleOrNull { it.psi is KtObjectDeclaration } ?: throw Unsupported()
+    if (node.significantChildren().size != 1) throw Unsupported()
+    return declaration(
+      node = declaration,
+      annotationsOnOwnLine = false
     )
   }
 

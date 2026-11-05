@@ -195,11 +195,28 @@ class Service {
 
 ### Annotations
 
-Declaration annotations each go on their own line. Parameter and constructor annotations stay inline.
+Declaration annotations each go on their own line. Parameter and constructor annotations stay inline. An annotation's
+arguments are laid out like a call's argument list, including the break for more than one named argument. Collection
+literals such as `[A::class, B::class]` break like argument lists when they don't fit. Spacing is fixed:
+`@field:JvmField`, `@Named("id")`.
 
 ```kotlin
 @Suppress("unused")
 data class User @Inject constructor(@Named("id") val id: Long)
+
+@Warmup(
+  iterations = 5,
+  time = 1,
+  timeUnit = TimeUnit.SECONDS
+)
+@Index(value = "lookup")
+class Benchmark
+
+@Module(
+  includes = [ProductsBindingsModule::class, UserModule::class, SomeOtherModule::class],
+  subcomponents = [ProductScanComp::class, ProductEditComp::class, ProductDetailsComp::class]
+)
+class Modules
 ```
 
 ### Parameter lists
@@ -229,18 +246,41 @@ fun retry(
 ) {}
 ```
 
+A function's parameters break before the call its expression body starts with. When that call's arguments or trailing
+lambda, laid out flat up to the lambda's first statement, wouldn't fit on the signature line, the parameter list breaks
+first, and the call then breaks only if it still doesn't fit after `)`. This only happens when the signature line up to
+the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay whole. Arguments
+that break anyway, such as more than one named argument, don't count.
+
+```kotlin
+public override fun matchesSafely(
+  textView: TextInputLayout
+): Boolean = stringMatcher.matches(textView.error.toString())
+
+fun structure(
+  parentColumns: List<ColumnStructure>,
+  childParent: ColumnStructure
+) = DatabaseStructure(parentColumns.map(ColumnStructure::table), childParent)
+
+fun readerConnections(count: Int) = apply {
+  require(count >= 0) { "Reader connection count cannot be negative: $count" }
+  readerConnections = count
+}
+```
+
 Trailing commas follow `FormatConfig.trailingCommas`, the same way in every list the formatter lays out: with it, a
 broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
-reason. Lists that are still copied through, such as annotation arguments, keep the input's comma until they get a
-layout.
+reason. Lists that are still copied through keep the input's comma until they get a layout.
 
 ### Class headers
 
 A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own
 line at the continuation indent. With a primary constructor that has parameters, the supertypes break exactly when
 the parameter list breaks, so the later supertypes line up under the first one after `) : `. Without one, they break
-when they don't fit.
+when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
+parameter list and type parameters, and a broken argument list ends with `)` at the start of the supertype's line.
+Delegation is `Type by expression`.
 
 ```kotlin
 class Repository(
@@ -259,6 +299,14 @@ object Registry : FirstVeryLongInterfaceName,
     ThirdVeryLongInterfaceName,
     FourthInterfaceName {
   fun register() {}
+}
+
+class NewNodeAction : NodeAction(
+  title = "Node",
+  description = "Creates new node skeleton structure",
+  icon = AllIcons.Nodes.Project
+) {
+  fun run() = Unit
 }
 ```
 
@@ -303,11 +351,11 @@ class Environment {
 }
 ```
 
-A property initializer that is a call stays on the `=` line when the call up to its `(` or `{` fits there. Otherwise
-the call moves to the next line at the continuation indent, so a long declared type doesn't push the call's type
-arguments or arguments apart. The move is a last resort: when a list earlier on the line, such as the arguments of a
-call whose trailing lambda starts with the property, measures whether it fits, the call counts as staying on the `=`
-line, so that list breaks first.
+A property initializer that is a call stays on the `=` line when the call up to its `(` or `{` fits there. Otherwise it
+moves to the next line at the continuation indent, so a long declared type doesn't push the call's type arguments or
+arguments apart. The move is a last resort: when a list earlier on the line, such as the arguments of a call whose
+trailing lambda starts with the property, measures whether it fits, it counts as staying on the `=` line, so that list
+breaks first.
 
 ```kotlin
 val registry: MutableMap<Class<out ViewModel>, Provider<ViewModel>> =
@@ -373,6 +421,25 @@ private interface StackTraceRecoverableWithTypeBounds<E>
 }
 ```
 
+### Small expressions
+
+References, unary operators, indexing and type checks have fixed spacing and never break on their own: `Foo::class`,
+`::println`, `String?::length`, `!flag`, `-x`, `x!!`, `i++`, `--j`, `matrix[1, 2]`, `x as String?`, `x as? List<*>` and
+`x !is Int`. A unary operator keeps a space before an operand that starts with the same sign, so `- -x` doesn't become
+`--x`. Indices break like an argument list when they don't fit. An object literal is laid out like an object
+declaration: `object : Adapter<Entity>() {`, with its members as in a class body. When its supertypes don't fit, they
+all go on their own lines after `object :`, at the continuation indent, and the body keeps its normal indentation.
+
+```kotlin
+val adapter: EntityDefaultIdentityAdapter<TestEntity> = object :
+    EntityDefaultIdentityAdapter<TestEntity> by TestAdapter(),
+    EntityGeneratedIdAdapter<TestEntity> {
+  override fun assignGeneratedId(entity: TestEntity, rowId: Long) {
+    entity.generatedRowId = rowId
+  }
+}
+```
+
 ### Argument lists
 
 A call stays on one line when it fits. Otherwise every argument goes on its own line, with `)` on its own line. With
@@ -396,7 +463,9 @@ scope.launch(dispatcher, CoroutineStart.LAZY) {
 
 A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
 Any other chain stays on one line unless its receiver and selectors, measured up to each call's `(`, don't fit;
-then it breaks the same way. A long argument list breaks inside its parentheses instead of breaking the chain.
+then it breaks the same way. A long argument list breaks inside its parentheses instead of breaking the chain. A `!!`
+stays on the link it asserts, and the chain continues on the next line: `.getPackage(directory)!!` then
+`.qualifiedName`.
 
 The first link may stay on a plain name or `this` receiver when the line so far, after its indentation, is no wider
 than the continuation indent and the call's arguments fit there. What counts is the whole line, not the receiver:
@@ -504,15 +573,14 @@ val middle = user.isAdmin ||
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
 that does work always goes on its own lines: one that calls something not reached through a parameter
 (`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). Bodies with more than one
-statement, or that don't fit, also break. An empty lambda is `{}`. Parameters are separated by `, `, destructured ones
-as `(key, value)`, and a label stays attached to the brace (`label@{`). A trailing lambda goes on its own lines whenever
-the call's arguments break, so its body never hides behind a multi-line argument list. The arguments also break when the
-body's first line, up to where it can break, wouldn't fit after the `{`. A function whose expression body is a call with
-a trailing lambda and no arguments breaks its parameters when the lambda's first statement, laid out flat, wouldn't fit
-on the signature line, so the signature reads separately from the body. With a single parameter, only a signature line
-longer than 65 characters up to the `{`, not counting indentation, breaks this way, so short signatures stay whole. A
-comment on the `{` line stays there and keeps the body broken. A body that is a single `&&` or `||` expression breaks
-after every operator when the lambda breaks.
+statement, or that don't fit, also break. A lambda that does work but is passed inside the parentheses rather than
+trailing stays on one line when it fits, and instead its argument list breaks when it has other arguments. An empty
+lambda is `{}`. Parameters are separated by `, `, destructured ones as `(key, value)`, and a label stays attached to the
+brace (`label@{`). A trailing lambda goes on its own lines whenever the call's arguments break, so its body never hides
+behind a multi-line argument list. The arguments also break when the body's first line, up to where it can break,
+wouldn't fit after the `{`. A function whose expression body starts with a call with a trailing lambda breaks its
+parameters first, as described under parameter lists. A comment on the `{` line stays there and keeps the body broken. A
+body that is a single `&&` or `||` expression breaks after every operator when the lambda breaks.
 
 ```kotlin
 val names = items.map { it.name }
@@ -569,6 +637,10 @@ override fun authCredentials(
   userName: String,
   password: String
 ): Single<Boolean> = Single.fromCallable { password == "psw" }
+Flowable.create<String>(
+  { subscriptionActivations++ },
+  BackpressureStrategy.BUFFER
+)
 ```
 
 ### Comments

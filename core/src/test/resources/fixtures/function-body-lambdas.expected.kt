@@ -74,3 +74,31 @@ class ViewManagerTest {
     }
   }
 }
+
+class Matchers {
+  public override fun matchesSafely(
+    textView: TextInputLayout
+  ): Boolean = stringMatcher.matches(textView.error.toString())
+
+  open fun asStream(
+    rootNode: RootNode,
+    inputData: Input
+  ): Maybe<FlowableNode> = (this(rootNode, inputData) as FlowStep<FlowableNode>).flowStream
+
+  fun structure(
+    parentColumns: List<ColumnStructure>,
+    childParent: ColumnStructure
+  ) = DatabaseStructure(parentColumns.map(ColumnStructure::table), childParent)
+
+  override fun productItem(): ProductItem = ProductItem(
+    id = id,
+    name = name,
+    description = description,
+    price = price
+  )
+
+  override fun create(): Flowable<String> = Flowable.create<String>(
+    { subscriptionActivations++ },
+    BackpressureStrategy.BUFFER
+  )
+}
