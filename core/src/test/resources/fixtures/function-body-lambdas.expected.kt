@@ -102,3 +102,12 @@ class Matchers {
     BackpressureStrategy.BUFFER
   )
 }
+
+fun subscribe(
+  input: Input,
+  observer: Observer
+): Disposable = invoke(input)
+  .subscribeWith(observer)
+
+fun names(users: List<User>) = listOf(first, second)
+  .map(User::name)

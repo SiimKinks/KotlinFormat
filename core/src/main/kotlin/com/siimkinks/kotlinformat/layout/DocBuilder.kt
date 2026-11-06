@@ -329,7 +329,19 @@ internal class DocBuilder(
         else -> word(superTypes(node), node)
       }
       is KtClassBody -> word(classBody(node), node)
-      is KtBlockExpression -> word(block(node), node)
+      is KtBlockExpression -> when (val function = psi.parent) {
+        is KtNamedFunction -> word(
+          concat(
+            firstLineMeasured(
+              firstLine = text("{"),
+              parameters = function.valueParameterList?.takeIf { it.parameters.isNotEmpty() }
+            ),
+            block(node)
+          ),
+          node
+        )
+        else -> word(block(node), node)
+      }
       is KtPropertyAccessor -> when {
         node.isInlineGetter() -> line(inlineGetter(node), node)
         else -> line(
@@ -786,6 +798,25 @@ internal class DocBuilder(
     )
   }
 
+  private fun firstLineMeasured(firstLine: Doc, parameters: KtParameterList?): Doc {
+    val id = parameters?.node?.let(parameterGroups::get) ?: return Doc.Concat(emptyList())
+    val empty = Doc.Concat(emptyList())
+    return Doc.IfGroupBreaks(
+      id = id,
+      breakDoc = empty,
+      flatDoc = empty,
+      undecidedDoc = concat(
+        firstLine.flat(),
+        Doc.IfShortLine(
+          maxWidth = SHORT_SIGNATURE,
+          shortDoc = Doc.HardLine,
+          longDoc = text(" ".repeat(config.maxLineLength + 1)),
+          measureExactly = true
+        )
+      )
+    )
+  }
+
   private fun ASTNode.forcesBreak(): Boolean {
     val arguments = significantChildren().mapNotNull { it.psi as? KtValueArgument }
     val named = arguments.count(KtValueArgument::isNamed)
@@ -874,16 +905,16 @@ internal class DocBuilder(
           pendingBreak = line
           needsNewline = false
         }
+        child.leadsItem && next != null && isItem(next) -> {
+          lineBreak()
+          parts += concat(comment(child), text(" "))
+        }
         child.hasLineBreakBefore -> {
           parts += pendingBreak ?: Doc.HardLine
           pendingBreak = null
           parts += comment(child)
           needsNewline = true
           breaks = true
-        }
-        child.isInlineComment && next != null && isItem(next) -> {
-          lineBreak()
-          parts += concat(comment(child), text(" "))
         }
         else -> {
           parts += concat(text(" "), comment(child))
@@ -929,9 +960,10 @@ internal class DocBuilder(
 
   /**
    * A receiver followed by `.` or `?.` selectors. A chain with two or more calls or two or more safe calls puts every
-   * link on its own line. Any other chain does so only when its receiver and selectors, up to each call's `(`, don't
-   * fit or when the group [breakWith] breaks. The first link may stay on a plain name or `this` receiver when the line
-   * so far is no wider than the continuation indent. When the receiver is a call whose arguments break, every link
+   * link on its own line. A call receiver counts as a call unless a link always breaks, such as a block lambda. Any
+   * other chain does so only when its receiver and selectors, up to each call's `(`, don't fit or when the group
+   * [breakWith] breaks. The first link may stay on a plain name or `this` receiver when the line so far is no wider
+   * than the continuation indent. When the receiver is a call whose arguments break, every link
    * starts its own line at the column of its `)`. Also returns the id of that argument list.
    */
   private fun chain(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId?> {
@@ -1019,9 +1051,14 @@ internal class DocBuilder(
         else -> brokenLink
       }
     }
-    val calls = selectors.count { it.psi is KtCallExpression }
+    val receiverCalls = when {
+      receiver.psi is KtCallExpression && links.none(Doc::containsHardBreak) -> 1
+      else -> 0
+    }
+    val calls = selectors.count { it.psi is KtCallExpression } + receiverCalls
+    val alwaysBreaks = calls >= 2 || safeCalls >= 2 || hasComments
     val tail = when {
-      calls >= 2 || safeCalls >= 2 || hasComments -> Doc.Concat(broken)
+      alwaysBreaks -> Doc.Concat(broken)
       else -> Doc.IfFits(
         measure = Doc.Concat(heads),
         flatDoc = Doc.Concat(links),
@@ -1030,6 +1067,13 @@ internal class DocBuilder(
       )
     }
     return concat(
+      when {
+        alwaysBreaks -> firstLineMeasured(
+          firstLine = receiverDoc,
+          parameters = bodyParameters
+        )
+        else -> Doc.Concat(emptyList())
+      },
       receiverDoc,
       alignedAfter(
         arguments = receiverArguments,
@@ -1229,7 +1273,20 @@ internal class DocBuilder(
       operands += children.last()
     }
     collect(node)
-    val docs = operands.map(::element)
+    val operationId = GroupId()
+    val docs = operands.map {
+      when {
+        level <= ADDITIVE && (it.psi as? KtQualifiedExpression)?.chainRoot() is KtCallExpression -> try {
+          chain(
+            node = it,
+            breakWith = operationId
+          ).first
+        } catch (_: Unsupported) {
+          verbatim(it)
+        }
+        else -> element(it)
+      }
+    }
     if (level == RANGE) {
       if (operatorComments.any(List<ASTNode>::isNotEmpty)) throw Unsupported()
       return Doc.Concat(
@@ -1277,14 +1334,20 @@ internal class DocBuilder(
         docs.first(),
         tail
       )
-      else -> group(
-        indent(
+      else -> Doc.Group(
+        doc = indent(
           config.indent,
           docs.first(),
           tail
-        )
+        ),
+        id = operationId
       )
     }
+  }
+
+  private fun KtExpression.chainRoot(): KtExpression = when (this) {
+    is KtQualifiedExpression -> receiverExpression.chainRoot()
+    else -> this
   }
 
   private fun ASTNode.isBlock(): Boolean = when (val expression = psi) {
@@ -1993,6 +2056,9 @@ private val ASTNode.hasLineBreakAfter get() = treeNext?.let { it.isWhitespace &&
 /** A `/* … */` comment with code on both sides on the same line. */
 private val ASTNode.isInlineComment
   get() = elementType == KtTokens.BLOCK_COMMENT && '\n' !in text && !hasLineBreakBefore && !hasLineBreakAfter
+
+private val ASTNode.leadsItem
+  get() = elementType == KtTokens.BLOCK_COMMENT && '\n' !in text && !hasLineBreakAfter
 
 private val ASTNode.endsWithLineComment
   get() = generateSequence(this, ASTNode::getLastChildNode)

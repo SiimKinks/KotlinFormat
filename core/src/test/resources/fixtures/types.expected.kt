@@ -85,7 +85,8 @@ private interface StackTraceRecoverableWithTypeBounds<E>
 
 fun <T> UseCase<Flowable<T>>.subscribe(
   subscriber: DisposableSubscriber<T>
-): Disposable = invoke().subscribeWith(subscriber)
+): Disposable = invoke()
+  .subscribeWith(subscriber)
 
 fun <K, V> contents(
   map: ScatterMap<K, V>,

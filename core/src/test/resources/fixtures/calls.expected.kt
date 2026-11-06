@@ -1,7 +1,8 @@
 package com.example.calls
 
 fun examples() {
-  whenever(it.search(any())).thenReturn(Single.fromCallable { response })
+  whenever(it.search(any()))
+    .thenReturn(Single.fromCallable { response })
   gateway
     .searchTransactionsForAccount(
       accountId = accountId,

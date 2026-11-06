@@ -36,3 +36,12 @@ fun assertions() {
     """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ + """FROM "main"."summary_card""""
   )
 }
+
+fun callReceivers() {
+  val names = listOf(first, second).map(User::name)
+  verify(disposable).dispose()
+  builder.addType(TableDaoWriter(table).dao())
+  newSingleThreadContext("testSingleThreadContext").use {
+    testBody(it)
+  }
+}

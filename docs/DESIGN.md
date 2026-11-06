@@ -173,6 +173,15 @@ val any = a && b || c && d      →  val any = (a && b) || (c && d)
 
 ## Layout
 
+### Principles
+
+Every layout decision aims for code that is easy to read, and is judged by two principles:
+
+- **Read down, not across.** It should be possible to follow code by reading down the page instead of scanning
+  along a line, so each step starts its own line.
+- **Line up what belongs together.** Things that go together, such as the calls in a chain, the operands of an
+  operator or the arguments of a call, start at the same column. When they don't line up, the code looks off.
+
 ### Blank lines and bodies
 
 - `package` and the import block are each followed by a blank line.
@@ -250,12 +259,28 @@ A function's parameters break before the call its expression body starts with. W
 lambda, laid out flat up to the lambda's first statement, wouldn't fit on the signature line, the parameter list breaks
 first, and the call then breaks only if it still doesn't fit after `)`. This only happens when the signature line up to
 the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay whole. Arguments
-that break anyway, such as more than one named argument, don't count.
+that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
+every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer
+than 65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line,
+up to `{`, is longer than 65 characters.
 
 ```kotlin
 public override fun matchesSafely(
   textView: TextInputLayout
 ): Boolean = stringMatcher.matches(textView.error.toString())
+
+fun subscribe(
+  input: Input,
+  observer: Observer
+): Disposable = invoke(input)
+  .subscribeWith(observer)
+
+override fun dispatchYield(
+  context: CoroutineContext,
+  block: Runnable
+) {
+  dispatch(context, block)
+}
 
 fun structure(
   parentColumns: List<ColumnStructure>,
@@ -462,6 +487,10 @@ scope.launch(dispatcher, CoroutineStart.LAZY) {
 ### Call chains
 
 A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
+A call receiver counts as a call, so `verify(mock).dispose()` breaks before `.dispose()`, unless one of the links
+always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. An operand of a broken
+`+`, `-`, `*`, `/` or `%` whose chain starts with a call breaks every link, block lambdas included, so its links line
+up with those of the other operands.
 Any other chain stays on one line unless its receiver and selectors, measured up to each call's `(`, don't fit;
 then it breaks the same way. A long argument list breaks inside its parentheses instead of breaking the chain. A `!!`
 stays on the link it asserts, and the chain continues on the next line: `.getPackage(directory)!!` then
@@ -473,8 +502,7 @@ after `val names = ` the line is long enough to break.
 
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
-whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do:
-`assertThat(cards.compile().sql).isEqualTo(` stays together and only the `isEqualTo` arguments break.
+whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do.
 
 ```kotlin
 val names = users
@@ -502,6 +530,14 @@ gateway
 System
   .currentTimeMillis()
   .toString()
+verify(disposable)
+  .dispose()
+newSingleThreadContext(name).use {
+  testBody(it)
+}
+val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
+    .mapNotNull(System::getenv) +
+  configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
 val user = findUserById(
   id = userId,
   includeDeleted = false
@@ -728,7 +764,8 @@ The same rules hold inside parameter lists, argument lists, call chains and `&&`
 
 - An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression.
 - An own-line comment stays on its own line above the item or link that follows it.
-- An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers.
+- An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers. That
+  includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`.
 
 ```kotlin
 fun first() { // after brace

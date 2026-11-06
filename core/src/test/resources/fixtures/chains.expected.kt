@@ -49,7 +49,8 @@ fun alignedArguments() {
     id = userId,
     includeDeleted = false
   )
-  val loaded = findUser(userId).toDomain()
+  val loaded = findUser(userId)
+    .toDomain()
   findUserById(
     id = userId,
     includeDeleted = false
@@ -106,8 +107,23 @@ fun elvis(): User {
 }
 
 fun assertions() {
-  assertThat(cards.compile().sql).isEqualTo(
-    """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ +
-      """FROM "main"."summary_card""""
+  assertThat(cards.compile().sql)
+    .isEqualTo(
+      """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ +
+        """FROM "main"."summary_card""""
+    )
+}
+
+fun callReceivers() {
+  val names = listOf(first, second)
+    .map(User::name)
+  verify(disposable)
+    .dispose()
+  builder.addType(
+    TableDaoWriter(table)
+      .dao()
   )
+  newSingleThreadContext("testSingleThreadContext").use {
+    testBody(it)
+  }
 }

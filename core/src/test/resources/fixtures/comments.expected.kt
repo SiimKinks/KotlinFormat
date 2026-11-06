@@ -18,3 +18,20 @@ class Holder { // after class brace
   @Deprecated("x") // reason
   val value = 1
 }
+
+class LeadingParameterComments {
+  private fun stealWithExclusiveMode(
+    /* Only blocking OR only CPU */ onlyBlocking: Boolean
+  ): Task? {
+    log(onlyBlocking)
+    return steal(onlyBlocking)
+  }
+
+  private fun tryExtractFromTheMiddle(
+    index: Int,
+    /* Only blocking OR only CPU */ onlyBlocking: Boolean
+  ) {
+    log(index)
+    extract(onlyBlocking)
+  }
+}
