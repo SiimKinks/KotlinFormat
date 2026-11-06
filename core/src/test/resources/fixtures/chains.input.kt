@@ -30,3 +30,9 @@ fun elvis(): User {
   val cached = cache.get(key) ?: database.load(key = key, fresh = true) ?: network.fetch(key) ?: throw IllegalStateException("missing")
   return findUserById(id = userId, includeDeleted = false) ?: fallback
 }
+
+fun assertions() {
+  assertThat(cards.compile().sql).isEqualTo(
+    """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ + """FROM "main"."summary_card""""
+  )
+}

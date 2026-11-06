@@ -473,7 +473,8 @@ after `val names = ` the line is long enough to break.
 
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
-whatever comes before the call.
+whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do:
+`assertThat(cards.compile().sql).isEqualTo(` stays together and only the `isEqualTo` arguments break.
 
 ```kotlin
 val names = users
@@ -543,11 +544,18 @@ val user = findUserById(
 
 `&&` and `||` stay on one line when they fit. Otherwise the line breaks after every `&&` and `||`, and the operands
 that follow are indented like chain links. Mixed chains break all their operators at one level. Operands in parentheses
-break whenever the chain breaks, with every operand inside on its own line at one indent. A first operand `(…)`
-indents its inside one extra level, so its `)` lines up with the operands that follow. Unlike `.`, `?.` and
-`?:`, which start a line, these operators end one, as in ktlint, ktfmt and IntelliJ's default Kotlin style.
+break whenever the chain breaks, with every operand inside on its own line at one indent. A first operand that spans
+lines is indented one extra level, so its links, or the inside of its `(…)`, sit deeper than the operands that
+follow, and a `)` lines up with them. Unlike `.`, `?.` and `?:`, which start a line, these operators end one, as in
+ktlint, ktfmt and IntelliJ's default Kotlin style.
 
 ```kotlin
+val ready = configuration
+    .modules
+    .filter { it.enabled }
+    .all { it.isInitialized } &&
+  session.isActive &&
+  !session.isExpired
 val enabled = featureFlags.isEnabled(FEATURE_NEW_CHECKOUT) &&
   user.hasCompletedOnboarding &&
   !user.isBlocked &&
@@ -566,6 +574,71 @@ val middle = user.isAdmin ||
     user.email.endsWith("@example.com") &&
     user.createdAt > threshold
   )
+```
+
+### Binary operators
+
+Arithmetic, infix calls, `in`, comparisons and equality stay on one line when they fit. Otherwise the line breaks
+after every operator of the same precedence, and the operands that follow are indented one level, as with `&&` and
+`||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A first
+operand that spans lines is indented one extra level, so its links or block body sit deeper than the operands that
+follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
+Ranges `a..b` and `a..<b` are written without spaces and never break.
+
+Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
+Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that is
+a block that always breaks (a trailing lambda, lambda or object literal that does work, or a `when`) keep each
+operator between blocks, as in `} doReturn 8L` or `} and whenCreating(1) {`. Arithmetic always breaks after its
+operators.
+
+Assignments keep their operator on the target's line and lay out the value like a property initializer.
+
+```kotlin
+val total = price * quantity + shipping - discount
+val message = formatRequestHeader(request.method, request.path) +
+  formatRequestBody(request.body, request.contentType)
+val position = header.height +
+  rowHeight * index +
+  divider.thickness * (index - 1) +
+  paddingTop
+val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
+  layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
+val all = localUsers
+    .filter { it.active }
+    .map(User::id) +
+  remoteUsers
+    .filter { it.active }
+    .map(User::id) +
+  cachedUsers.map(User::id)
+val scenarios = uniqueInsertCases.map { modelCase ->
+    log(modelCase)
+    ignoredBulkInsert(modelCase)
+  } +
+  recursiveUpdateConflictCases.map { modelCase ->
+    log(modelCase)
+    missingRecursiveUpdate(modelCase)
+  }
+val routes = mapOf(
+  "checkout.payment.confirmation" to PaymentConfirmationScreen(
+    orderId,
+    paymentMethod,
+    showReceipt,
+    analyticsTracker,
+    logger
+  ),
+  "home" to HomeScreen()
+)
+val statement = mock<SQLiteStatement> {
+  on {
+    getLong(0)
+  } doReturn 8L
+}
+val hash = 31 * rowResult +
+  when (cell) {
+    is ByteArray -> cell.contentHashCode()
+    else -> cell.hashCode()
+  }
+val until = (0..<count).toList()
 ```
 
 ### Lambdas

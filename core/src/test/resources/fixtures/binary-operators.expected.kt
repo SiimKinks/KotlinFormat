@@ -1,0 +1,93 @@
+package fixtures
+
+class BinaryOperators {
+  fun short() {
+    val total = price * quantity + shipping - discount
+    val inRange = index in 0..lastIndex && index !in skipped
+    val same = left == right || left === right
+    val until = (0..<count).toList()
+  }
+
+  fun long(request: Request) {
+    val message = formatRequestHeader(request.method, request.path) +
+      formatRequestBody(request.body, request.contentType)
+    val position = header.height +
+      rowHeight * index +
+      divider.thickness * (index - 1) +
+      paddingTop +
+      paddingBottom +
+      marginTop
+    val flags = (permissionsMask shl PERMISSION_SHIFT_BITS) or
+      (visibilityMask shl VISIBILITY_SHIFT_BITS) or
+      ownerFlagsForCurrentUser
+    val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
+      layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
+    val allowed = request.headers["X-Requested-Role"]?.lowercase() in
+      configuration.security.allowedRolesForEndpoint(request.path)
+    var expected = expectedBase +
+      "LEFT JOIN main.entity_with_relationship ON " + // the join
+      "entity_with_relationship.related_entity!=entity_with_relationship.related_entity "
+    expected += "WHERE entity_with_relationship.related_entity IS NOT NULL AND entity_with_relationship.id > 0"
+  }
+
+  fun multiLineFirstOperand() {
+    val all = localUsers
+        .filter { it.active }
+        .map(User::id) +
+      remoteUsers
+        .filter { it.active }
+        .map(User::id) +
+      cachedUsers.map(User::id)
+    val ready = configuration
+        .modules
+        .filter { it.enabled }
+        .all { it.isInitialized } &&
+      session.isActive &&
+      !session.isExpired
+    val scenarios = uniqueInsertCases.map { modelCase ->
+        log(modelCase)
+        ignoredBulkInsert(modelCase)
+      } +
+      recursiveUpdateConflictCases.map { modelCase ->
+        log(modelCase)
+        missingRecursiveUpdate(modelCase)
+      }
+  }
+
+  fun pairs() = mapOf(
+    "checkout.payment.confirmation" to PaymentConfirmationScreen(
+      orderId,
+      paymentMethod,
+      showReceipt,
+      analyticsTracker,
+      logger
+    ),
+    "home" to HomeScreen()
+  )
+
+  fun blocks() {
+    val scope = CoroutineScope(
+      SupervisorJob() +
+        Dispatchers.Main +
+        CoroutineExceptionHandler { _, e ->
+          caughtException = e
+        }
+    )
+    val statement = mock<SQLiteStatement> {
+      on {
+        getLong(0)
+      } doReturn 8L
+    }
+    val joined = pool.on(owner) {
+      pool.shareOwner()
+    } === owner
+    val rows = petRows EXCEPT petRows.mapTo { owner, name ->
+      Row2(owner, name)
+    }
+    val hash = 31 * rowResult +
+      when (cell) {
+        is ByteArray -> cell.contentHashCode()
+        else -> cell.hashCode()
+      }
+  }
+}
