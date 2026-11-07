@@ -64,6 +64,11 @@ class BinaryOperators {
     val inserted = operations.insert(adapter = childAdapter, entity = it) != EntityInsertResult.Ignored
   }
 
+  fun brokenChains() {
+    val cacheRedirectorEnabled = System.getenv("CACHE_REDIRECTOR")?.toBoolean() == true
+    val sorted = versions == versions.distinct().sorted()
+  }
+
   fun callReceivers() {
     val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT").mapNotNull(System::getenv) + configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
     val steps = viewProcessingSteps(environment).map { step ->

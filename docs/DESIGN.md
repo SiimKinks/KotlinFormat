@@ -13,6 +13,8 @@ reference for what the formatter does and why. Change it in the same commit as a
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
   `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
   lambda changes meaning.
+- Layout changes only whitespace, with one exception: an `if` that doesn't fit on one line gets braces around every
+  branch. Braces already in the input stay, so a braced branch is laid out as a block even when it would fit.
 
 ## Pipeline
 
@@ -27,7 +29,9 @@ reference for what the formatter does and why. Change it in the same commit as a
 ### Safety checks
 
 - A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The
-  tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`.
+  tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a
+  single-statement `{ … }` `if` branch as equal to the bare statement, so the braces layout adds are the only token
+  change it accepts.
 - A rule that produces unparseable code, or removes or changes a comment, fails formatting.
 
 ### Unsupported nodes
@@ -636,10 +640,12 @@ as operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges
 the spelling of the Kotlin coding conventions.
 
 Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
-Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that is
-a block that always breaks (a trailing lambda, lambda or object literal that does work, a `when`, or a call whose
-named arguments always break) keep each operator between blocks, as in `} doReturn 8L`, `} and whenCreating(1) {` or
-`) != EntityInsertResult.Ignored`. Arithmetic always breaks after its operators.
+Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that
+always breaks keep each operator between the operands: after a block, such as a trailing lambda that does work, a
+`when` or a call whose named arguments always break, as in `} doReturn 8L` or `) != EntityInsertResult.Ignored`; at
+the end of a broken chain, as in `?.toBoolean() == true`; and before one, with the next operand's receiver or call on
+the operator's line, as in `} and whenCreating(1) {` or `versions == versions` followed by `.distinct()`. Arithmetic
+always breaks after its operators.
 
 Assignments keep their operator on the target's line and lay out the value like a property initializer.
 
@@ -689,6 +695,56 @@ val hash = 31 * rowResult +
     else -> cell.hashCode()
   }
 val until = (0 ..< count).toList()
+```
+
+### If
+
+An `if` stays on one line when it fits, braces included only if the input has them: `if (!iterator.hasNext()) return
+null`, `if (value == 1) expect(2) else expect(4)`. Otherwise every branch gets braces, the whole `else if` chain
+together, with `} else {` and `} else if (…) {` on the closing brace's line. An `if` used as a value keeps `if` on the
+line of `=` or `return`.
+
+A condition that doesn't fit breaks inside its parentheses, with `(` ending the `if` line and `) {` starting the line
+after the condition, and an `&&` or `||` condition puts every operand on its own line. A chain condition does the
+same whenever the chain breaks. A condition that is a single call stays hugged to the parentheses and breaks its
+arguments instead.
+
+An expression body that is an `if` follows the parameter rule for bodies that break: when the `if` doesn't fit on one
+line and its first line, up to `{`, is longer than 65 characters, the parameters break first.
+
+```kotlin
+if (!iterator.hasNext()) return null
+if (it.active) {
+  loggedInFlow.onNext(route.content)
+} else {
+  route.toLogin(loggedInFlow, sessionRepository, analytics, navigator)
+}
+if (
+  entering
+    .presenters()
+    .any { !it.isBound() }
+) {
+  attach(entering)
+}
+if (assertReturnTypeSameAsFirstParamType(
+  firstMethod = objectToDbValueMethod,
+  secondMethod = dbValueToObjectMethod
+)) {
+  return
+}
+val sharedFlow = if (usingStateFlow) {
+  upstream.stateIn(sharingScope, started, 0L)
+} else {
+  upstream.shareIn(sharingScope, started, replay)
+}
+internal fun <T> recoverResult(
+  state: Any?,
+  uCont: Continuation<T>
+): Result<T> = if (state is CompletedExceptionally) {
+  Result.failure(recoverStackTrace(state.cause, uCont))
+} else {
+  Result.success(state as T)
+}
 ```
 
 ### Lambdas
@@ -835,7 +891,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. Planned order: control flow (`if`, `when`, `try`, `for`, `while`, `do`-`while`),
+  `corpusTest` ranks what remains. Planned order: control flow (`when`, `try`, `for`, `while`, `do`-`while`),
   then string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
   remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
   delegation calls and destructuring declarations.

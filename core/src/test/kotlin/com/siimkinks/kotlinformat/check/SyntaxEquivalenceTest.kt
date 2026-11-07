@@ -26,6 +26,26 @@ class SyntaxEquivalenceTest {
     assertThat(difference).isNotNull()
   }
 
+  @Test
+  fun `braces around a single-statement if branch are equivalent`() {
+    val difference = SyntaxEquivalence.firstDifference(
+      expected = parser.parse("fun f() {\n  if (a) b() else c()\n}\n"),
+      actual = parser.parse("fun f() {\n  if (a) {\n    b()\n  } else {\n    c()\n  }\n}\n")
+    )
+
+    assertThat(difference).isNull()
+  }
+
+  @Test
+  fun `braces around more than one statement are detected`() {
+    val difference = SyntaxEquivalence.firstDifference(
+      expected = parser.parse("fun f() {\n  if (a) b()\n  c()\n}\n"),
+      actual = parser.parse("fun f() {\n  if (a) {\n    b()\n    c()\n  }\n}\n")
+    )
+
+    assertThat(difference).isNotNull()
+  }
+
   companion object {
     private val parser = KotlinParser()
 

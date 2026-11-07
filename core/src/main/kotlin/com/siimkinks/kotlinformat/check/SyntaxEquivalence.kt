@@ -4,7 +4,9 @@ import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.layout.kdocContent
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
+import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 
 /**
@@ -27,7 +29,9 @@ internal object SyntaxEquivalence {
     val result = mutableListOf<String>()
     fun visit(node: ASTNode) {
       val type = node.elementType
+      val braced = node.bracedBranchStatement()
       when {
+        braced != null -> visit(braced)
         type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
         type == KtTokens.DOC_COMMENT -> result += "$type:${kdocContent(node.text).trim().collapseWhitespace()}"
         type in KtTokens.COMMENTS -> result += "$type:${node.text.trim().collapseWhitespace()}"
@@ -49,6 +53,17 @@ internal object SyntaxEquivalence {
 
 }
 
+/** The statement of a single-statement `{ … }` `if` branch, which layout may add braces around. */
+private fun ASTNode.bracedBranchStatement(): ASTNode? {
+  if (elementType != KtNodeTypes.BLOCK) return null
+  val container = treeParent?.elementType
+  if (container != KtNodeTypes.THEN && container != KtNodeTypes.ELSE) return null
+  val inner = generateSequence(firstChildNode, ASTNode::getTreeNext)
+    .filterNot { it.elementType == TokenType.WHITE_SPACE || it.elementType in braces }
+    .toList()
+  return inner.singleOrNull()?.takeIf { it.elementType !in KtTokens.COMMENTS && it.psi is KtExpression }
+}
+
 /** Trailing commas follow `FormatConfig.trailingCommas` and never change meaning. */
 private fun ASTNode.isTrailingComma(): Boolean {
   if (elementType != KtTokens.COMMA) return false
@@ -57,5 +72,7 @@ private fun ASTNode.isTrailingComma(): Boolean {
   }
   return next == null || next.elementType in listClosers
 }
+
+private val braces = setOf(KtTokens.LBRACE, KtTokens.RBRACE)
 
 private val listClosers = setOf(KtTokens.RPAR, KtTokens.GT, KtTokens.RBRACKET, KtTokens.ARROW)

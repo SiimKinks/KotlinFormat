@@ -39,6 +39,7 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtFunctionTypeReceiver
+import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtImportList
 import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
@@ -163,6 +164,7 @@ internal class DocBuilder(
     is KtCollectionLiteralExpression -> brackets(node)
     is KtBinaryExpressionWithTypeRHS, is KtIsExpression -> typeCheck(node)
     is KtObjectLiteralExpression -> objectLiteral(node)
+    is KtIfExpression -> ifExpression(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
@@ -402,6 +404,10 @@ internal class DocBuilder(
               parameters = (psi.parent as KtNamedFunction).valueParameterList?.takeIf { it.parameters.isNotEmpty() },
               build = {
                 when {
+                  psi is KtIfExpression -> ifBodyMeasured(
+                    node = node,
+                    doc = initializer(node)
+                  )
                   psi is KtBinaryExpression && !node.isAssignment() ->
                     bodyMeasured(
                       doc = when {
@@ -529,7 +535,8 @@ internal class DocBuilder(
         lastResort = true
       )
       node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
-        node.isElvis() || node.isLogical() || node.precedence() != null || expression.containsHardBreak() -> concat(
+        node.psi is KtIfExpression || node.isElvis() || node.isLogical() || node.precedence() != null ||
+        expression.containsHardBreak() -> concat(
         text(" "),
         expression
       )
@@ -1325,9 +1332,7 @@ internal class DocBuilder(
         }
       )
     }
-    val attached = operators.all { it == "to" } || level > ADDITIVE && operands.indices.any {
-      operands[it].isBlock() && docs[it].containsHardBreak()
-    }
+    val attached = operators.all { it == "to" } || level > ADDITIVE && docs.any(Doc::containsHardBreak)
     val decider = GroupId()
     val separator = when {
       attached -> Doc.IfGroupBreaks(
@@ -1375,15 +1380,6 @@ internal class DocBuilder(
   private fun KtExpression.chainRoot(): KtExpression = when (this) {
     is KtQualifiedExpression -> receiverExpression.chainRoot()
     else -> this
-  }
-
-  private fun ASTNode.isBlock(): Boolean = when (val expression = psi) {
-    is KtLambdaExpression, is KtWhenExpression, is KtObjectLiteralExpression -> true
-    is KtCallExpression -> expression.lambdaArguments.isNotEmpty() ||
-      expression.valueArgumentList?.node?.forcesBreak() == true
-    is KtQualifiedExpression -> expression.receiverExpression is KtNameReferenceExpression &&
-      expression.selectorExpression?.node?.isBlock() == true
-    else -> false
   }
 
   private fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken in logicalOperators
@@ -1676,6 +1672,143 @@ internal class DocBuilder(
     return when {
       first < 0 || !inner[first].isComment || leading.any { '\n' in it.text } -> emptyList()
       else -> inner.take(first + 1)
+    }
+  }
+
+  private fun ifExpression(node: ASTNode, breakWith: GroupId? = null): Doc {
+    val expression = node.psi as KtIfExpression
+    if (node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    val condition = expression.condition ?: throw Unsupported()
+    val then = expression.then ?: throw Unsupported()
+    val otherwise = expression.`else`
+    val head = concat(
+      text("if "),
+      ifCondition(condition.node)
+    )
+    val id = GroupId()
+    val elseDoc = when (otherwise) {
+      null -> Doc.Concat(emptyList())
+      is KtIfExpression -> concat(
+        text(" else "),
+        ifExpression(
+          node = otherwise.node,
+          breakWith = id
+        )
+      )
+      else -> concat(
+        text(" else "),
+        branch(
+          expression = otherwise,
+          id = id
+        )
+      )
+    }
+    return Doc.Group(
+      doc = concat(
+        head,
+        text(" "),
+        branch(
+          expression = then,
+          id = id
+        ),
+        elseDoc
+      ),
+      id = id,
+      breakWith = listOfNotNull(breakWith)
+    )
+  }
+
+  private fun ifBodyMeasured(node: ASTNode, doc: Doc): Doc {
+    val id = bodyParameters?.node?.let(parameterGroups::get) ?: return doc
+    val expression = node.psi as KtIfExpression
+    val firstLine = concat(
+      text(" if "),
+      ifCondition(expression.condition?.node ?: return doc).flat(),
+      text(" {"),
+      Doc.IfShortLine(
+        maxWidth = SHORT_SIGNATURE,
+        shortDoc = Doc.HardLine,
+        longDoc = text(" ".repeat(config.maxLineLength + 1)),
+        measureExactly = true
+      )
+    )
+    return Doc.IfGroupBreaks(
+      id = id,
+      breakDoc = doc,
+      flatDoc = doc,
+      undecidedDoc = when {
+        expression.hasBlockBranch() -> firstLine
+        else -> Doc.IfFits(
+          measure = doc.flat(),
+          flatDoc = doc,
+          breakDoc = firstLine
+        )
+      }
+    )
+  }
+
+  private fun KtIfExpression.hasBlockBranch(): Boolean {
+    val branches = generateSequence(this) { it.`else` as? KtIfExpression }
+      .flatMap { sequenceOf(it.then, it.`else`.takeUnless { branch -> branch is KtIfExpression }) }
+    return branches.any { it is KtBlockExpression && it.statements.isNotEmpty() }
+  }
+
+  private fun branch(expression: KtExpression, id: GroupId): Doc {
+    if (expression is KtBlockExpression) return block(expression.node)
+    val doc = element(expression.node)
+    return Doc.IfGroupBreaks(
+      id = id,
+      breakDoc = concat(
+        text("{"),
+        indent(
+          config.indent,
+          Doc.HardLine,
+          doc
+        ),
+        Doc.HardLine,
+        text("}")
+      ),
+      flatDoc = doc,
+      undecidedDoc = concat(
+        Doc.IfBreak(
+          concat(
+            text("{"),
+            Doc.HardLine
+          )
+        ),
+        doc
+      )
+    )
+  }
+
+  private fun ifCondition(node: ASTNode): Doc = when {
+    node.psi is KtCallExpression -> concat(
+      text("("),
+      element(node),
+      text(")")
+    )
+    else -> {
+      val id = GroupId()
+      Doc.Group(
+        doc = concat(
+          text("("),
+          indent(
+            config.indent,
+            softLine,
+            when {
+              node.isLogical() -> logical(
+                node = node,
+                breakWith = id,
+                nested = true
+              )
+              else -> element(node)
+            }
+          ),
+          softLine,
+          text(")")
+        ),
+        id = id
+      )
     }
   }
 

@@ -117,6 +117,15 @@ class BinaryOperators {
     ) != EntityInsertResult.Ignored
   }
 
+  fun brokenChains() {
+    val cacheRedirectorEnabled = System
+      .getenv("CACHE_REDIRECTOR")
+      ?.toBoolean() == true
+    val sorted = versions == versions
+      .distinct()
+      .sorted()
+  }
+
   fun callReceivers() {
     val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
         .mapNotNull(System::getenv) +
