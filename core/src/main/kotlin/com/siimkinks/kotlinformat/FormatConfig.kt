@@ -15,6 +15,8 @@ public data class FormatConfig(
    * have one. The input's trailing commas are ignored either way, so they never decide whether a list breaks.
    */
   val trailingCommas: Boolean = false,
+  /** Writes `..` and `..<` with a space on each side, as in `0 .. 9`. Without it, ranges are tight: `0..9`. */
+  val spaceAroundRanges: Boolean = true,
   /** Which expressions `redundantType` may remove a declared type for. */
   val typeInference: TypeInference = TypeInference.NAMED_CALLS,
   /**

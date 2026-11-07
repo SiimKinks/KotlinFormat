@@ -127,6 +127,21 @@ class KotlinFormatterTest {
       .inOrder()
   }
 
+  @Test
+  fun `range spacing follows configuration`() {
+    val source = "val digits = (0..9).toList()\nval tail = n + 1 ..< n + k\n"
+    val formatted = listOf(true, false).map { spaced ->
+      KotlinFormatter(FormatConfig(spaceAroundRanges = spaced)).use { it.format(source) }
+    }
+
+    assertThat(formatted)
+      .containsExactly(
+        "val digits = (0 .. 9).toList()\nval tail = n + 1 ..< n + k\n",
+        "val digits = (0..9).toList()\nval tail = n + 1..<n + k\n"
+      )
+      .inOrder()
+  }
+
   companion object {
     private val formatter = KotlinFormatter()
 

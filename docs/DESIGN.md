@@ -619,7 +619,9 @@ after every operator of the same precedence, and the operands that follow are in
 `||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A first
 operand that spans lines is indented one extra level, so its links or block body sit deeper than the operands that
 follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
-Ranges `a..b` and `a..<b` are written without spaces and never break.
+Ranges are written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable
+as operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`),
+the spelling of the Kotlin coding conventions.
 
 Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
 Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that is
@@ -674,7 +676,7 @@ val hash = 31 * rowResult +
     is ByteArray -> cell.contentHashCode()
     else -> cell.hashCode()
   }
-val until = (0..<count).toList()
+val until = (0 ..< count).toList()
 ```
 
 ### Lambdas
@@ -819,6 +821,33 @@ or fences left open, and KDoc after code on the same line.
 
 ## Roadmap
 
+- **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
+  `corpusTest` ranks what remains. Planned order: control flow (`if`, `when`, `try`, `for`, `while`, `do`-`while`),
+  then string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
+  remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
+  delegation calls and destructuring declarations.
+- **Open layout questions.** Raised in review and not decided yet:
+  - A `when` branch condition joined by `||` or `&&` should probably break at the operator, as in
+    `(isView && step is ViewCollectionStep) || (!isView && step is ModelCollectionStep) ->`. Decide with control flow.
+  - The action-lambda rule breaks a lambda that does work even when it's short and passed among other operands:
+    `uniqueInsertCases.map { modelCase -> ignoredBulkInsert(modelCase) } +` in sqlitemagic's
+    `ContainedOperationTransactionTest`. Revisit whether that reads better on one line.
+  - An expression body whose top level is `&&` with comparison operands breaks inside a comparison's chain instead of
+    at `&&`, and its parameters don't break first. Current output, from sqlitemagic's `Transactions.kt` and
+    `SchemaDiff.kt`:
+
+    ```kotlin
+    internal fun CoroutineContext.inTransactionOf(connection: DbConnection) = ReactiveAdapterSupport
+          .installedTransactionOwner(connection) !=
+        null &&
+      transactionOwnerOf(connection) != null
+    private fun columnsEquivalent(from: TableStructure, to: TableStructure, renames: Map<String, String>) = from
+          .columns
+          .size ==
+        to.columns.size &&
+      (from.columns zip to.columns).all { (fromColumn, toColumn) ->
+    ```
+
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
   one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
@@ -835,6 +864,7 @@ or fences left open, and KDoc after code on the same line.
 | `continuationIndent` | 4 | Indentation of wrapped expression bodies and supertypes |
 | `namedArgumentsOnSeparateLines` | `true` | More than one named argument puts each on its own line |
 | `trailingCommas` | `false` | Broken parameter and argument lists end with a trailing comma |
+| `spaceAroundRanges` | `true` | `..` and `..<` have a space on each side; without it they are tight |
 | `typeInference` | `NAMED_CALLS` | Which expressions `redundantType` removes declared types for |
 | `explicitApi` | `true` | Public and protected declarations keep their declared types |
 | `disabledRules` | empty | Rule ids to skip |

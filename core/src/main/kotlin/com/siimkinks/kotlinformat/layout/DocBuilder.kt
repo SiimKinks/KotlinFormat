@@ -1292,7 +1292,12 @@ internal class DocBuilder(
       return Doc.Concat(
         listOf(docs.first()) + operators.flatMapIndexed { index, operator ->
           listOf(
-            text(operator),
+            text(
+              when {
+                config.spaceAroundRanges -> " $operator "
+                else -> operator
+              }
+            ),
             docs[index + 1]
           )
         }

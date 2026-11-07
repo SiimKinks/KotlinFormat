@@ -3,9 +3,19 @@ package fixtures
 class BinaryOperators {
   fun short() {
     val total = price * quantity + shipping - discount
-    val inRange = index in 0..lastIndex && index !in skipped
+    val inRange = index in 0 .. lastIndex && index !in skipped
     val same = left == right || left === right
-    val until = (0..<count).toList()
+    val until = (0 ..< count).toList()
+  }
+
+  fun ranges(steps: List<Step>) {
+    val digits = (0 .. 9).toList()
+    val indices = 0 ..< count
+    val retained = (latestVersion - 9 .. latestVersion).map { "$prefix$it.sql" }
+    val covered = steps.filter { it.toVersion in (fromVersion + 1) .. toVersion }
+    val sampled = (1L .. iterations step 4).toList()
+    val reversed = lastIndex downTo 0
+    val message = "Expected a value in 0..$limit"
   }
 
   fun long(request: Request) {
