@@ -79,3 +79,13 @@ class Matchers {
 fun subscribe(input: Input, observer: Observer): Disposable = invoke(input).subscribeWith(observer)
 
 fun names(users: List<User>) = listOf(first, second).map(User::name)
+
+internal fun CoroutineContext.inTransactionOf(connection: DbConnection) = ReactiveAdapterSupport.installedTransactionOwner(connection) != null && transactionOwnerOf(connection) != null
+
+private fun TableElement.isAlwaysSelected(column: ColumnElement) = column in partialRequiredColumns && (column.relationship == null || column.relationship.read == ID_ONLY)
+
+override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean = old[oldItemPosition] == new[newItemPosition]
+
+private fun requiredChildId(generatedRelationshipIds: Map<String, Long>) = generatedRelationshipIds["child"] ?: throw OperationFailedException("""Relationship "child" resolved to a NULL ID""")
+
+private fun mainException(e: Throwable): Boolean = e is IllegalStateException && e.message?.contains("Module with the Main dispatcher is missing") ?: false

@@ -59,6 +59,11 @@ class BinaryOperators {
     }
   }
 
+  fun namedArgumentCalls() {
+    val same = normalizeSql(schema = from.schema, ownTableName = from.name, renames = emptyMap()) == normalizeSql(schema = to.schema, ownTableName = to.name, renames = renames)
+    val inserted = operations.insert(adapter = childAdapter, entity = it) != EntityInsertResult.Ignored
+  }
+
   fun callReceivers() {
     val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT").mapNotNull(System::getenv) + configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
     val steps = viewProcessingSteps(environment).map { step ->

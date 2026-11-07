@@ -400,7 +400,29 @@ internal class DocBuilder(
             measured(
               id = null,
               parameters = (psi.parent as KtNamedFunction).valueParameterList?.takeIf { it.parameters.isNotEmpty() },
-              build = { initializer(node) }
+              build = {
+                when {
+                  psi is KtBinaryExpression && !node.isAssignment() ->
+                    bodyMeasured(
+                      doc = when {
+                        node.isLogical() -> try {
+                          concat(
+                            text(" "),
+                            logical(
+                              node = node,
+                              breaksWith = bodyParameters?.node?.let(parameterGroups::get)
+                            )
+                          )
+                        } catch (_: Unsupported) {
+                          initializer(node)
+                        }
+                        else -> initializer(node)
+                      },
+                      parameters = bodyParameters
+                    )
+                  else -> initializer(node)
+                }
+              }
             ),
             node
           )
@@ -1357,7 +1379,8 @@ internal class DocBuilder(
 
   private fun ASTNode.isBlock(): Boolean = when (val expression = psi) {
     is KtLambdaExpression, is KtWhenExpression, is KtObjectLiteralExpression -> true
-    is KtCallExpression -> expression.lambdaArguments.isNotEmpty()
+    is KtCallExpression -> expression.lambdaArguments.isNotEmpty() ||
+      expression.valueArgumentList?.node?.forcesBreak() == true
     is KtQualifiedExpression -> expression.receiverExpression is KtNameReferenceExpression &&
       expression.selectorExpression?.node?.isBlock() == true
     else -> false
@@ -1372,7 +1395,12 @@ internal class DocBuilder(
    * follow. [nested] lays out the inside of such parentheses: operands share the enclosing indent and break with the
    * enclosing group.
    */
-  private fun logical(node: ASTNode, breakWith: GroupId? = null, nested: Boolean = false): Doc {
+  private fun logical(
+    node: ASTNode,
+    breakWith: GroupId? = null,
+    nested: Boolean = false,
+    breaksWith: GroupId? = null
+  ): Doc {
     val operands = mutableListOf<ASTNode>()
     val operators = mutableListOf<String>()
     val operatorComments = mutableListOf<List<ASTNode>>()
@@ -1434,7 +1462,8 @@ internal class DocBuilder(
         first,
         tail(separator)
       ),
-      id = id
+      id = id,
+      breakWith = listOfNotNull(breaksWith)
     )
   }
 

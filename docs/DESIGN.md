@@ -262,7 +262,9 @@ the call's `(` or `{` is longer than 65 characters, not counting indentation, so
 that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
 every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer
 than 65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line,
-up to `{`, is longer than 65 characters.
+up to `{`, is longer than 65 characters. An expression body that is an operator expression, such as `==`, `&&` or
+`?:`, breaks the parameters first when it doesn't fit flat after a signature longer than 65 characters up to `=`, even
+if it still breaks after `)`. An `&&` or `||` body then breaks after every `&&` and `||`.
 
 ```kotlin
 public override fun matchesSafely(
@@ -274,6 +276,16 @@ fun subscribe(
   observer: Observer
 ): Disposable = invoke(input)
   .subscribeWith(observer)
+
+internal fun CoroutineContext.inTransactionOf(
+  connection: DbConnection
+) = ReactiveAdapterSupport.installedTransactionOwner(connection) != null &&
+  transactionOwnerOf(connection) != null
+
+override fun areContentsTheSame(
+  oldItemPosition: Int,
+  newItemPosition: Int
+): Boolean = old[oldItemPosition] == new[newItemPosition]
 
 override fun dispatchYield(
   context: CoroutineContext,
@@ -625,9 +637,9 @@ the spelling of the Kotlin coding conventions.
 
 Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
 Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that is
-a block that always breaks (a trailing lambda, lambda or object literal that does work, or a `when`) keep each
-operator between blocks, as in `} doReturn 8L` or `} and whenCreating(1) {`. Arithmetic always breaks after its
-operators.
+a block that always breaks (a trailing lambda, lambda or object literal that does work, a `when`, or a call whose
+named arguments always break) keep each operator between blocks, as in `} doReturn 8L`, `} and whenCreating(1) {` or
+`) != EntityInsertResult.Ignored`. Arithmetic always breaks after its operators.
 
 Assignments keep their operator on the target's line and lay out the value like a property initializer.
 
@@ -684,8 +696,9 @@ val until = (0 ..< count).toList()
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
 that does work always goes on its own lines: one that calls something not reached through a parameter
 (`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). Bodies with more than one
-statement, or that don't fit, also break. A lambda that does work but is passed inside the parentheses rather than
-trailing stays on one line when it fits, and instead its argument list breaks when it has other arguments. An empty
+statement, or that don't fit, also break. This holds for a short lambda in an operand too, as in
+`uniqueInsertCases.map { modelCase ->` before a `+`. A lambda that does work but is passed inside the parentheses rather
+than trailing stays on one line when it fits, and instead its argument list breaks when it has other arguments. An empty
 lambda is `{}`. Parameters are separated by `, `, destructured ones as `(key, value)`, and a label stays attached to the
 brace (`label@{`). A trailing lambda goes on its own lines whenever the call's arguments break, so its body never hides
 behind a multi-line argument list. The arguments also break when the body's first line, up to where it can break,
@@ -829,25 +842,6 @@ or fences left open, and KDoc after code on the same line.
 - **Open layout questions.** Raised in review and not decided yet:
   - A `when` branch condition joined by `||` or `&&` should probably break at the operator, as in
     `(isView && step is ViewCollectionStep) || (!isView && step is ModelCollectionStep) ->`. Decide with control flow.
-  - The action-lambda rule breaks a lambda that does work even when it's short and passed among other operands:
-    `uniqueInsertCases.map { modelCase -> ignoredBulkInsert(modelCase) } +` in sqlitemagic's
-    `ContainedOperationTransactionTest`. Revisit whether that reads better on one line.
-  - An expression body whose top level is `&&` with comparison operands breaks inside a comparison's chain instead of
-    at `&&`, and its parameters don't break first. Current output, from sqlitemagic's `Transactions.kt` and
-    `SchemaDiff.kt`:
-
-    ```kotlin
-    internal fun CoroutineContext.inTransactionOf(connection: DbConnection) = ReactiveAdapterSupport
-          .installedTransactionOwner(connection) !=
-        null &&
-      transactionOwnerOf(connection) != null
-    private fun columnsEquivalent(from: TableStructure, to: TableStructure, renames: Map<String, String>) = from
-          .columns
-          .size ==
-        to.columns.size &&
-      (from.columns zip to.columns).all { (fromColumn, toColumn) ->
-    ```
-
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
   one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
