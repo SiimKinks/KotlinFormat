@@ -76,6 +76,7 @@ import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtScript
 import org.jetbrains.kotlin.psi.KtSecondaryConstructor
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtSuperExpression
 import org.jetbrains.kotlin.psi.KtSuperTypeList
 import org.jetbrains.kotlin.psi.KtSuperTypeListEntry
 import org.jetbrains.kotlin.psi.KtThisExpression
@@ -178,6 +179,7 @@ internal class DocBuilder(
     is KtReturnExpression, is KtThrowExpression, is KtBreakExpression, is KtContinueExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
     is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
+    is KtSuperExpression -> superExpression(node)
     is KtStringTemplateExpression -> string(node)
     is KtDoubleColonExpression -> doubleColon(node)
     is KtPrefixExpression -> prefix(node)
@@ -2280,6 +2282,16 @@ internal class DocBuilder(
     node.text.any(Char::isWhitespace) -> throw Unsupported()
     else -> text(node.text)
   }
+
+  private fun superExpression(node: ASTNode): Doc = Doc.Concat(
+    node.significantChildren().map { child ->
+      when {
+        child.isComment -> throw Unsupported()
+        child.psi is KtTypeReference -> typeReference(child)
+        else -> text(child.text)
+      }
+    }
+  )
 
   private fun string(node: ASTNode): Doc = when {
     PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> Doc.Concat(

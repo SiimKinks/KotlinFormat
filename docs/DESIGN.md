@@ -567,6 +567,10 @@ The first link may stay on a plain name or `this` receiver when the line so far,
 than the continuation indent and the call's arguments fit there. What counts is the whole line, not the receiver:
 after `val names = ` the line is long enough to break.
 
+A `super` receiver follows the same rules. At five columns it is wider than the continuation indent, so a chain that
+breaks starts on the next line. Its qualifiers print without spaces, as in `super<First>.a()` and `super@Outer.b()`,
+and a type argument inside one is laid out like any other type.
+
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
 whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do.
@@ -1081,9 +1085,9 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, `super`
-  expressions, the remaining class body cases, annotated expressions, backing fields, destructuring declarations and
-  constructor delegation calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, the remaining
+  class body cases, annotated expressions, backing fields, destructuring declarations and constructor delegation
+  calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
