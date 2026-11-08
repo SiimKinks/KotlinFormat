@@ -271,6 +271,17 @@ class Benchmark
 class Modules
 ```
 
+File annotations go one per line, followed by a blank line, and their arguments break like an argument list. Blank
+lines between them are kept, capped at one. Comments stay where they are.
+
+```kotlin
+@file:JvmMultifileClass
+@file:JvmName("FlowKt")
+@file:Suppress("UNCHECKED_CAST") // KT-32203
+
+package kotlinx.coroutines.flow
+```
+
 ### Parameter lists
 
 This applies to functions and to primary and secondary constructors. A broken list puts every parameter on its own
@@ -1070,9 +1081,9 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, file
-  annotations, the remaining function and class body cases, `super` expressions, annotated expressions, backing fields,
-  constructor delegation calls and destructuring declarations.
+  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, `super`
+  expressions, the remaining class body cases, annotated expressions, backing fields, destructuring declarations and
+  constructor delegation calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

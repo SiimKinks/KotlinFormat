@@ -41,6 +41,7 @@ import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFileAnnotationList
 import org.jetbrains.kotlin.psi.KtFinallySection
 import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
@@ -134,7 +135,7 @@ internal class DocBuilder(
     val parts = members(
       nodes = file.node.childList(),
       member = ::element,
-      blankLineAfter = { it.psi is KtPackageDirective || it.psi is KtImportList },
+      blankLineAfter = { it.psi is KtFileAnnotationList || it.psi is KtPackageDirective || it.psi is KtImportList },
       separateMultilineProperties = true
     )
     return when {
@@ -150,6 +151,12 @@ internal class DocBuilder(
   }
 
   private fun layout(node: ASTNode): Doc = when (node.psi) {
+    is KtFileAnnotationList -> Doc.Concat(
+      members(
+        nodes = node.childList(),
+        member = ::annotation
+      )
+    )
     is KtPackageDirective -> normalized(node)
     is KtImportList -> imports(node)
     is KtScript -> script(node)
