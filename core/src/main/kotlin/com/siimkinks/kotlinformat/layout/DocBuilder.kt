@@ -2223,9 +2223,32 @@ internal class DocBuilder(
   }
 
   private fun string(node: ASTNode): Doc = when {
-    PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> throw Unsupported()
-    '\n' in node.text -> Doc.Verbatim(node.text)
-    else -> text(node.text)
+    PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> Doc.Concat(
+      node.childList().map { child ->
+        when (val entry = child.psi) {
+          is KtBlockStringTemplateEntry -> templateEntry(entry)
+          else -> stringPart(child.text)
+        }
+      }
+    )
+    else -> stringPart(node.text)
+  }
+
+  private fun stringPart(text: String): Doc = when {
+    '\n' in text -> Doc.Verbatim(text)
+    else -> text(text)
+  }
+
+  private fun templateEntry(entry: KtBlockStringTemplateEntry): Doc {
+    val expression = entry.expression ?: throw Unsupported()
+    if (entry.node.comments().isNotEmpty()) throw Unsupported()
+    val doc = element(expression.node).flat()
+    if (doc.flatWidth() == null) throw Unsupported()
+    return concat(
+      text(entry.node.firstChildNode.text),
+      doc,
+      text("}")
+    )
   }
 
   private fun classBody(node: ASTNode): Doc {

@@ -203,6 +203,17 @@ while (cur.isRemoved) cur = cur.prevNode // up →    while (cur.isRemoved) {
                                                     }
 ```
 
+### `redundantTemplateBraces`
+
+Removes the braces around a template that is a plain name or `this`.
+
+```kotlin
+"${name} and ${this}"    →    "$name and $this"
+```
+
+Braces stay when the next character would become part of the name, as in `Per${prefix}Node`, and around anything more
+than a plain name, such as `${a.b}`, a backticked name or a template with comments.
+
 ## Layout
 
 ### Principles
@@ -970,6 +981,13 @@ Flowable.create<String>(
 )
 ```
 
+### Strings
+
+A string's text never changes, and a long string is not split. A `${…}` template is laid out on one line with normal
+spacing, as in `"x ${left + right} y"`, even when that takes the line past the limit. The same goes for templates in
+multi-line strings, whose text stays exactly as written. A template that can't go on one line, such as a `when` or a
+lambda with several statements, or that has comments, is copied through.
+
 ### Comments
 
 Comments keep their order and their placement relative to code: on their own line, at the end of a line (including a
@@ -1039,9 +1057,12 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. Planned order: string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
-  remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
-  delegation calls and destructuring declarations.
+  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, file
+  annotations, the remaining function and class body cases, `super` expressions, annotated expressions, backing fields,
+  constructor delegation calls and destructuring declarations.
+- **Split long strings.** Not decided yet: a string past the line limit could split at a space into
+  `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
+  be undone when the code later moves, and it makes messages harder to find by searching.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
   one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
