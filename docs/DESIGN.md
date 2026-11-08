@@ -787,6 +787,10 @@ braces is laid out as a block, after [`redundantWhenBraces`](#redundantwhenbrace
 An entry with several conditions puts each one on its own line, however short, so sibling entries always have the same
 shape. The body follows the last condition.
 
+A condition joined by `&&` or `||` that is wider than 25 characters breaks after every operator, with the following
+operands one indent in, even when it would fit. A parenthesized operand stays on one line when it fits. Very short
+conditions stay whole: `done || isDisposed -> onError(error)`.
+
 An expression body that is a `when` follows the parameter rule for block bodies: the parameters break when the first
 line, up to `{`, is longer than 65 characters.
 
@@ -795,6 +799,13 @@ val isVisible = when (type) {
   USE_CASE,
   SHARED_USE_CASE -> false
   INTERACTION_USE_CASE -> true
+}
+when {
+  (isView && step is ViewCollectionStep) ||
+    (!isView && step is ModelCollectionStep) -> step.observing {
+    deferred += it is Deferred
+  }
+  else -> step
 }
 when (event) {
   is Start -> pongRef.tell(Ball(0), self)
@@ -1031,9 +1042,6 @@ or fences left open, and KDoc after code on the same line.
   `corpusTest` ranks what remains. Planned order: string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
   remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
   delegation calls and destructuring declarations.
-- **Open layout questions.** Raised in review and not decided yet:
-  - A `when` branch condition joined by `||` or `&&` should probably break at the operator, as in
-    `(isView && step is ViewCollectionStep) || (!isView && step is ModelCollectionStep) ->`.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
   one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument

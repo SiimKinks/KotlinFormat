@@ -64,6 +64,49 @@ class Examples {
     }
   }
 
+  fun logicalConditions(step: Step, index: Int) {
+    when {
+      done || isDisposed -> onError(error)
+      done || isDisposed -> onError(error)
+      !isCompanion && !isStatic -> errorQuery(
+        message = "not static",
+        symbol = declaration
+      )
+      preserveQuotedValues &&
+        token.quotedIdentifier -> "quoted"
+      preserveQuotedValues &&
+        token.quotedIdentifier -> "quoted"
+      compound != null &&
+        orderings.isEmpty() &&
+        limit == null &&
+        offset == null -> copy(
+        compound = Compound(
+          first = compound.first,
+          arms = compound.arms + next
+        )
+      )
+      closing != ']' &&
+        index < sql.length &&
+        sql[index] == closing -> {
+        value.append(closing)
+        index++
+      }
+      (isView && step is ViewCollectionStep) ||
+        (!isView && step is ModelCollectionStep) -> step.observing {
+        deferred += it is Deferred
+      }
+      character.isWhitespace() ||
+        (!hasToken && character == '\uFEFF') -> Unit
+      (mode == Mode.FIRST_OR_DEFAULT || mode == Mode.SINGLE_OR_DEFAULT) -> cont.resume(default as T)
+      else -> step
+    }
+    when (value) {
+      in firstRange,
+      isReadyForTheNextStep &&
+        isStillActiveAfterTheLastStep -> run()
+    }
+  }
+
   fun bodies(event: Event, msg: Message, nullness: Nullness) {
     when (event) {
       is Started -> pongRef.tell(

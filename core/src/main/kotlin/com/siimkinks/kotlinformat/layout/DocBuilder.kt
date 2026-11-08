@@ -1432,7 +1432,8 @@ internal class DocBuilder(
     node: ASTNode,
     breakWith: GroupId? = null,
     nested: Boolean = false,
-    breaksWith: GroupId? = null
+    breaksWith: GroupId? = null,
+    operandsBreakOnTheirOwn: Boolean = false
   ): Doc {
     val operands = mutableListOf<ASTNode>()
     val operators = mutableListOf<String>()
@@ -1467,6 +1468,7 @@ internal class DocBuilder(
         operand.isParenthesizedLogical() -> parenthesizedLogical(
           node = operand,
           breakWith = when {
+            operandsBreakOnTheirOwn -> null
             nested -> breakWith
             else -> id
           }
@@ -1855,7 +1857,13 @@ internal class DocBuilder(
   private fun whenCondition(condition: KtWhenCondition): Doc {
     if (condition.node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
     return when (condition) {
-      is KtWhenConditionWithExpression -> element(condition.expression?.node ?: throw Unsupported())
+      is KtWhenConditionWithExpression -> {
+        val expression = condition.expression?.node ?: throw Unsupported()
+        when {
+          expression.isLogical() -> logicalWhenCondition(expression)
+          else -> element(expression)
+        }
+      }
       is KtWhenConditionIsPattern -> concat(
         text(if (condition.isNegated) "!is " else "is "),
         typeReference(condition.typeReference?.node ?: throw Unsupported())
@@ -1928,6 +1936,26 @@ internal class DocBuilder(
     val container = node.findChildByType(KtNodeTypes.BODY) ?: throw Unsupported()
     if ((node.significantChildren() + container.significantChildren()).any(ASTNode::isComment)) throw Unsupported()
     return block(body.node)
+  }
+
+  private fun logicalWhenCondition(node: ASTNode): Doc = try {
+    val id = GroupId()
+    val operands = logical(
+      node = node,
+      breakWith = id,
+      nested = true,
+      operandsBreakOnTheirOwn = true
+    )
+    Doc.Group(
+      doc = indent(
+        config.indent,
+        operands
+      ),
+      forceBreak = (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
+      id = id
+    )
+  } catch (_: Unsupported) {
+    element(node)
   }
 
   private fun tryExpression(node: ASTNode): Doc {
@@ -2427,6 +2455,23 @@ private val ASTNode.startsLine
 private val typePunctuation = setOf(KtTokens.DOT, KtTokens.LPAR, KtTokens.RPAR, KtTokens.QUEST)
 
 private const val SHORT_SIGNATURE = 65
+private const val SHORT_WHEN_CONDITION = 25
+
+private fun Doc.flatWidth(): Int? = when (this) {
+  is Doc.Text -> text.length
+  is Doc.Verbatim -> text.length.takeUnless { '\n' in text }
+  is Doc.Line -> flat.length
+  is Doc.IfBreak -> 0
+  Doc.HardLine -> null
+  is Doc.Indent -> doc.flatWidth()
+  is Doc.AtLineIndent -> doc.flatWidth()
+  is Doc.Concat -> parts.fold(0 as Int?) { total, part -> total?.let { sum -> part.flatWidth()?.let(sum::plus) } }
+  is Doc.IfShortLine -> shortDoc.flatWidth()
+  is Doc.IfFits -> flatDoc.flatWidth()
+  is Doc.IfGroupBreaks -> flatDoc.flatWidth()
+  is Doc.Group -> doc.flatWidth()
+}
+
 
 private const val ADDITIVE = 2
 private const val RANGE = 3
