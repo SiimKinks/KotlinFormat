@@ -54,6 +54,7 @@ internal object RedundantWhenBracesRule : Rule {
     is KtLambdaExpression, is KtDeclaration -> false
     is KtBinaryExpression -> base.operationToken !in KtTokens.ALL_ASSIGNMENTS ||
       (entry.parent as KtWhenExpression).isStatement()
+    is KtLoopExpression -> (entry.parent as KtWhenExpression).isStatement()
     else -> true
   }
 

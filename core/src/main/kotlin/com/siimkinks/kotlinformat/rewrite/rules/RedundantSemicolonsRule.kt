@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.TreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtLoopExpression
 
 /**
  * Removes semicolons that only end a statement or declaration. A semicolon followed by more code on the same line
@@ -59,9 +60,16 @@ internal object RedundantSemicolonsRule : Rule {
     if (parent.elementType == KtNodeTypes.CLASS_BODY && parent.findChildByType(KtNodeTypes.ENUM_ENTRY) != null) {
       return false
     }
+    if (semicolon.endsEmptyLoop()) return false
     val next = generateSequence(TreeUtil.nextLeaf(semicolon), TreeUtil::nextLeaf)
       .firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.psi !is PsiComment }
     return next?.elementType !in continuingTokens
+  }
+
+  private fun ASTNode.endsEmptyLoop(): Boolean {
+    val previous = generateSequence(treePrev, ASTNode::getTreePrev)
+      .firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.psi !is PsiComment }
+    return (previous?.psi as? KtLoopExpression)?.let { it.body == null } == true
   }
 
   private fun endsLine(semicolon: ASTNode): Boolean {

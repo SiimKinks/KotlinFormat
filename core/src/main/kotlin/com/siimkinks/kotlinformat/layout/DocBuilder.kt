@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
+import org.jetbrains.kotlin.psi.KtBreakExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCatchClause
 import org.jetbrains.kotlin.psi.KtClass
@@ -31,13 +32,16 @@ import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtConstructorCalleeExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
 import org.jetbrains.kotlin.psi.KtContainerNode
+import org.jetbrains.kotlin.psi.KtContinueExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
+import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFinallySection
+import org.jetbrains.kotlin.psi.KtForExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtFunctionTypeReceiver
@@ -48,6 +52,7 @@ import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaArgument
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtLoopExpression
 import org.jetbrains.kotlin.psi.KtModifierList
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -92,6 +97,7 @@ import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenEntry
 import org.jetbrains.kotlin.psi.KtWhenExpression
+import org.jetbrains.kotlin.psi.KtWhileExpression
 
 /**
  * A node emitted verbatim because its layout is not implemented yet. Offsets are in the formatted source. Multi-line
@@ -161,7 +167,7 @@ internal class DocBuilder(
     }
     is KtLambdaExpression -> lambda(node)
     is KtLabeledExpression -> labeled(node)
-    is KtReturnExpression, is KtThrowExpression -> jump(node)
+    is KtReturnExpression, is KtThrowExpression, is KtBreakExpression, is KtContinueExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
     is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
     is KtStringTemplateExpression -> string(node)
@@ -175,6 +181,9 @@ internal class DocBuilder(
     is KtIfExpression -> ifExpression(node)
     is KtWhenExpression -> whenExpression(node)
     is KtTryExpression -> tryExpression(node)
+    is KtForExpression -> forLoop(node)
+    is KtWhileExpression -> whileLoop(node)
+    is KtDoWhileExpression -> doWhileLoop(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
@@ -1582,9 +1591,14 @@ internal class DocBuilder(
 
   private fun labeled(node: ASTNode, breakWith: GroupId? = null, measuredWith: GroupId? = null): Doc {
     val children = node.significantChildren()
-    if (children.size != 2 || children[0].psi !is KtContainerNode || children[1].psi !is KtLambdaExpression) {
-      throw Unsupported()
+    if (children.size != 2 || children[0].psi !is KtContainerNode) throw Unsupported()
+    if (children[1].psi is KtLoopExpression) {
+      return concat(
+        text("${children[0].text} "),
+        element(children[1])
+      )
     }
+    if (children[1].psi !is KtLambdaExpression) throw Unsupported()
     return concat(
       text(children[0].text),
       lambda(
@@ -1688,18 +1702,19 @@ internal class DocBuilder(
         text("}")
       ),
       forceBreak = action && !node.isLambdaValueArgument() || opening.isNotEmpty() ||
-        bodyChildren.any(ASTNode::endsWithLineComment),
+        bodyChildren.any(ASTNode::endsWithLineComment) ||
+        bodyChildren.firstOrNull { !it.isWhitespace }?.isComment == true,
       id = id,
       breakWith = listOfNotNull(breakWith)
     )
   }
 
-  /** A comment on the same line as an opening brace, returned with any whitespace before it. */
+  /** A `//` comment on the same line as an opening brace, returned with any whitespace before it. */
   private fun openingComment(inner: List<ASTNode>): List<ASTNode> {
     val first = inner.indexOfFirst { !it.isWhitespace }
     val leading = inner.take(first.coerceAtLeast(0))
     return when {
-      first < 0 || !inner[first].isComment || leading.any { '\n' in it.text } -> emptyList()
+      first < 0 || inner[first].elementType != KtTokens.EOL_COMMENT || leading.any { '\n' in it.text } -> emptyList()
       else -> inner.take(first + 1)
     }
   }
@@ -1851,6 +1866,68 @@ internal class DocBuilder(
       )
       else -> throw Unsupported()
     }
+  }
+
+  private fun forLoop(node: ASTNode): Doc {
+    val loop = node.psi as KtForExpression
+    val parameter = loop.loopParameter ?: throw Unsupported()
+    val range = loop.loopRange ?: throw Unsupported()
+    val header = concat(
+      lambdaParameter(parameter.node),
+      text(" in "),
+      element(range.node)
+    )
+    return concat(
+      text("for "),
+      when (range) {
+        is KtCallExpression -> concat(
+          text("("),
+          header,
+          text(")")
+        )
+        else -> Doc.Group(
+          concat(
+            text("("),
+            indent(
+              config.indent,
+              softLine,
+              header
+            ),
+            softLine,
+            text(")")
+          )
+        )
+      },
+      text(" "),
+      loopBody(node)
+    )
+  }
+
+  private fun whileLoop(node: ASTNode): Doc {
+    val loop = node.psi as KtWhileExpression
+    return concat(
+      text("while "),
+      ifCondition(loop.condition?.node ?: throw Unsupported()),
+      text(" "),
+      loopBody(node)
+    )
+  }
+
+  private fun doWhileLoop(node: ASTNode): Doc {
+    val loop = node.psi as KtDoWhileExpression
+    return concat(
+      text("do "),
+      loopBody(node),
+      text(" while "),
+      ifCondition(loop.condition?.node ?: throw Unsupported())
+    )
+  }
+
+  private fun loopBody(node: ASTNode): Doc {
+    val body = (node.psi as KtLoopExpression).body as? KtBlockExpression ?: throw Unsupported()
+    val container = node.findChildByType(KtNodeTypes.BODY) ?: throw Unsupported()
+    if ((node.significantChildren() + container.significantChildren()).any(ASTNode::isComment)) throw Unsupported()
+    return block(body.node)
   }
 
   private fun tryExpression(node: ASTNode): Doc {

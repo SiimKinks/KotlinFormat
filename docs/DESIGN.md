@@ -55,8 +55,8 @@ init { load(); start() }    →    init {
                                  }
 ```
 
-Semicolons are kept in enums and `when`, and before a line starting with `{`, `(`, `[`, `++` or `--`, where removing
-them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block into a
+Semicolons are kept in enums and `when`, after a loop with no body (`while (next());`), and before a line starting with
+`{`, `(`, `[`, `++` or `--`, where removing them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block into a
 trailing lambda.
 
 ### `expressionBody`
@@ -186,7 +186,22 @@ is Start -> {                              →  is Start -> pongRef.tell(Ball(0)
 ```
 
 Braces stay around a body with comments, a lambda (`-> { { work() } }` would otherwise become a block), a declaration,
-and an assignment in a `when` used as a value, where a bare `-> count = 1` doesn't compile.
+and an assignment or a loop in a `when` used as a value, where a bare `-> count = 1` doesn't compile.
+
+### `loopBraces`
+
+Puts braces around every loop body that doesn't have them. A `//` comment at the end of the body's line moves inside
+with it, so it stays on the statement it explains. A comment between the loop's header and its body leaves the loop
+alone.
+
+```kotlin
+for (i in 0 until size) array[i] = other[i]    →    for (i in 0 until size) {
+                                                      array[i] = other[i]
+                                                    }
+while (cur.isRemoved) cur = cur.prevNode // up →    while (cur.isRemoved) {
+                                                      cur = cur.prevNode // up
+                                                    }
+```
 
 ## Layout
 
@@ -837,6 +852,37 @@ internal actual fun systemProp(
 
 A `try` with a comment between its sections, such as between `}` and `catch`, has no layout yet and is copied through.
 
+### Loops
+
+A loop body is always a block, because [`loopBraces`](#loopbraces) has given every body braces, and a loop repeats work
+that should start its own line. A body that is still bare, with the rule disabled or a comment before it, is copied
+through. An empty body stays `{}`. A label is followed by one space: `retry@ while (true) {`.
+
+A `for` header or `while` condition that doesn't fit breaks like an `if` condition: inside its parentheses, unless it is
+a single call, which stays hugged to the parentheses and breaks its arguments. `do`-`while` keeps `} while (…)` on the
+closing brace's line.
+
+```kotlin
+for (x in numbers) {
+  if (x % prime != 0) send(x)
+}
+for ((label, case) in mapOf(
+  "running the query" to (IllegalStateException("cannot run the query") to null),
+  "mapping a row" to (IllegalArgumentException("cannot map row") to mock<SQLiteStatement>())
+)) {
+  run(label, case)
+}
+while (
+  usedNames.any { it.normalizedSqlIdentifier() == temporaryName.normalizedSqlIdentifier() } &&
+  attemptsSoFar < maximumAttempts
+) {
+  next()
+}
+do {
+  step()
+} while (running)
+```
+
 ### Lambdas
 
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
@@ -915,8 +961,9 @@ Flowable.create<String>(
 
 ### Comments
 
-Comments keep their order and their placement relative to code: on their own line, at the end of a line (including
-right after an opening brace), or inline between code. The text of `//` and `/* */` comments is never changed apart
+Comments keep their order and their placement relative to code: on their own line, at the end of a line (including a
+`//` comment right after an opening brace), or inline between code. A block comment right after an opening brace goes on
+its own line inside the body. The text of `//` and `/* */` comments is never changed apart
 from trailing spaces, and continuation lines that start with `*` are aligned to ` *`. KDoc is laid out (see below).
 Blank lines before comments are capped at one, like all blank lines. A block comment in front of a declaration moves
 above it; in front of a parameter it stays inline.
@@ -981,13 +1028,12 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. Planned order: control flow (`for`, `while`, `do`-`while`), then string
-  templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
+  `corpusTest` ranks what remains. Planned order: string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
   remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
   delegation calls and destructuring declarations.
 - **Open layout questions.** Raised in review and not decided yet:
   - A `when` branch condition joined by `||` or `&&` should probably break at the operator, as in
-    `(isView && step is ViewCollectionStep) || (!isView && step is ModelCollectionStep) ->`. Decide with control flow.
+    `(isView && step is ViewCollectionStep) || (!isView && step is ModelCollectionStep) ->`.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
   one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
