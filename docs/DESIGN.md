@@ -175,6 +175,19 @@ val ok = a && b || c            →  val ok = (a && b) || c
 val any = a && b || c && d      →  val any = (a && b) || (c && d)
 ```
 
+### `redundantWhenBraces`
+
+Removes the braces around a `when` entry body that is a single statement.
+
+```kotlin
+is Start -> {                              →  is Start -> pongRef.tell(Ball(0), self)
+  pongRef.tell(Ball(0), self)
+}
+```
+
+Braces stay around a body with comments, a lambda (`-> { { work() } }` would otherwise become a block), a declaration,
+and an assignment in a `when` used as a value, where a bare `-> count = 1` doesn't compile.
+
 ## Layout
 
 ### Principles
@@ -266,9 +279,10 @@ the call's `(` or `{` is longer than 65 characters, not counting indentation, so
 that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
 every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer
 than 65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line,
-up to `{`, is longer than 65 characters. An expression body that is an operator expression, such as `==`, `&&` or
-`?:`, breaks the parameters first when it doesn't fit flat after a signature longer than 65 characters up to `=`, even
-if it still breaks after `)`. An `&&` or `||` body then breaks after every `&&` and `||`.
+up to `{`, is longer than 65 characters, and so does a function with a `when` expression body. An expression body that
+is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a
+signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then breaks after
+every `&&` and `||`.
 
 ```kotlin
 public override fun matchesSafely(
@@ -747,6 +761,48 @@ internal fun <T> recoverResult(
 }
 ```
 
+### When
+
+A `when` always goes on its own lines, with one entry per line. Blank lines between entries are kept, capped at one.
+
+An entry's body stays on the line of `->` and breaks inside, like the same expression anywhere else: a call breaks its
+arguments, a chain puts every link on its own line, and an `if` or a nested `when` opens on the arrow line. A body in
+braces is laid out as a block, after [`redundantWhenBraces`](#redundantwhenbraces) has removed the braces it can.
+
+An entry with several conditions puts each one on its own line, however short, so sibling entries always have the same
+shape. The body follows the last condition.
+
+An expression body that is a `when` follows the parameter rule for block bodies: the parameters break when the first
+line, up to `{`, is longer than 65 characters.
+
+```kotlin
+val isVisible = when (type) {
+  USE_CASE,
+  SHARED_USE_CASE -> false
+  INTERACTION_USE_CASE -> true
+}
+when (event) {
+  is Start -> pongRef.tell(Ball(0), self)
+  is Named -> reporter.error(
+    "belongsToIndex '${membership.indexName}' is only valid on a persisted property of a @Table",
+    membership.property
+  )
+  is Ball -> if (msg.count >= N_MESSAGES) {
+    sender.tell(Stop(), self)
+    context.stop(self)
+  } else {
+    sender.tell(Ball(msg.count + 1), self)
+  }
+  is Column -> when (nullness) {
+    Nullness.Nullable -> value.node
+    Nullness.NotNull -> add(output)
+  }
+}
+```
+
+A `when` with comments directly in it or in an entry's header, a guard, or a semicolon after an entry has no layout yet
+and is copied through.
+
 ### Lambdas
 
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
@@ -891,8 +947,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. Planned order: control flow (`when`, `try`, `for`, `while`, `do`-`while`),
-  then string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
+  `corpusTest` ranks what remains. Planned order: control flow (`try`, `for`, `while`, `do`-`while`), then
+  string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
   remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
   delegation calls and destructuring declarations.
 - **Open layout questions.** Raised in review and not decided yet:

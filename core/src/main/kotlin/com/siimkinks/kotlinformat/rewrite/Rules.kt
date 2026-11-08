@@ -6,6 +6,7 @@ import com.siimkinks.kotlinformat.rewrite.rules.EmptyClassBodyRule
 import com.siimkinks.kotlinformat.rewrite.rules.ExpressionBodyRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantSemicolonsRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantTypeRule
+import com.siimkinks.kotlinformat.rewrite.rules.RedundantWhenBracesRule
 import com.siimkinks.kotlinformat.rewrite.rules.SortImportsRule
 
 /** Execution order is part of the output contract. Append new rules deliberately. */
@@ -18,5 +19,6 @@ internal fun defaultRules(config: FormatConfig): List<Rule> = listOf(
   ),
   EmptyClassBodyRule,
   SortImportsRule,
-  ClarifyingParenthesesRule
+  ClarifyingParenthesesRule,
+  RedundantWhenBracesRule
 )

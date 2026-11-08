@@ -73,3 +73,51 @@ class Counter {
   private var value: Number = 1
   private var label: CharSequence = "x"
 }
+
+class WhenEntries {
+  fun redundant(event: Event) {
+    when (event) {
+      is Start -> { pongRef.tell(Ball(0), self) }
+      is Ball -> {
+        pongRef.tell(Ball(count = event.count + 1), self)
+      }
+      is Check -> {
+        if (event.count >= N_MESSAGES) {
+          stop()
+          reset()
+        } else {
+          next()
+        }
+      }
+      is Assign -> { count = 1 }
+      is Nested -> { when (event.kind) { Kind.A -> { first() } else -> { second() } } }
+      else -> { }
+    }
+    log(event)
+  }
+
+  fun kept(event: Event): Any {
+    val lambda = when (event) {
+      is Start -> { { work() } }
+      else -> { noop }
+    }
+    val assigned = when (event) {
+      is Start -> { count = 1 }
+      else -> { count = 2 }
+    }
+    return when (event) {
+      is Start -> {
+        val started = start()
+      }
+      is Ball -> {
+        first()
+        second()
+      }
+      is Stop -> {
+        // Stops the actor.
+        stop()
+      }
+      else -> { label@{ work() } }
+    }
+  }
+}

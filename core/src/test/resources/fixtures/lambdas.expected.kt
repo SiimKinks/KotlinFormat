@@ -94,3 +94,16 @@ fun actionsAndTransforms() {
   val comparator = Comparator<User> { a, b -> a.name.compareTo(b.name) }
   val short = (a && b) || (c && d)
 }
+
+fun bodiesAfterBrokenArguments() {
+  check(
+    project.plugins.hasPlugin(KSP_PLUGIN_ID)
+  ) {
+    "SqliteMagic KSP plugin requires '$KSP_PLUGIN_ID' in project '${project.path}'. " +
+      "Apply it in that module's plugins block."
+  }
+  context.fold(false) { result, it ->
+    result ||
+      (it is CopyableThreadContextElement<*> && it.isActiveInThisCoroutineContextAndWorthCopying)
+  }
+}

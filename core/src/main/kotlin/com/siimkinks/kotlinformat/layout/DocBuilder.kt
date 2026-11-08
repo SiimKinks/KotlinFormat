@@ -52,7 +52,6 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtNullableType
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
-import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtPackageDirective
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParameterList
@@ -84,6 +83,12 @@ import org.jetbrains.kotlin.psi.KtTypeReference
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtValueArgumentName
+import org.jetbrains.kotlin.psi.KtWhenCondition
+import org.jetbrains.kotlin.psi.KtWhenConditionInRange
+import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
+import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
+import org.jetbrains.kotlin.psi.KtWhenEntry
+import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
  * A node emitted verbatim because its layout is not implemented yet. Offsets are in the formatted source. Multi-line
@@ -165,6 +170,7 @@ internal class DocBuilder(
     is KtBinaryExpressionWithTypeRHS, is KtIsExpression -> typeCheck(node)
     is KtObjectLiteralExpression -> objectLiteral(node)
     is KtIfExpression -> ifExpression(node)
+    is KtWhenExpression -> whenExpression(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
@@ -404,6 +410,17 @@ internal class DocBuilder(
               parameters = (psi.parent as KtNamedFunction).valueParameterList?.takeIf { it.parameters.isNotEmpty() },
               build = {
                 when {
+                  psi is KtWhenExpression -> concat(
+                    firstLineMeasured(
+                      firstLine = concat(
+                        text(" "),
+                        whenHeader(psi),
+                        text(" {")
+                      ),
+                      parameters = bodyParameters
+                    ),
+                    initializer(node)
+                  )
                   psi is KtIfExpression -> ifBodyMeasured(
                     node = node,
                     doc = initializer(node)
@@ -1661,7 +1678,8 @@ internal class DocBuilder(
       ),
       forceBreak = action && !node.isLambdaValueArgument() || opening.isNotEmpty() ||
         bodyChildren.any(ASTNode::endsWithLineComment),
-      id = id
+      id = id,
+      breakWith = listOfNotNull(breakWith)
     )
   }
 
@@ -1745,6 +1763,83 @@ internal class DocBuilder(
         )
       }
     )
+  }
+
+  private fun whenExpression(node: ASTNode): Doc {
+    val expression = node.psi as KtWhenExpression
+    val children = node.childList()
+    val open = children.indexOfFirst { it.elementType == KtTokens.LBRACE }
+    val close = children.indexOfLast { it.elementType == KtTokens.RBRACE }
+    if (open < 0 || close < open || children.any(ASTNode::isComment)) throw Unsupported()
+    val entries = members(
+      nodes = children.subList(open + 1, close),
+      member = ::whenEntry
+    )
+    return concat(
+      whenHeader(expression),
+      text(" {"),
+      indent(
+        config.indent,
+        Doc.HardLine,
+        Doc.Concat(entries)
+      ),
+      Doc.HardLine,
+      text("}")
+    )
+  }
+
+  private fun whenHeader(expression: KtWhenExpression): Doc {
+    val subject = expression.subjectVariable ?: expression.subjectExpression ?: return text("when")
+    return concat(
+      text("when ("),
+      element(subject.node),
+      text(")")
+    )
+  }
+
+  private fun whenEntry(node: ASTNode): Doc {
+    val entry = node.psi as? KtWhenEntry ?: throw Unsupported()
+    val body = entry.expression ?: throw Unsupported()
+    if (node.significantChildren().any(ASTNode::isComment) || entry.guard != null) throw Unsupported()
+    val conditions = when {
+      entry.isElse -> text("else")
+      else -> {
+        val parts = Doc.Concat(
+          entry.conditions.flatMapIndexed { index, condition ->
+            listOfNotNull(
+              concat(text(","), line).takeIf { index > 0 },
+              whenCondition(condition)
+            )
+          }
+        )
+        Doc.Group(
+          doc = parts,
+          forceBreak = entry.conditions.size > 1
+        )
+      }
+    }
+    if (body is KtBlockExpression) return concat(conditions, text(" -> "), block(body.node))
+    return concat(
+      conditions,
+      text(" -> "),
+      element(body.node)
+    )
+  }
+
+  private fun whenCondition(condition: KtWhenCondition): Doc {
+    if (condition.node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    return when (condition) {
+      is KtWhenConditionWithExpression -> element(condition.expression?.node ?: throw Unsupported())
+      is KtWhenConditionIsPattern -> concat(
+        text(if (condition.isNegated) "!is " else "is "),
+        typeReference(condition.typeReference?.node ?: throw Unsupported())
+      )
+      is KtWhenConditionInRange -> concat(
+        text("${condition.operationReference.text} "),
+        element(condition.rangeExpression?.node ?: throw Unsupported())
+      )
+      else -> throw Unsupported()
+    }
   }
 
   private fun KtIfExpression.hasBlockBranch(): Boolean {
@@ -2215,6 +2310,7 @@ private val ASTNode.startsLine
 private val typePunctuation = setOf(KtTokens.DOT, KtTokens.LPAR, KtTokens.RPAR, KtTokens.QUEST)
 
 private const val SHORT_SIGNATURE = 65
+
 private const val ADDITIVE = 2
 private const val RANGE = 3
 

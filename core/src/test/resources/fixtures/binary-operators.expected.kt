@@ -133,7 +133,9 @@ class BinaryOperators {
     val steps = viewProcessingSteps(environment)
         .map { step ->
           when (step) {
-            is ViewCollectionStep -> step.observing { ready += it == Continue }
+            is ViewCollectionStep -> step.observing {
+              ready += it == Continue
+            }
             else -> step
           }
         } +
