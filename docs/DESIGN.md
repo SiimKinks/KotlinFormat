@@ -279,10 +279,10 @@ the call's `(` or `{` is longer than 65 characters, not counting indentation, so
 that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
 every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer
 than 65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line,
-up to `{`, is longer than 65 characters, and so does a function with a `when` expression body. An expression body that
-is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a
-signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then breaks after
-every `&&` and `||`.
+up to `{`, is longer than 65 characters, and so does a function with a `when` or `try` expression body. An expression
+body that is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat
+after a signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then
+breaks after every `&&` and `||`.
 
 ```kotlin
 public override fun matchesSafely(
@@ -803,6 +803,40 @@ when (event) {
 A `when` with comments directly in it or in an entry's header, a guard, or a semicolon after an entry has no layout yet
 and is copied through.
 
+### Try
+
+A `try` goes on its own lines, however short, with `} catch (…) {` and `} finally {` on the closing brace's line. Only a
+`try` whose bodies are all empty stays on one line. A `try` used as a value keeps `try` on the line of `=`, `return` or
+`->`. An empty body stays `{}`, and a comment after an opening brace stays there.
+
+An expression body that is a `try` follows the parameter rule for block bodies: the parameters break when the first
+line, up to `{`, is longer than 65 characters.
+
+```kotlin
+val immediate = try {
+  main.immediate
+} catch (e: UnsupportedOperationException) {
+  null
+}
+try {
+  close()
+} catch (_: Exception) {}
+try {
+  loop()
+} finally { // paranoia
+  eventLoop?.decrementUseCount()
+}
+internal actual fun systemProp(
+  propertyName: String
+): String? = try {
+  System.getProperty(propertyName)
+} catch (e: SecurityException) {
+  null
+}
+```
+
+A `try` with a comment between its sections, such as between `}` and `catch`, has no layout yet and is copied through.
+
 ### Lambdas
 
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
@@ -947,8 +981,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. Planned order: control flow (`try`, `for`, `while`, `do`-`while`), then
-  string templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
+  `corpusTest` ranks what remains. Planned order: control flow (`for`, `while`, `do`-`while`), then string
+  templates, then the rest of the ranking: script initializers in `.kts` files, file annotations, the
   remaining function and class body cases, `super` expressions, annotated expressions, backing fields, constructor
   delegation calls and destructuring declarations.
 - **Open layout questions.** Raised in review and not decided yet:

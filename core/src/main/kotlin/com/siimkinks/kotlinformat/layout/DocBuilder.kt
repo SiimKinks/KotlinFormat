@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtCatchClause
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtClassInitializer
@@ -36,6 +37,7 @@ import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFinallySection
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtFunctionTypeReceiver
@@ -71,6 +73,7 @@ import org.jetbrains.kotlin.psi.KtSuperTypeList
 import org.jetbrains.kotlin.psi.KtSuperTypeListEntry
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtThrowExpression
+import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtTypeArgumentList
 import org.jetbrains.kotlin.psi.KtTypeConstraint
@@ -171,6 +174,7 @@ internal class DocBuilder(
     is KtObjectLiteralExpression -> objectLiteral(node)
     is KtIfExpression -> ifExpression(node)
     is KtWhenExpression -> whenExpression(node)
+    is KtTryExpression -> tryExpression(node)
     else -> when (node.elementType) {
       KtTokens.SEMICOLON -> text(";")
       else -> throw Unsupported()
@@ -421,6 +425,13 @@ internal class DocBuilder(
                     ),
                     initializer(node)
                   )
+                  psi is KtTryExpression -> concat(
+                    firstLineMeasured(
+                      firstLine = text(" try {"),
+                      parameters = bodyParameters
+                    ),
+                    initializer(node)
+                  )
                   psi is KtIfExpression -> ifBodyMeasured(
                     node = node,
                     doc = initializer(node)
@@ -552,8 +563,8 @@ internal class DocBuilder(
         lastResort = true
       )
       node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
-        node.psi is KtIfExpression || node.isElvis() || node.isLogical() || node.precedence() != null ||
-        expression.containsHardBreak() -> concat(
+        node.psi is KtIfExpression || node.psi is KtTryExpression || node.isElvis() || node.isLogical() ||
+        node.precedence() != null || expression.containsHardBreak() -> concat(
         text(" "),
         expression
       )
@@ -1840,6 +1851,35 @@ internal class DocBuilder(
       )
       else -> throw Unsupported()
     }
+  }
+
+  private fun tryExpression(node: ASTNode): Doc {
+    val expression = node.psi as KtTryExpression
+    if (node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    return concat(
+      text("try "),
+      block(expression.tryBlock.node),
+      Doc.Concat(expression.catchClauses.map(::catchClause)),
+      expression.finallyBlock?.let(::finallySection) ?: Doc.Concat(emptyList())
+    )
+  }
+
+  private fun catchClause(clause: KtCatchClause): Doc {
+    if (clause.node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    return concat(
+      text(" catch "),
+      parameters(clause.parameterList?.node ?: throw Unsupported()),
+      text(" "),
+      block(clause.catchBody?.node ?: throw Unsupported())
+    )
+  }
+
+  private fun finallySection(section: KtFinallySection): Doc {
+    if (section.node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    return concat(
+      text(" finally "),
+      block(section.finalExpression.node)
+    )
   }
 
   private fun KtIfExpression.hasBlockBranch(): Boolean {
