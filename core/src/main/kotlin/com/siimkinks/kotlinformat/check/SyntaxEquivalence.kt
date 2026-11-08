@@ -4,8 +4,11 @@ import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.layout.kdocContent
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
+import org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.TreeUtil
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 
@@ -27,12 +30,14 @@ internal object SyntaxEquivalence {
 
   private fun flatten(root: ASTNode): List<String> {
     val result = mutableListOf<String>()
+    val annotationComments = mutableListOf<String>()
     fun visit(node: ASTNode) {
       val type = node.elementType
       val braced = node.bracedBranchStatement()
       when {
         braced != null -> visit(braced)
         type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
+        node.isCommentNextToAnnotation() -> annotationComments += node.text.trim().collapseWhitespace()
         type == KtTokens.DOC_COMMENT -> result += "$type:${kdocContent(node.text).trim().collapseWhitespace()}"
         type in KtTokens.COMMENTS -> result += "$type:${node.text.trim().collapseWhitespace()}"
         node.firstChildNode == null -> result += "$type:${node.text}"
@@ -48,9 +53,20 @@ internal object SyntaxEquivalence {
       }
     }
     visit(root)
-    return result
+    return result + annotationComments.sorted()
   }
+}
 
+/** Layout may move a `//` comment from the end of an annotation's line to the line above it. */
+private fun ASTNode.isCommentNextToAnnotation(): Boolean {
+  if (elementType != KtTokens.EOL_COMMENT) return false
+  return sequenceOf(
+    generateSequence(TreeUtil.prevLeaf(this), TreeUtil::prevLeaf),
+    generateSequence(TreeUtil.nextLeaf(this), TreeUtil::nextLeaf)
+  ).any { leaves ->
+    val code = leaves.firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS }
+    PsiTreeUtil.getParentOfType(code?.psi, KtAnnotationEntry::class.java) != null
+  }
 }
 
 /** The statement of a single-statement `{ … }` `if` branch, which layout may add braces around. */

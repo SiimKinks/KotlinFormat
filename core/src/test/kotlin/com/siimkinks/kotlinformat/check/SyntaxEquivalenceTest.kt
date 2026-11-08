@@ -46,6 +46,26 @@ class SyntaxEquivalenceTest {
     assertThat(difference).isNotNull()
   }
 
+  @Test
+  fun `comment moved above its annotation is equivalent`() {
+    val difference = SyntaxEquivalence.firstDifference(
+      expected = parser.parse("@A // why\nfun f() {}\n"),
+      actual = parser.parse("// why\n@A\nfun f() {}\n")
+    )
+
+    assertThat(difference).isNull()
+  }
+
+  @Test
+  fun `changed comment next to an annotation is detected`() {
+    val difference = SyntaxEquivalence.firstDifference(
+      expected = parser.parse("@A // why\nfun f() {}\n"),
+      actual = parser.parse("// because\n@A\nfun f() {}\n")
+    )
+
+    assertThat(difference).isNotNull()
+  }
+
   companion object {
     private val parser = KotlinParser()
 

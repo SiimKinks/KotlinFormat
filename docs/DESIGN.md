@@ -7,7 +7,7 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 - Output depends only on the parsed code, `FormatConfig` and the formatter version. Code that differs only in
   whitespace formats to the same output. The only parts of the input layout that survive are blank lines (capped at
-  one) and comment placement.
+  one) and comment placement, which has one exception: see [Comments](#comments).
 - There are no hidden inputs: no locale-sensitive string operations, no hash-ordered iteration, no dependence on file
   order or threads. Output uses `\n` line endings and ends with a single newline.
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
@@ -31,7 +31,7 @@ reference for what the formatter does and why. Change it in the same commit as a
 - A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The
   tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a
   single-statement `{ … }` `if` branch as equal to the bare statement, so the braces layout adds are the only token
-  change it accepts.
+  change it accepts. A `//` comment next to an annotation may also move, but its text must stay the same.
 - A rule that produces unparseable code, or removes or changes a comment, fails formatting.
 
 ### Unsupported nodes
@@ -996,6 +996,19 @@ its own line inside the body. The text of `//` and `/* */` comments is never cha
 from trailing spaces, and continuation lines that start with `*` are aligned to ` *`. KDoc is laid out (see below).
 Blank lines before comments are capped at one, like all blank lines. A block comment in front of a declaration moves
 above it; in front of a parameter it stays inline.
+
+Comments among a declaration's annotations and modifiers stay where they are, each annotation on its own line. A `//`
+comment that would take its annotation's line past the limit moves to its own line above that annotation, so the
+annotation doesn't break just because of the comment:
+
+```kotlin
+@Test // overrides previous buffer
+fun testBufferDropLatestOverrideBuffer() = checkConflate(1, BufferOverflow.DROP_LATEST) {
+
+// do not remove the MULTIPLE_DEFAULTS suppression: required in K2
+@Suppress("MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_DEPRECATION_WARNING")
+final override fun cancel(cause: Throwable?): Boolean
+```
 
 The same rules hold inside parameter lists, argument lists, call chains and `&&`, `||` and `?:` expressions:
 

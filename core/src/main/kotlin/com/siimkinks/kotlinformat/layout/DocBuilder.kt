@@ -6,6 +6,7 @@ import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
@@ -283,15 +284,23 @@ internal class DocBuilder(
       .drop(leading.size)
       .takeLastWhile(ASTNode::isComment)
     val core = significant.subList(leading.size, significant.size - trailing.size)
-    if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment }) throw Unsupported()
+    val afterModifiers = core
+      .dropWhile { it.psi !is KtModifierList }
+      .drop(1)
+      .takeWhile { it.isComment && !it.isInlineComment }
+      .takeIf { annotationsOnOwnLine }
+      .orEmpty()
+    if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment && it !in afterModifiers }) throw Unsupported()
 
     val header = Header()
-    core.forEachIndexed { index, child ->
+    val headerNodes = core - afterModifiers.toSet()
+    headerNodes.forEachIndexed { index, child ->
       header.emit(
         node = child,
-        previous = core.getOrNull(index - 1),
-        next = core.getOrNull(index + 1),
-        annotationsOnOwnLine = annotationsOnOwnLine
+        previous = headerNodes.getOrNull(index - 1),
+        next = headerNodes.getOrNull(index + 1),
+        annotationsOnOwnLine = annotationsOnOwnLine,
+        afterModifiers = afterModifiers
       )
     }
     val parts = mutableListOf<Doc>()
@@ -319,7 +328,8 @@ internal class DocBuilder(
     node: ASTNode,
     previous: ASTNode?,
     next: ASTNode?,
-    annotationsOnOwnLine: Boolean
+    annotationsOnOwnLine: Boolean,
+    afterModifiers: List<ASTNode>
   ) {
     val type = node.elementType
     when (val psi = node.psi) {
@@ -327,7 +337,8 @@ internal class DocBuilder(
       is KtModifierList -> prefix(
         modifiers(
           node = node,
-          annotationsOnOwnLine = annotationsOnOwnLine
+          annotationsOnOwnLine = annotationsOnOwnLine,
+          afterModifiers = afterModifiers
         )
       )
       is KtTypeParameterList -> when (previous?.elementType) {
@@ -505,7 +516,7 @@ internal class DocBuilder(
     val getter = psi as KtPropertyAccessor
     val property = getter.parent as? KtProperty ?: return false
     return getter.isGetter && getter.hasBody() && !getter.hasBlockBody() && getter.modifierList == null &&
-      property.accessors.size == 1 && property.initializer == null && !property.hasDelegate() &&
+      significantChildren().none(ASTNode::isComment) && property.accessors.size == 1 && property.initializer == null && !property.hasDelegate() &&
       property.fieldDeclaration == null
   }
 
@@ -531,14 +542,38 @@ internal class DocBuilder(
     )
   }
 
-  private fun modifiers(node: ASTNode, annotationsOnOwnLine: Boolean): Doc {
+  private fun modifiers(
+    node: ASTNode,
+    annotationsOnOwnLine: Boolean,
+    afterModifiers: List<ASTNode> = emptyList()
+  ): Doc {
     val parts = mutableListOf<Doc>()
-    for (child in node.childList()) {
+    var lastAnnotation: PsiElement? = null
+    for (child in node.childList() + afterModifiers) {
       when {
         child.isWhitespace || child.textLength == 0 -> Unit
-        child.isComment -> throw Unsupported()
+        child.isComment && !annotationsOnOwnLine -> throw Unsupported()
+        child.isComment -> {
+          val endsLine = child.elementType == KtTokens.EOL_COMMENT || child.hasLineBreakAfter
+          val attached = !child.hasLineBreakBefore && endsLine && parts.lastOrNull() == Doc.HardLine
+          if (attached) parts.removeLast()
+          val annotation = parts.lastOrNull()?.takeIf { attached && lastAnnotation is KtAnnotationEntry }
+          parts += when {
+            !attached -> comment(child)
+            child.elementType == KtTokens.EOL_COMMENT && annotation?.containsHardBreak() == false -> {
+              parts.removeLast()
+              trailingAnnotationComment(
+                annotation = annotation,
+                comment = comment(child)
+              )
+            }
+            else -> concat(text(" "), comment(child))
+          }
+          parts += Doc.HardLine
+        }
         child.elementType is KtModifierKeywordToken -> parts += text("${child.text} ")
         else -> {
+          lastAnnotation = child.psi
           parts += annotation(child)
           parts += when {
             annotationsOnOwnLine -> Doc.HardLine
@@ -548,6 +583,23 @@ internal class DocBuilder(
       }
     }
     return Doc.Concat(parts)
+  }
+
+  private fun trailingAnnotationComment(annotation: Doc, comment: Doc): Doc {
+    val onSameLine = concat(
+      annotation,
+      text(" "),
+      comment
+    )
+    return Doc.IfFits(
+      measure = onSameLine,
+      flatDoc = onSameLine,
+      breakDoc = concat(
+        comment,
+        Doc.HardLine,
+        annotation
+      )
+    )
   }
 
   private fun delegate(node: ASTNode): Doc {
