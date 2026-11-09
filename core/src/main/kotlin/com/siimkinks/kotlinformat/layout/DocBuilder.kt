@@ -314,7 +314,10 @@ internal class DocBuilder(
       .takeWhile { it.isComment && !it.isInlineComment }
       .takeIf { annotationsOnOwnLine }
       .orEmpty()
-    if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment && it !in afterModifiers }) throw Unsupported()
+    val beforeAccessors = core.filter { it.isComment && it.precedesAccessor() }
+    if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment && it !in afterModifiers && it !in beforeAccessors }) {
+      throw Unsupported()
+    }
 
     val header = Header()
     val headerNodes = core - afterModifiers.toSet()
@@ -355,7 +358,17 @@ internal class DocBuilder(
   ) {
     val type = node.elementType
     when (val psi = node.psi) {
-      is PsiComment -> word(comment(node), node)
+      is PsiComment -> when {
+        node.hasLineBreakBefore && node.precedesAccessor() -> line(
+          indent(
+            config.indent,
+            Doc.HardLine,
+            comment(node)
+          ),
+          node
+        )
+        else -> word(comment(node), node)
+      }
       is KtModifierList -> prefix(
         modifiers(
           node = node,
@@ -528,7 +541,7 @@ internal class DocBuilder(
   private fun accessor(node: ASTNode): Doc = try {
     declaration(
       node = node,
-      annotationsOnOwnLine = false
+      annotationsOnOwnLine = true
     )
   } catch (_: Unsupported) {
     verbatim(node)
@@ -541,7 +554,10 @@ internal class DocBuilder(
   private fun ASTNode.isInlineGetter(): Boolean {
     val getter = psi as KtPropertyAccessor
     val property = getter.parent as? KtProperty ?: return false
-    return getter.isGetter && getter.hasBody() && !getter.hasBlockBody() && getter.modifierList == null &&
+    val commented = generateSequence(treePrev, ASTNode::getTreePrev)
+      .takeWhile { it.isWhitespace || it.isComment }
+      .any(ASTNode::isComment)
+    return !commented && getter.isGetter && getter.hasBody() && !getter.hasBlockBody() && getter.modifierList == null &&
       significantChildren().none(ASTNode::isComment) && property.accessors.size == 1 && property.initializer == null && !property.hasDelegate() &&
       property.fieldDeclaration == null
   }
@@ -2929,6 +2945,8 @@ private fun List<ASTNode>.enumEntryCodeSize() = indexOfLast { !it.isWhitespace &
 private fun ASTNode.significantChildren() = childList().filterNot { it.isWhitespace || it.textLength == 0 }
 
 private val ASTNode.isComment get() = psi is PsiComment
+
+private fun ASTNode.precedesAccessor() = nextCode()?.psi.let { it is KtPropertyAccessor || it is KtBackingField }
 
 private fun ASTNode.nextCode() = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull { !it.isWhitespace && !it.isComment }
 

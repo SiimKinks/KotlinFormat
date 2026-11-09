@@ -247,7 +247,8 @@ class Service {
 
 ### Annotations
 
-Declaration annotations each go on their own line. Parameter and constructor annotations stay inline. An annotation's
+Declaration annotations each go on their own line, including those on property accessors. Parameter and constructor
+annotations stay inline. An annotation's
 arguments are laid out like a call's argument list, including the break for more than one named argument. Collection
 literals such as `[A::class, B::class]` break like argument lists when they don't fit. Spacing is fixed:
 `@field:JvmField`, `@Named("id")`.
@@ -492,9 +493,17 @@ constructor(
 ### Properties
 
 The getter of a computed `val` stays on the property's line when it is the only accessor, has an expression body and
-no modifiers, and its first line fits there. Its continuation lines indent under the property. Otherwise accessors
+no modifiers or comments before it, and its first line fits there. Its continuation lines indent under the property. Otherwise accessors
 and explicit backing fields go on their own lines, indented under the property, and accessor bodies are laid out like
-function bodies. A backing field's initializer is laid out like a property's.
+function bodies. A backing field's initializer is laid out like a property's. A `//` comment at the end of the
+property's line stays there, and a comment on its own line before an accessor stays on its own line, indented like
+the accessor.
+
+```kotlin
+val context: CoroutineContext? // Can be null.
+  // Used by the debugger via reflection.
+  get() = _context.get()
+```
 
 A destructuring declaration is laid out like a property: its entries stay on one line, as `val (first, second) =`,
 and its value follows the same rules as a property initializer.
@@ -1251,7 +1260,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: properties and property accessors.
+  `corpusTest` ranks what remains. What's next, in ranking order: binary expressions and `while` loops.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
