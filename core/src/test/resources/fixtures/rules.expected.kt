@@ -19,7 +19,12 @@ fun statements() {
   }
 }
 
-enum class Color { RED, GREEN; fun next() = GREEN }
+enum class Color {
+  RED,
+  GREEN;
+
+  fun next() = GREEN
+}
 
 fun typed(): Int = 1
 

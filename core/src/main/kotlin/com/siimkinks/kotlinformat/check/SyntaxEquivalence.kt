@@ -91,7 +91,7 @@ private fun ASTNode.isTrailingComma(): Boolean {
   val next = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull {
     it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS
   }
-  return next == null || next.elementType in listClosers
+  return next == null || next.elementType in listClosers || next.elementType == KtTokens.SEMICOLON
 }
 
 private val braces = setOf(KtTokens.LBRACE, KtTokens.RBRACE)

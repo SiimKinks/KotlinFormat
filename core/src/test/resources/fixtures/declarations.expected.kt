@@ -68,4 +68,8 @@ private fun aVeryLongFunctionNameThatForcesBreaking(
   thirdParameter: Boolean
 ): Unit = Unit
 
-enum class Color { RED, GREEN, BLUE }
+enum class Color {
+  RED,
+  GREEN,
+  BLUE
+}

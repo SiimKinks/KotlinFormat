@@ -50,6 +50,7 @@ import org.jetbrains.kotlin.psi.KtFunctionType
 import org.jetbrains.kotlin.psi.KtFunctionTypeReceiver
 import org.jetbrains.kotlin.psi.KtIfExpression
 import org.jetbrains.kotlin.psi.KtImportList
+import org.jetbrains.kotlin.psi.KtInitializerList
 import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtLabelReferenceExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
@@ -207,8 +208,8 @@ internal class DocBuilder(
 
   /**
    * Lays out a sequence of members or statements, one per line. A blank line is kept where the input had one and
-   * added between declarations unless both are properties; with [separateMultilineProperties], also around
-   * properties that span lines. Comments directly above a declaration stay attached to it.
+   * added between declarations unless both are properties or enum entries; with [separateMultilineProperties], also
+   * around properties that span lines. Comments directly above a declaration stay attached to it.
    */
   private fun members(
     nodes: List<ASTNode>,
@@ -267,7 +268,7 @@ internal class DocBuilder(
           lineStart = index
         }
       }
-      lineEndsWithComment = node.endsWithLineComment
+      lineEndsWithComment = node.psi !is KtEnumEntry && node.endsWithLineComment
     }
     return parts
   }
@@ -282,6 +283,7 @@ internal class DocBuilder(
     val previousPsi = previous.psi
     val nextPsi = next.psi
     if (previousPsi !is KtDeclaration || nextPsi !is KtDeclaration) return false
+    if (previousPsi is KtEnumEntry && nextPsi is KtEnumEntry) return false
     return !(previousPsi.isGroupable && nextPsi.isGroupable) ||
       separateMultilineProperties && (previousDoc.containsHardBreak() || nextDoc.containsHardBreak())
   }
@@ -289,10 +291,12 @@ internal class DocBuilder(
   private val KtDeclaration.isGroupable
     get() = this is KtProperty || this is KtDestructuringDeclaration || this is KtTypeAlias
 
-  private fun declaration(node: ASTNode, annotationsOnOwnLine: Boolean): Doc {
-    val significant = node
-      .childList()
-      .filterNot { it.isWhitespace || it.textLength == 0 }
+  private fun declaration(
+    node: ASTNode,
+    annotationsOnOwnLine: Boolean,
+    children: List<ASTNode> = node.childList()
+  ): Doc {
+    val significant = children.filterNot { it.isWhitespace || it.textLength == 0 }
     val leading = significant.takeWhile(ASTNode::isComment)
     val trailing = significant
       .drop(leading.size)
@@ -360,6 +364,7 @@ internal class DocBuilder(
         else -> word(typeParameters(node), node)
       }
       is KtParameterList -> attach(parameters(node), node)
+      is KtInitializerList -> attach(enumEntryArguments(node), node)
       is KtPrimaryConstructor -> when (node.firstChildNode?.psi) {
         is KtParameterList -> attach(parameters(node.firstChildNode), node)
         else -> word(
@@ -2407,14 +2412,56 @@ internal class DocBuilder(
     )
   }
 
-  private fun classBody(node: ASTNode): Doc {
-    val children = node.childList()
-    if (children.any { it.psi is KtEnumEntry }) return verbatim(node)
-    return braces(
+  private fun classBody(node: ASTNode): Doc = when {
+    node.childList().none { it.psi is KtEnumEntry } -> braces(
       node = node,
       declarations = true
     )
+    else -> try {
+      braces(
+        node = node,
+        declarations = true
+      )
+    } catch (_: Unsupported) {
+      verbatim(node)
+    }
   }
+
+  private fun enumEntry(node: ASTNode): Doc {
+    val children = node.childList()
+    val code = children.take(children.enumEntryCodeSize())
+    val core = code.takeWhile { it.elementType !in enumEntryTerminators }
+    val terminators = code.drop(core.size)
+    if (terminators.any(ASTNode::isComment) || core.lastOrNull { !it.isWhitespace }?.endsWithLineComment == true) {
+      throw Unsupported()
+    }
+    val isLast = generateSequence(node.treeNext, ASTNode::getTreeNext).none { it.psi is KtEnumEntry }
+    val comma = when {
+      !isLast || config.trailingCommas -> text(",")
+      else -> Doc.Concat(emptyList())
+    }
+    val semicolon = when {
+      terminators.none { it.elementType == KtTokens.SEMICOLON } -> Doc.Concat(emptyList())
+      config.trailingCommas -> concat(Doc.HardLine, text(";"))
+      else -> text(";")
+    }
+    return concat(
+      declaration(
+        node = node,
+        annotationsOnOwnLine = true,
+        children = core
+      ),
+      comma,
+      semicolon
+    )
+  }
+
+  private fun enumEntryArguments(node: ASTNode): Doc = arguments(
+    node
+      .findChildByType(KtNodeTypes.SUPER_TYPE_CALL_ENTRY)
+      ?.findChildByType(KtNodeTypes.VALUE_ARGUMENT_LIST)
+      ?: throw Unsupported()
+  )
 
   private fun block(node: ASTNode): Doc = braces(
     node = node,
@@ -2429,8 +2476,20 @@ internal class DocBuilder(
     val inner = children.subList(1, children.size - 1)
     val opening = openingComment(inner)
     val members = members(
-      nodes = inner.drop(opening.size),
-      member = ::element,
+      nodes = inner
+        .drop(opening.size)
+        .flatMap { child ->
+          when (child.psi) {
+            is KtEnumEntry -> listOf(child) + child.childList().let { it.drop(it.enumEntryCodeSize()) }
+            else -> listOf(child)
+          }
+        },
+      member = { child ->
+        when (child.psi) {
+          is KtEnumEntry -> enumEntry(child)
+          else -> element(child)
+        }
+      },
       separateMultilineProperties = declarations
     )
     val brace = concat(
@@ -2640,6 +2699,10 @@ private fun ASTNode.startsInitializer(): Boolean = when (treeParent.psi) {
 private fun ASTNode.childList(): List<ASTNode> = generateSequence(firstChildNode, ASTNode::getTreeNext).toList()
 
 private val ASTNode.isWhitespace get() = elementType == TokenType.WHITE_SPACE
+
+private val enumEntryTerminators = setOf(KtTokens.COMMA, KtTokens.SEMICOLON)
+
+private fun List<ASTNode>.enumEntryCodeSize() = indexOfLast { !it.isWhitespace && !it.isComment && it.textLength > 0 } + 1
 
 private fun ASTNode.significantChildren() = childList().filterNot { it.isWhitespace || it.textLength == 0 }
 

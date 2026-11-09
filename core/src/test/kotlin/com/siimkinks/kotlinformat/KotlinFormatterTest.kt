@@ -128,6 +128,21 @@ class KotlinFormatterTest {
   }
 
   @Test
+  fun `trailing commas in enums follow configuration`() {
+    val source = "enum class A { B, C }\nenum class D { E, F, ; fun g() = E }\n"
+    val formatted = listOf(false, true).map { enabled ->
+      KotlinFormatter(FormatConfig(trailingCommas = enabled)).use { it.format(source) }
+    }
+
+    assertThat(formatted)
+      .containsExactly(
+        "enum class A {\n  B,\n  C\n}\n\nenum class D {\n  E,\n  F;\n\n  fun g() = E\n}\n",
+        "enum class A {\n  B,\n  C,\n}\n\nenum class D {\n  E,\n  F,\n  ;\n\n  fun g() = E\n}\n"
+      )
+      .inOrder()
+  }
+
+  @Test
   fun `range spacing follows configuration`() {
     val source = "val digits = (0..9).toList()\nval tail = n + 1 ..< n + k\n"
     val formatted = listOf(true, false).map { spaced ->

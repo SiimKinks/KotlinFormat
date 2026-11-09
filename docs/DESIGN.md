@@ -387,6 +387,52 @@ broken list ends with a comma; without it, no list does. A list on one line neve
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
 reason. Lists that are still copied through keep the input's comma until they get a layout.
 
+### Enums
+
+Entries go one per line, however short the enum is. A `;` stays on the last entry's line, and members always follow
+after a blank line. Blank lines between entries are kept where the input has them, capped at one, and never added, even
+around entries that span lines.
+
+Arguments break like any other argument list, one entry at a time. A lambda argument can't become a trailing lambda,
+because `FORK_JOIN { … }` would declare an entry body, so it's laid out like any other argument. An entry body breaks
+like any class body, and annotations go on their own line. Trailing commas follow `trailingCommas`, and when it's on a
+`;` moves to its own line. A `//` comment before an entry's comma leaves the whole body copied through.
+
+```kotlin
+enum class Names {
+  FIRST,
+  SECOND
+}
+
+enum class Mode(val s: String) {
+  FIRST("awaitFirst"),
+  SINGLE_OR_DEFAULT("awaitSingleOrDefault");
+
+  override fun toString(): String = s
+}
+
+enum class Ctx {
+  MAIN {
+    override fun invoke(context: CoroutineContext): CoroutineContext = context.minusKey(Job)
+  },
+  DEFAULT {
+    override fun invoke(context: CoroutineContext): CoroutineContext = Dispatchers.Default
+  };
+
+  abstract operator fun invoke(context: CoroutineContext): CoroutineContext
+}
+
+enum class Creator(val create: (Int) -> Dispatcher) {
+  SHORT({ 100 }),
+  FORK_JOIN(
+    { parallelism ->
+      ForkJoinPool(parallelism)
+        .asCoroutineDispatcher()
+    }
+  )
+}
+```
+
 ### Class headers
 
 A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own
@@ -1129,8 +1175,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: the remaining class body cases, `when` cases, backing
-  fields, destructuring declarations and constructor delegation calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: `when` cases, backing fields, destructuring
+  declarations and constructor delegation calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
