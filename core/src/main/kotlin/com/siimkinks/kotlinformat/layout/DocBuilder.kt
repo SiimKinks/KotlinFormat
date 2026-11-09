@@ -37,6 +37,7 @@ import org.jetbrains.kotlin.psi.KtContainerNode
 import org.jetbrains.kotlin.psi.KtContinueExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
+import org.jetbrains.kotlin.psi.KtDestructuringDeclarationEntry
 import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
@@ -168,7 +169,7 @@ internal class DocBuilder(
     is KtScript -> script(node)
     is KtScriptInitializer -> scriptInitializer(node)
     is KtClass, is KtObjectDeclaration, is KtNamedFunction, is KtProperty, is KtClassInitializer,
-    is KtSecondaryConstructor, is KtTypeAlias -> declaration(
+    is KtSecondaryConstructor, is KtTypeAlias, is KtDestructuringDeclaration -> declaration(
       node = node,
       annotationsOnOwnLine = true
     )
@@ -439,7 +440,10 @@ internal class DocBuilder(
         verbatim(node),
         node
       )
+      is KtDestructuringDeclarationEntry -> Unit
       else -> when {
+        psi.parent is KtDestructuringDeclaration && type == KtTokens.LPAR -> word(destructuringEntries(node.treeParent), node)
+        psi.parent is KtDestructuringDeclaration && (type == KtTokens.COMMA || type == KtTokens.RPAR) -> Unit
         type == KtTokens.DOT -> dot()
         type == KtTokens.LPAR || type == KtTokens.RPAR -> attach(text(node.text), node)
         type == KtTokens.COLON -> when (next?.psi) {
@@ -666,8 +670,9 @@ internal class DocBuilder(
     }
     val expression = element(node)
     val parent = node.treeParent.psi
+    val variable = parent is KtProperty || parent is KtBackingField || parent is KtDestructuringDeclaration
     return when {
-      node.psi is KtCallExpression && (parent is KtProperty || parent is KtBackingField) -> Doc.IfFits(
+      node.psi is KtCallExpression && variable -> Doc.IfFits(
         measure = concat(text(" "), callHead(node)),
         flatDoc = concat(text(" "), expression),
         breakDoc = indent(
@@ -1688,6 +1693,30 @@ internal class DocBuilder(
 
 
 
+
+  private fun destructuringEntries(node: ASTNode): Doc {
+    val children = node.significantChildren()
+    val open = children.indexOfFirst { it.elementType == KtTokens.LPAR }
+    val close = children.indexOfFirst { it.elementType == KtTokens.RPAR }
+    if (children.subList(open, close).any(ASTNode::isComment)) throw Unsupported()
+    val entries = (node.psi as KtDestructuringDeclaration).entries.map { entry ->
+      if (entry.modifierList != null) throw Unsupported()
+      val name = text(entry.nameIdentifier?.text ?: throw Unsupported())
+      when (val type = entry.typeReference) {
+        null -> name
+        else -> concat(name, text(": "), typeReference(type.node))
+      }
+    }
+    return concat(
+      text("("),
+      Doc.Concat(
+        entries.flatMapIndexed { index, entry ->
+          listOfNotNull(text(", ").takeIf { index > 0 }, entry)
+        }
+      ),
+      text(")")
+    )
+  }
 
   private fun lambdaParameters(node: ASTNode): Doc {
     if (node.comments().isNotEmpty()) return verbatim(node)
@@ -2763,12 +2792,10 @@ private fun ASTNode.leftmostOperand(): ASTNode = when (psi) {
 
 private fun ASTNode.startsInitializer(): Boolean = when (treeParent.psi) {
   is KtBinaryExpression -> treeParent.significantChildren().first() == this && treeParent.startsInitializer()
-  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField -> generateSequence(
-    treePrev,
-    ASTNode::getTreePrev
-  )
-    .firstOrNull { !it.isWhitespace && !it.isComment }
-    ?.elementType == KtTokens.EQ
+  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField, is KtDestructuringDeclaration ->
+    generateSequence(treePrev, ASTNode::getTreePrev)
+      .firstOrNull { !it.isWhitespace && !it.isComment }
+      ?.elementType == KtTokens.EQ
   else -> false
 }
 

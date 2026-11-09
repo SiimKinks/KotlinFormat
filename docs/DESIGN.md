@@ -480,6 +480,9 @@ no modifiers, and its first line fits there. Its continuation lines indent under
 and explicit backing fields go on their own lines, indented under the property, and accessor bodies are laid out like
 function bodies. A backing field's initializer is laid out like a property's.
 
+A destructuring declaration is laid out like a property: its entries stay on one line, as `val (first, second) =`,
+and its value follows the same rules as a property initializer.
+
 In class bodies and files, a property that always spans lines gets a blank line before and after it. That covers
 accessors on their own lines, backing fields, and bodies that always break, such as chains with several calls.
 Single-line properties stay grouped. A property that breaks only because it is too long is not separated: line
@@ -1203,8 +1206,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: destructuring declarations and constructor delegation
-  calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: constructor delegation calls and character constants.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
