@@ -27,7 +27,11 @@ data class User(
     counter++
   }
 
-  constructor(name: String) : this(id = 1, name = name, tags = emptyList()) {
+  constructor(name: String) : this(
+    id = 1,
+    name = name,
+    tags = emptyList()
+  ) {
     counter = 1
   }
 

@@ -33,6 +33,7 @@ import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtConstructorCalleeExpression
 import org.jetbrains.kotlin.psi.KtConstructorDelegationCall
+import org.jetbrains.kotlin.psi.KtConstructorDelegationReferenceExpression
 import org.jetbrains.kotlin.psi.KtContainerNode
 import org.jetbrains.kotlin.psi.KtContinueExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
@@ -318,7 +319,6 @@ internal class DocBuilder(
       header.emit(
         node = child,
         previous = headerNodes.getOrNull(index - 1),
-        next = headerNodes.getOrNull(index + 1),
         annotationsOnOwnLine = annotationsOnOwnLine,
         afterModifiers = afterModifiers
       )
@@ -347,7 +347,6 @@ internal class DocBuilder(
   private fun Header.emit(
     node: ASTNode,
     previous: ASTNode?,
-    next: ASTNode?,
     annotationsOnOwnLine: Boolean,
     afterModifiers: List<ASTNode>
   ) {
@@ -437,7 +436,7 @@ internal class DocBuilder(
       }
       is KtTypeConstraintList -> word(typeConstraints(node), node)
       is KtConstructorDelegationCall -> word(
-        verbatim(node),
+        delegationCall(node),
         node
       )
       is KtDestructuringDeclarationEntry -> Unit
@@ -446,7 +445,7 @@ internal class DocBuilder(
         psi.parent is KtDestructuringDeclaration && (type == KtTokens.COMMA || type == KtTokens.RPAR) -> Unit
         type == KtTokens.DOT -> dot()
         type == KtTokens.LPAR || type == KtTokens.RPAR -> attach(text(node.text), node)
-        type == KtTokens.COLON -> when (next?.psi) {
+        type == KtTokens.COLON -> when (node.nextCode()?.psi) {
           is KtSuperTypeList, is KtConstructorDelegationCall -> word(text(":"), node)
           else -> attach(text(":"), node)
         }
@@ -2349,6 +2348,24 @@ internal class DocBuilder(
     return typeReference(type)
   }
 
+  private fun delegationCall(node: ASTNode): Doc = try {
+    val parts = mutableListOf<Doc>()
+    for (child in node.significantChildren()) {
+      parts += when {
+        child.isComment -> throw Unsupported()
+        child.psi is KtConstructorDelegationReferenceExpression -> text(child.text)
+        child.psi is KtValueArgumentList -> arguments(
+          node = child,
+          lastResort = true
+        )
+        else -> throw Unsupported()
+      }
+    }
+    Doc.Concat(parts)
+  } catch (_: Unsupported) {
+    verbatim(node)
+  }
+
   private fun superTypeEntry(node: ASTNode): Doc = try {
     val parts = mutableListOf<Doc>()
     for (child in node.significantChildren()) {
@@ -2810,6 +2827,8 @@ private fun List<ASTNode>.enumEntryCodeSize() = indexOfLast { !it.isWhitespace &
 private fun ASTNode.significantChildren() = childList().filterNot { it.isWhitespace || it.textLength == 0 }
 
 private val ASTNode.isComment get() = psi is PsiComment
+
+private fun ASTNode.nextCode() = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull { !it.isWhitespace && !it.isComment }
 
 private val ASTNode.hasLineBreakBefore get() = treePrev?.let { it.isWhitespace && '\n' in it.text } == true
 

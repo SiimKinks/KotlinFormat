@@ -473,6 +473,22 @@ class NewNodeAction : NodeAction(
 A constructor class whose header doesn't fit breaks its parameter list first, even if the parameters alone would fit
 on one line.
 
+A secondary constructor's `: this(…)` or `: super(…)` call is laid out like a supertype's constructor call: its
+arguments break only as a last resort, after the parameter list, unless they always break, such as more than one
+named argument.
+
+```kotlin
+constructor(name: String) : this(
+  identity = Identity(name),
+  encoding = Encoding.Default
+)
+
+constructor(
+  testTimeoutMs: Long,
+  cancelOnTimeout: Boolean = false
+) : this(testTimeoutMs, cancelOnTimeout, true)
+```
+
 ### Properties
 
 The getter of a computed `val` stays on the property's line when it is the only accessor, has an expression body and
@@ -1206,7 +1222,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: constructor delegation calls and character constants.
+  `corpusTest` ranks what remains. What's next, in ranking order: character constants and string templates.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
