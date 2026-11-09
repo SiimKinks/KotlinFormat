@@ -409,7 +409,7 @@ internal class DocBuilder(
         indent(
           config.indent,
           Doc.HardLine,
-          verbatim(node)
+          accessor(node)
         ),
         node
       )
@@ -665,8 +665,9 @@ internal class DocBuilder(
       )
     }
     val expression = element(node)
+    val parent = node.treeParent.psi
     return when {
-      node.psi is KtCallExpression && node.treeParent.psi is KtProperty -> Doc.IfFits(
+      node.psi is KtCallExpression && (parent is KtProperty || parent is KtBackingField) -> Doc.IfFits(
         measure = concat(text(" "), callHead(node)),
         flatDoc = concat(text(" "), expression),
         breakDoc = indent(
@@ -2762,7 +2763,10 @@ private fun ASTNode.leftmostOperand(): ASTNode = when (psi) {
 
 private fun ASTNode.startsInitializer(): Boolean = when (treeParent.psi) {
   is KtBinaryExpression -> treeParent.significantChildren().first() == this && treeParent.startsInitializer()
-  is KtNamedFunction, is KtProperty, is KtPropertyAccessor -> generateSequence(treePrev, ASTNode::getTreePrev)
+  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField -> generateSequence(
+    treePrev,
+    ASTNode::getTreePrev
+  )
     .firstOrNull { !it.isWhitespace && !it.isComment }
     ?.elementType == KtTokens.EQ
   else -> false

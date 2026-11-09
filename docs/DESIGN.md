@@ -478,7 +478,7 @@ on one line.
 The getter of a computed `val` stays on the property's line when it is the only accessor, has an expression body and
 no modifiers, and its first line fits there. Its continuation lines indent under the property. Otherwise accessors
 and explicit backing fields go on their own lines, indented under the property, and accessor bodies are laid out like
-function bodies.
+function bodies. A backing field's initializer is laid out like a property's.
 
 In class bodies and files, a property that always spans lines gets a blank line before and after it. That covers
 accessors on their own lines, backing fields, and bodies that always break, such as chains with several calls.
@@ -1203,8 +1203,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: backing fields, destructuring declarations and
-  constructor delegation calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: destructuring declarations and constructor delegation
+  calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
