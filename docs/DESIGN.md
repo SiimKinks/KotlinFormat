@@ -1044,9 +1044,11 @@ than trailing stays on one line when it fits, and instead its argument list brea
 lambda is `{}`. Parameters are separated by `, `, destructured ones as `(key, value)`, and a label stays attached to the
 brace (`label@{`). A trailing lambda goes on its own lines whenever the call's arguments break, so its body never hides
 behind a multi-line argument list. The arguments also break when the body's first line, up to where it can break,
-wouldn't fit after the `{`. A function whose expression body starts with a call with a trailing lambda breaks its
-parameters first, as described under parameter lists. A comment on the `{` line stays there and keeps the body broken. A
-body that is a single `&&` or `||` expression breaks after every operator when the lambda breaks.
+wouldn't fit after the `{`, unless the call has at most one argument and the body is a single statement that computes
+a value, which goes on its own lines while the argument stays on the call's line. A function whose expression body
+starts with a call with a trailing lambda breaks its parameters first, as described under parameter lists. A comment
+on the `{` line stays there and keeps the body broken. A body that is a single `&&` or `||` expression breaks after
+every operator when the lambda breaks.
 
 ```kotlin
 val names = items.map { it.name }
@@ -1054,6 +1056,9 @@ val total = items.fold(0) { acc, item -> acc + item.count }
 val any = items.any { it.id == selectedId }
 val user = withContext(Dispatchers.IO) {
   database.load(key)
+}
+require(capacity >= 1) {
+  "Capacity must be at least one, but it is $capacity, which is too low for a channel of this kind and size"
 }
 user?.let {
   save(it)

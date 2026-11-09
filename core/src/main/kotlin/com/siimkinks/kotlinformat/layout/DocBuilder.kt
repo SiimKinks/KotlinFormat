@@ -1835,7 +1835,8 @@ internal class DocBuilder(
       breakWith != null -> Doc.IfGroupBreaks(
         id = breakWith,
         breakDoc = Doc.HardLine,
-        flatDoc = line
+        flatDoc = line,
+        undecidedDoc = line.takeIf { single != null && !action && node.isTrailingLambdaOfCallWithOneArgument() }
       )
       measuredWith != null -> Doc.IfGroupBreaks(
         id = measuredWith,
@@ -2745,6 +2746,11 @@ internal class DocBuilder(
   }
 
   private class Unsupported : RuntimeException(null, null, false, false)
+}
+
+private fun ASTNode.isTrailingLambdaOfCallWithOneArgument(): Boolean {
+  val call = generateSequence(treeParent, ASTNode::getTreeParent).first { it.psi is KtCallExpression }
+  return (call.psi as KtCallExpression).valueArgumentList?.arguments.orEmpty().size <= 1
 }
 
 private fun ASTNode.leftmostOperand(): ASTNode = when (psi) {

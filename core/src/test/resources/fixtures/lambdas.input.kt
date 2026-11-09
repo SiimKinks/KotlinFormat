@@ -43,3 +43,13 @@ fun bodiesAfterBrokenArguments() {
   check(project.plugins.hasPlugin(KSP_PLUGIN_ID)) { "SqliteMagic KSP plugin requires '$KSP_PLUGIN_ID' in project '${project.path}'. " + "Apply it in that module's plugins block." }
   context.fold(false) { result, it -> result || it is CopyableThreadContextElement<*> && it.isActiveInThisCoroutineContextAndWorthCopying }
 }
+
+fun valueBodiesBreakBeforeArguments() {
+  require(x) { "A message that is much too long to stay on the same line as this call and its very short argument here" }
+  val checked = checkNotNull(topmostRootView()) { "Stack top is inconsistent - no top view; stack=$viewStack, and more" }
+  assertEquals(expected, transform(first) { "A value inside an argument, so the outer arguments break as they usually do, and the lambda stays" })
+  assertEquals(expected, items.map { value -> value.someVeryLongPropertyName.anotherVeryLongPropertyName.lastPropertyInTheChain })
+  require(enabled && nothingElseIsRunning && theQueueIsEmpty && theConnectionIsOpen && theSchemaIsCurrent && ready) { "Not ready" }
+  check(tooLongToFitBecauseItsArgumentGoesOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOn(first, second)) { "Not ready" }
+  transform(first, second) { "Two arguments, so they break with the body, however short they are and however long this is" }
+}
