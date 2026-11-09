@@ -1222,7 +1222,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: character constants and string templates.
+  `corpusTest` ranks what remains. What's next, in ranking order: string templates and `if` expressions.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

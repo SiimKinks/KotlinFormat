@@ -2483,7 +2483,7 @@ internal class DocBuilder(
   }
 
   private fun atom(node: ASTNode): Doc = when {
-    node.text.any(Char::isWhitespace) -> throw Unsupported()
+    node.elementType != KtNodeTypes.CHARACTER_CONSTANT && node.text.any(Char::isWhitespace) -> throw Unsupported()
     else -> text(node.text)
   }
 

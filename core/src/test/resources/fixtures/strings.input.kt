@@ -5,6 +5,7 @@ class Examples {
   val action = "${items.map { log(it) }}"
   val nested = "${"inner ${ left+right }"}"
   val character = "ToStringTest${'$'}launchHierarchy"
+  val spaces = text.trim { it <= ' ' }.split( ' ', '\t' )
 
   val broken = "Constructor-backed $modelKind models: ${
     diagnosticPath(

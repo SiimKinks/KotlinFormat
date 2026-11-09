@@ -6,6 +6,10 @@ class Examples {
   val nested = "${"inner ${left + right}"}"
   val character = "ToStringTest${'$'}launchHierarchy"
 
+  val spaces = text
+    .trim { it <= ' ' }
+    .split(' ', '\t')
+
   val broken = "Constructor-backed $modelKind models: ${diagnosticPath(inherited.name)}"
 
   val overflow =
