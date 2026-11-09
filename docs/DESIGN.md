@@ -1137,8 +1137,21 @@ Flowable.create<String>(
 
 A string's text never changes, and a long string is not split. A `${…}` template is laid out on one line with normal
 spacing, as in `"x ${left + right} y"`, even when that takes the line past the limit. The same goes for templates in
-multi-line strings, whose text stays exactly as written. A template that can't go on one line, such as a `when` or a
-lambda with several statements, or that has comments, is copied through.
+multi-line strings, whose text stays exactly as written. Inside a template, a chain of several calls stays on one line
+too. A template that can't go on one line, such as a `when` or a lambda with several statements, puts its code on its
+own lines one indent in, with `}` back at the indentation of the line it starts on. In a multi-line string that is the
+indentation of the string's text. A template with comments is copied through.
+
+```kotlin
+val message = "Should not be reached, ${
+  actionIndex.value.let {
+    when {
+      it < 0 -> "already finished"
+      else -> "the last executed action was $it"
+    }
+  }
+}"
+```
 
 ### Comments
 
@@ -1222,7 +1235,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: string templates and `if` expressions.
+  `corpusTest` ranks what remains. What's next, in ranking order: `if` expressions and properties.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

@@ -39,5 +39,16 @@ class Examples {
   val multiDollarName = $$"$${name} and ${name}"
 
   val templateBlock = "${when (a) { 1 -> "one" else -> "other" }}"
+  val chain = "${authorIdsOf(authors).asScalar()} at ${SimpleDateFormat("yyyyMMdd").format(Date())}"
+  val statements = "Unexpected ${ items.forEach { log(it); count++ } }, last ${actionIndex.value.let {
+    when {
+      it < 0 -> "finished"
+      else -> "action $it"
+    }
+  }}"
+  val rawStatements = """
+    first ${ items.forEach { log(it); count++ } }
+      second ${ items.forEach { log(it); count++ } } end
+    """.trimIndent()
   val commented = "${/* Kept. */ name}"
 }

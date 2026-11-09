@@ -135,6 +135,7 @@ internal class DocBuilder(
   private val shortScriptChains = HashSet<ASTNode>()
   private var measuredWith: GroupId? = null
   private var bodyParameters: KtParameterList? = null
+  private var inTemplate = false
 
   val fallbacks: List<Fallback>
     field = mutableListOf()
@@ -1238,7 +1239,7 @@ internal class DocBuilder(
     val shortInScript = breaksByCount && !hasComments && file.isScript() &&
       links.dropLast(1).none(Doc::containsHardBreak)
     if (shortInScript) shortScriptChains += node
-    val alwaysBreaks = breaksByCount && !shortInScript || hasComments
+    val alwaysBreaks = breaksByCount && !shortInScript && !inTemplate || hasComments
     val tail = when {
       alwaysBreaks -> Doc.Concat(broken)
       else -> Doc.IfFits(
@@ -2517,13 +2518,32 @@ internal class DocBuilder(
   private fun templateEntry(entry: KtBlockStringTemplateEntry): Doc {
     val expression = entry.expression ?: throw Unsupported()
     if (entry.node.comments().isNotEmpty()) throw Unsupported()
-    val doc = element(expression.node).flat()
-    if (doc.flatWidth() == null) throw Unsupported()
-    return concat(
-      text(entry.node.firstChildNode.text),
-      doc,
-      text("}")
-    )
+    val outer = inTemplate
+    inTemplate = true
+    val doc = try {
+      element(expression.node).flat()
+    } finally {
+      inTemplate = outer
+    }
+    return when (doc.flatWidth()) {
+      null -> Doc.AtLineIndent(
+        concat(
+          text(entry.node.firstChildNode.text),
+          indent(
+            config.indent,
+            Doc.HardLine,
+            element(expression.node)
+          ),
+          Doc.HardLine,
+          text("}")
+        )
+      )
+      else -> concat(
+        text(entry.node.firstChildNode.text),
+        doc,
+        text("}")
+      )
+    }
   }
 
   private fun classBody(node: ASTNode): Doc = when {

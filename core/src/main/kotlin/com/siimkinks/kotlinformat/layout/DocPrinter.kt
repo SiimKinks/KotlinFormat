@@ -82,7 +82,10 @@ internal class DocPrinter(private val maxWidth: Int) {
         )
         is Doc.AtLineIndent -> stack.addLast(
           Command(
-            indent = lineIndent,
+            indent = when (val start = out.lastIndexOf("\n") + 1) {
+              out.length -> pendingIndent
+              else -> (start until out.length).takeWhile { out[it] == ' ' }.size
+            },
             mode = command.mode,
             doc = current.doc
           )
