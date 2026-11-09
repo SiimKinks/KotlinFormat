@@ -51,9 +51,14 @@ internal object SyntaxEquivalence {
         node.firstChildNode == null -> result += "$type:${node.text}"
         else -> {
           result += "$type("
+          val deferred = mutableListOf<ASTNode>()
           var child = node.firstChildNode
           while (child != null) {
-            visit(child)
+            when {
+              child.isCommentBeforeLogicalOperator() -> deferred += child
+              else -> visit(child)
+            }
+            if (child.elementType == KtNodeTypes.OPERATION_REFERENCE) deferred.forEach(::visit)
             child = child.treeNext
           }
           result += ")"
@@ -71,6 +76,15 @@ internal object SyntaxEquivalence {
 private fun ASTNode.commentKey(): String = when (elementType) {
   KtTokens.DOC_COMMENT -> "$elementType:${kdocContent(text).trim().collapseWhitespace()}"
   else -> "$elementType:${text.trim().collapseWhitespace()}"
+}
+
+/** Layout breaks after `&&` and `||`, so a comment before one moves after it. */
+private fun ASTNode.isCommentBeforeLogicalOperator(): Boolean {
+  if (elementType !in KtTokens.COMMENTS || treeParent?.elementType != KtNodeTypes.BINARY_EXPRESSION) return false
+  val operator = generateSequence(treeNext, ASTNode::getTreeNext)
+    .firstOrNull { it.elementType == KtNodeTypes.OPERATION_REFERENCE }
+    ?: return false
+  return operator.firstChildNode?.elementType == KtTokens.ANDAND || operator.firstChildNode?.elementType == KtTokens.OROR
 }
 
 /** Layout may move a `//` comment from the end of an annotation's line to the line above it. */

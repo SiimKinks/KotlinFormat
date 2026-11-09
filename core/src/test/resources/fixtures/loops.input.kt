@@ -110,4 +110,9 @@ class Examples {
       else -> { do { step() } while (running) }
     }
   }
+
+  fun emptyBody() {
+    while (depth.get() > 0);
+    check(depth.get() == 0)
+  }
 }

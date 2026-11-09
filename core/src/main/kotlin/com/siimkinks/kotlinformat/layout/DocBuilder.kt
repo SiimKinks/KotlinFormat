@@ -1498,19 +1498,21 @@ internal class DocBuilder(
     val operands = mutableListOf<ASTNode>()
     val operators = mutableListOf<String>()
     val operatorComments = mutableListOf<List<ASTNode>>()
+    val commentsBeforeOperator = mutableListOf<List<ASTNode>>()
     fun collect(current: ASTNode) {
       if (current.precedence() != level) {
         operands += current
         return
       }
       val children = current.significantChildren()
-      val supported = children.size >= 3 && children[1].elementType == KtNodeTypes.OPERATION_REFERENCE &&
-        !children.first().isComment && !children.last().isComment &&
-        children.subList(2, children.size - 1).all(ASTNode::isComment)
-      if (!supported) throw Unsupported()
+      val operator = children.indexOfFirst { it.elementType == KtNodeTypes.OPERATION_REFERENCE }
+      val supported = operator >= 1 && children.size >= operator + 2 && !children.first().isComment &&
+        !children.last().isComment && children.subList(1, children.size - 1).all { it.isComment || it == children[operator] }
+      if (!supported || operator > 1 && level != RANGE) throw Unsupported()
       collect(children.first())
-      operators += children[1].text
-      operatorComments += children.subList(2, children.size - 1)
+      operators += children[operator].text
+      commentsBeforeOperator += listOf(children.subList(1, operator))
+      operatorComments += children.subList(operator + 1, children.size - 1)
       operands += children.last()
     }
     collect(node)
@@ -1529,16 +1531,18 @@ internal class DocBuilder(
       }
     }
     if (level == RANGE) {
-      if (operatorComments.any(List<ASTNode>::isNotEmpty)) throw Unsupported()
+      if ((operatorComments + commentsBeforeOperator).flatten().any { !it.isInlineComment }) throw Unsupported()
       return Doc.Concat(
         listOf(docs.first()) + operators.flatMapIndexed { index, operator ->
           listOf(
+            Doc.Concat(commentsBeforeOperator[index].map { concat(text(" "), comment(it)) }),
             text(
               when {
                 config.spaceAroundRanges -> " $operator "
                 else -> operator
               }
             ),
+            Doc.Concat(operatorComments[index].map { concat(comment(it), text(" ")) }),
             docs[index + 1]
           )
         }
@@ -1620,13 +1624,13 @@ internal class DocBuilder(
         return
       }
       val children = current.significantChildren()
-      val supported = children.size >= 3 && children[1].elementType == KtNodeTypes.OPERATION_REFERENCE &&
-        !children.first().isComment && !children.last().isComment &&
-        children.subList(2, children.size - 1).all(ASTNode::isComment)
+      val operator = children.indexOfFirst { it.elementType == KtNodeTypes.OPERATION_REFERENCE }
+      val supported = operator >= 1 && children.size >= operator + 2 && !children.first().isComment &&
+        !children.last().isComment && children.subList(1, children.size - 1).all { it.isComment || it == children[operator] }
       if (!supported) throw Unsupported()
       collect(children.first())
-      operators += children[1].text
-      operatorComments += children.subList(2, children.size - 1)
+      operators += children[operator].text
+      operatorComments += children.subList(1, children.size - 1) - children[operator]
       collect(children.last())
     }
     collect(node)
@@ -2246,12 +2250,18 @@ internal class DocBuilder(
 
   private fun whileLoop(node: ASTNode): Doc {
     val loop = node.psi as KtWhileExpression
-    return concat(
+    val condition = concat(
       text("while "),
-      ifCondition(loop.condition?.node ?: throw Unsupported()),
-      text(" "),
-      loopBody(node)
+      ifCondition(loop.condition?.node ?: throw Unsupported())
     )
+    return when {
+      loop.body == null && node.significantChildren().none(ASTNode::isComment) -> condition
+      else -> concat(
+        condition,
+        text(" "),
+        loopBody(node)
+      )
+    }
   }
 
   private fun doWhileLoop(node: ASTNode): Doc {

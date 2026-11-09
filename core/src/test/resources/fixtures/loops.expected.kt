@@ -192,4 +192,9 @@ class Examples {
       }
     }
   }
+
+  fun emptyBody() {
+    while (depth.get() > 0);
+    check(depth.get() == 0)
+  }
 }

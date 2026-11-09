@@ -810,7 +810,17 @@ operand that spans lines is indented one extra level, so its links or block body
 follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
 Ranges are written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable
 as operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`),
-the spelling of the Kotlin coding conventions.
+the spelling of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is:
+`21 /* tasks */ .. 20 + cores`.
+
+A comment before `&&` or `||` moves after it, since the line breaks after the operator, so a comment on its own line
+still sits above the operand it explains.
+
+```kotlin
+it.name != "metadata" &&
+  // Doesn't work, so it is skipped for now.
+  !it.name.contains("wasm")
+```
 
 Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
 Screen(` stays together and the arguments break. Infix calls, `in`, comparisons and equality with an operand that
@@ -1050,7 +1060,8 @@ A `try` with a comment between its sections, such as between `}` and `catch`, ha
 
 A loop body is always a block, because [`loopBraces`](#loopbraces) has given every body braces, and a loop repeats work
 that should start its own line. A body that is still bare, with the rule disabled or a comment before it, is copied
-through. An empty body stays `{}`. A label is followed by one space: `retry@ while (true) {`.
+through. An empty body stays `{}`, and a `while` with no body at all stays `while (busy());`. A label is followed by
+one space: `retry@ while (true) {`.
 
 A `for` header or `while` condition that doesn't fit breaks like an `if` condition: inside its parentheses, unless it is
 a single call, which stays hugged to the parentheses and breaks its arguments. `do`-`while` keeps `} while (…)` on the
@@ -1260,7 +1271,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: binary expressions and `while` loops.
+  `corpusTest` ranks what remains. What's next: an annotation, a backticked reference, a supertype list and a function body, one fallback each.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

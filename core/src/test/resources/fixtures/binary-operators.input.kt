@@ -78,4 +78,15 @@ class BinaryOperators {
       }
     } + GeneratedSourceStep(environment = environment, fileName = "LaterMetadata")
   }
+
+  fun commentsBeforeOperators() {
+    val benchmarkTargets = targets.filter {
+      it.name != "metadata"
+        // Doesn't work, so it is skipped for now.
+        && !it.name.contains("wasm")
+        && !it.name.contains("js")
+    }
+    checkPoolThreadsCreated(21 /* Blocking tasks and one for the CPU. */..20 + CORES_COUNT)
+    val range = 1../* Inline. */2
+  }
 }
