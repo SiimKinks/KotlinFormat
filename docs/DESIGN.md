@@ -571,6 +571,28 @@ A `super` receiver follows the same rules. At five columns it is wider than the 
 breaks starts on the next line. Its qualifiers print without spaces, as in `super<First>.a()` and `super@Outer.b()`,
 and a type argument inside one is laid out like any other type.
 
+In `.kts` files a chain with two or more calls, or two or more `?.` links, stays on one line when the line holds at most
+65 columns after its indentation, measured to the end of the chain or to the `{` of a last lambda that breaks. Build
+scripts are mostly configuration, so `tasks.withType<Test>().configureEach {` reads best as one step. Past 65 columns,
+or when a link before the last spans lines, it breaks like any other chain. Nothing else differs in scripts: every
+other layout rule applies, including inside their functions and classes.
+
+```kotlin
+compileSdk = libs.versions.android.compile.sdk.get().toInt()
+
+tasks.withType<Test>().configureEach {
+  useJUnitPlatform()
+}
+
+val jarFile: File = project
+  .tasks
+  .named<Zip>("jar")
+  .get()
+  .archiveFile
+  .get()
+  .asFile
+```
+
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
 whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do.
@@ -1085,9 +1107,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: script initializers in `.kts` files, the remaining
-  class body cases, annotated expressions, backing fields, destructuring declarations and constructor delegation
-  calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: annotated expressions, the remaining class body
+  cases, backing fields, destructuring declarations and constructor delegation calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

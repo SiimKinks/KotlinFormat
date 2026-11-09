@@ -74,6 +74,7 @@ import org.jetbrains.kotlin.psi.KtPropertyDelegate
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtScript
+import org.jetbrains.kotlin.psi.KtScriptInitializer
 import org.jetbrains.kotlin.psi.KtSecondaryConstructor
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtSuperExpression
@@ -126,6 +127,7 @@ internal class DocBuilder(
   private val source = file.text
   private val parameterGroups = HashMap<ASTNode, GroupId>()
   private val whereGroups = HashMap<ASTNode, GroupId>()
+  private val shortScriptChains = HashSet<ASTNode>()
   private var measuredWith: GroupId? = null
   private var bodyParameters: KtParameterList? = null
 
@@ -161,6 +163,7 @@ internal class DocBuilder(
     is KtPackageDirective -> normalized(node)
     is KtImportList -> imports(node)
     is KtScript -> script(node)
+    is KtScriptInitializer -> scriptInitializer(node)
     is KtClass, is KtObjectDeclaration, is KtNamedFunction, is KtProperty, is KtClassInitializer,
     is KtSecondaryConstructor, is KtTypeAlias -> declaration(
       node = node,
@@ -1089,9 +1092,11 @@ internal class DocBuilder(
    * A receiver followed by `.` or `?.` selectors. A chain with two or more calls or two or more safe calls puts every
    * link on its own line. A call receiver counts as a call unless a link always breaks, such as a block lambda. Any
    * other chain does so only when its receiver and selectors, up to each call's `(`, don't fit or when the group
-   * [breakWith] breaks. The first link may stay on a plain name or `this` receiver when the line so far is no wider
-   * than the continuation indent. When the receiver is a call whose arguments break, every link
-   * starts its own line at the column of its `)`. Also returns the id of that argument list.
+   * [breakWith] breaks. In a script, a chain with two or more calls instead stays on one line when the line up to the
+   * chain's end, or up to the `{` of a last lambda that breaks, holds at most [SHORT_SIGNATURE] columns. The first link
+   * may stay on a plain name or `this` receiver when the line so far is no wider than the continuation indent. When the
+   * receiver is a call whose arguments break, every link starts its own line at the column of its `)`. Also returns the
+   * id of that argument list.
    */
   private fun chain(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId?> {
     val links = mutableListOf<Doc>()
@@ -1183,11 +1188,29 @@ internal class DocBuilder(
       else -> 0
     }
     val calls = selectors.count { it.psi is KtCallExpression } + receiverCalls
-    val alwaysBreaks = calls >= 2 || safeCalls >= 2 || hasComments
+    val breaksByCount = calls >= 2 || safeCalls >= 2
+    val shortInScript = breaksByCount && !hasComments && file.isScript() &&
+      links.dropLast(1).none(Doc::containsHardBreak)
+    if (shortInScript) shortScriptChains += node
+    val alwaysBreaks = breaksByCount && !shortInScript || hasComments
     val tail = when {
       alwaysBreaks -> Doc.Concat(broken)
       else -> Doc.IfFits(
-        measure = Doc.Concat(heads),
+        measure = when {
+          shortInScript -> concat(
+            chainFirstLine(
+              links = links,
+              lastSelector = selectors.last()
+            ),
+            Doc.IfShortLine(
+              maxWidth = SHORT_SIGNATURE,
+              shortDoc = Doc.Concat(emptyList()),
+              longDoc = text(" ".repeat(config.maxLineLength + 1)),
+              measureExactly = true
+            )
+          )
+          else -> Doc.Concat(heads)
+        },
         flatDoc = Doc.Concat(links),
         breakDoc = Doc.Concat(broken),
         breakWith = listOfNotNull(breakWith)
@@ -1208,6 +1231,32 @@ internal class DocBuilder(
         otherwise = tail
       )
     ) to receiverArguments
+  }
+
+  private fun chainFirstLine(links: List<Doc>, lastSelector: ASTNode): Doc {
+    val last = links.last()
+    if (!last.containsHardBreak() || lastSelector.psi !is KtCallExpression) return Doc.Concat(links)
+    val children = lastSelector.significantChildren()
+    val call = children
+      .takeWhile { it.psi !is KtLambdaArgument }
+      .map { child ->
+        when (child.psi) {
+          is KtTypeArgumentList -> typeArguments(child)
+          is KtValueArgumentList -> when {
+            child.forcesBreak() -> text("(")
+            else -> arguments(child)
+          }
+          else -> element(child)
+        }
+      }
+    val opening = when {
+      children.any { it.psi is KtLambdaArgument } -> text(" {")
+      else -> text("")
+    }
+    val operator = lastSelector.treeParent
+      .significantChildren()
+      .last { it.elementType == KtTokens.DOT || it.elementType == KtTokens.SAFE_ACCESS }
+    return Doc.Concat(links.dropLast(1) + text(operator.text) + call + opening)
   }
 
   /** [aligned], each on its own line at the column of `)`, when the argument list [arguments] breaks. */
@@ -1430,7 +1479,8 @@ internal class DocBuilder(
         }
       )
     }
-    val attached = operators.all { it == "to" } || level > ADDITIVE && docs.any(Doc::containsHardBreak)
+    val attached = operators.all { it == "to" } ||
+      level > ADDITIVE && (docs.any(Doc::containsHardBreak) || operands.any(shortScriptChains::contains))
     val decider = GroupId()
     val separator = when {
       attached -> Doc.IfGroupBreaks(
@@ -2381,6 +2431,10 @@ internal class DocBuilder(
       )
     )
   }
+
+  private fun scriptInitializer(node: ASTNode): Doc = element(
+    node.significantChildren().singleOrNull() ?: throw Unsupported()
+  )
 
   private fun imports(node: ASTNode): Doc {
     if (node.comments().isNotEmpty()) return verbatim(node)

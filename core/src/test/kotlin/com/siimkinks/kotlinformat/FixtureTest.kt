@@ -9,37 +9,50 @@ import java.io.File
 import kotlin.random.Random
 
 /**
- * Each `fixtures/<name>.input.kt` must format to `fixtures/<name>.expected.kt`. The expected file must be a fixed point
- * of the formatter, and must still be the output after its whitespace is perturbed outside verbatim fallbacks.
+ * Each `fixtures/<name>.input.kt` must format to `fixtures/<name>.expected.kt`, and likewise each `.input.kts` as a
+ * script. The expected file must be a fixed point of the formatter, and must still be the output after its whitespace
+ * is perturbed outside verbatim fallbacks.
  */
 class FixtureTest {
   @TestFactory
   fun fixtures(): List<DynamicContainer> {
     val directory = File(checkNotNull(javaClass.getResource("/fixtures")).toURI())
     return directory
-      .listFiles { file -> file.name.endsWith(INPUT_SUFFIX) }
+      .listFiles { file -> file.nameWithoutExtension.endsWith(INPUT_SUFFIX) }
       .orEmpty()
       .sortedBy(File::getName)
       .map { input ->
-        val name = input.name.removeSuffix(INPUT_SUFFIX)
-        val expected = File(directory, "$name$EXPECTED_SUFFIX")
+        val name = input.nameWithoutExtension.removeSuffix(INPUT_SUFFIX)
+        val isScript = input.extension == "kts"
+        val expected = File(directory, "$name$EXPECTED_SUFFIX.${input.extension}")
         DynamicContainer.dynamicContainer(
           name,
           listOf(
             DynamicTest.dynamicTest("formats input") {
               assertWithMessage(name)
-                .that(formatter.format(input.readText()))
+                .that(
+                  formatter.format(
+                    source = input.readText(),
+                    isScript = isScript
+                  )
+                )
                 .isEqualTo(expected.readText())
             },
             DynamicTest.dynamicTest("idempotent") {
               assertWithMessage(name)
-                .that(formatter.format(expected.readText()))
+                .that(
+                  formatter.format(
+                    source = expected.readText(),
+                    isScript = isScript
+                  )
+                )
                 .isEqualTo(expected.readText())
             },
             DynamicTest.dynamicTest("ignores whitespace") {
               assertIgnoresWhitespace(
                 name = name,
-                expected = expected.readText()
+                expected = expected.readText(),
+                isScript = isScript
               )
             }
           )
@@ -47,8 +60,11 @@ class FixtureTest {
       }
   }
 
-  private fun assertIgnoresWhitespace(name: String, expected: String) {
-    val result = formatter.formatWithDiagnostics(expected)
+  private fun assertIgnoresWhitespace(name: String, expected: String, isScript: Boolean) {
+    val result = formatter.formatWithDiagnostics(
+      source = expected,
+      isScript = isScript
+    )
     assertWithMessage("$name: expected file is changed by rewrite rules")
       .that(result.rewritten)
       .isEqualTo(expected)
@@ -60,14 +76,19 @@ class FixtureTest {
         random = random
       )
       assertWithMessage("$name, perturbation #$attempt of:\n$perturbed")
-        .that(formatter.format(perturbed))
+        .that(
+          formatter.format(
+            source = perturbed,
+            isScript = isScript
+          )
+        )
         .isEqualTo(expected)
     }
   }
 
   companion object {
-    private const val INPUT_SUFFIX = ".input.kt"
-    private const val EXPECTED_SUFFIX = ".expected.kt"
+    private const val INPUT_SUFFIX = ".input"
+    private const val EXPECTED_SUFFIX = ".expected"
     private const val PERTURBATIONS = 10
     private val formatter = KotlinFormatter()
 
