@@ -53,3 +53,24 @@ fun main() { val user = User("x");   println(user) }
 private fun aVeryLongFunctionNameThatForcesBreaking(firstParameter: String, secondParameter: Int, thirdParameter: Boolean): Unit = Unit
 
 enum class Color { RED, GREEN, BLUE }
+
+class CommentsAfterEquals {
+  val sameLine = // Same line.
+    value
+  val ownLine =
+    // Own line.
+    value
+  val inline = /* Inline. */ value
+  fun isMissing(): Boolean =
+    // Not checking `this`, as it may be wrapped.
+    this.immediate is MissingMainCoroutineDispatcher
+}
+
+class BracketedAnnotations {
+  @get:[Rule]
+  val rule = TestRule()
+  @[Rule  Named("x")]
+  val both = TestRule()
+  @Benchmark
+  fun `10xConcurrency flows`() = `flatten merge`()
+}

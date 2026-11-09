@@ -23,7 +23,7 @@ fun destructuring() {
       compute()
   val (m, /* Between entries, so the declaration is copied. */ n) = pair
   val (s, t) = // After the equals sign.
-    pair
+      pair
   val (u, v) =
       "a string that is much too long to fit on this line because it just keeps going and going and going on and on"
   val (executed, awaited) = listOf(false, true)

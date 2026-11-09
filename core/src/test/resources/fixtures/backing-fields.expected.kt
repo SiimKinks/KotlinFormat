@@ -96,6 +96,6 @@ class Surroundings {
     private field = mutableListOf()
 
   val commented: List<String>
-    field = // After the equals sign, so the field is copied.
-      mutableListOf()
+    field = // After the equals sign.
+        mutableListOf()
 }

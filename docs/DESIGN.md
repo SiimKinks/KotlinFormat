@@ -249,7 +249,8 @@ class Service {
 
 Declaration annotations each go on their own line, including those on property accessors. Parameter and constructor
 annotations stay inline. An annotation's
-arguments are laid out like a call's argument list, including the break for more than one named argument. Collection
+arguments are laid out like a call's argument list, including the break for more than one named argument. A bracketed
+group keeps its brackets, with one space between its annotations: `@get:[Rule Named("x")]`. Collection
 literals such as `[A::class, B::class]` break like argument lists when they don't fit. Spacing is fixed:
 `@field:JvmField`, `@Named("id")`.
 
@@ -275,6 +276,8 @@ class Modules
 An annotated statement puts each annotation on its own line, like a declaration, whichever way it was written. A `//`
 comment after an annotation stays there unless the line overflows, then it moves above the annotation. An annotation
 that starts an expression body or initializer also gets its own line, on the line after `=` at the continuation indent.
+So does the value after a `//` comment that follows `=`, whether the comment stays at the end of the `=` line or sits on
+its own line above the value. An inline `/* … */` after `=` keeps the value on its line.
 Anywhere else, such as an operand, an argument, an assigned value, a delegate, a `when` branch or an `if` branch without
 braces, the annotation stays inline. `@Suppress("x") a = b` stays inline too, because there it applies only to `a`, and
 a line break would make it apply to the whole assignment.
@@ -473,6 +476,10 @@ class NewNodeAction : NodeAction(
 
 A constructor class whose header doesn't fit breaks its parameter list first, even if the parameters alone would fit
 on one line.
+
+A supertype list with comments between its entries always breaks. A comment after a comma stays at the end of that
+line, an inline `/* … */` stays in front of its supertype, and a comment on its own line stays on its own line above
+the supertype it explains.
 
 A secondary constructor's `: this(…)` or `: super(…)` call is laid out like a supertype's constructor call: its
 arguments break only as a last resort, after the parameter list, unless they always break, such as more than one
@@ -1271,7 +1278,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next: an annotation, a backticked reference, a supertype list and a function body, one fallback each.
+  `corpusTest` ranks what remains. The corpus has none left, so new ones come from code it doesn't cover yet.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

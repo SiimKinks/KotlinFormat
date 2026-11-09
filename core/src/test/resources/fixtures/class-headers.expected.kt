@@ -29,3 +29,13 @@ object Registry : FirstVeryLongInterfaceName,
     FourthInterfaceName {
   fun register() {}
 }
+
+internal abstract class Segment<S : Segment<S>>(id: Long, prev: S?) : ConcurrentLinkedListNode<S>(prev),
+    // Segments store waiting continuations, so they implement this marker interface.
+    NotCompleted {
+  fun f() {}
+}
+
+class Commented(x: Int) : First(), // Same line.
+    Second,
+    /* Inline. */ Third
