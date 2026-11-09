@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtModifierKeywordToken
 import org.jetbrains.kotlin.lexer.KtSingleValueToken
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtAnnotationUseSiteTarget
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
@@ -179,6 +180,7 @@ internal class DocBuilder(
     }
     is KtLambdaExpression -> lambda(node)
     is KtLabeledExpression -> labeled(node)
+    is KtAnnotatedExpression -> annotated(node)
     is KtReturnExpression, is KtThrowExpression, is KtBreakExpression, is KtContinueExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
     is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
@@ -558,10 +560,31 @@ internal class DocBuilder(
     node: ASTNode,
     annotationsOnOwnLine: Boolean,
     afterModifiers: List<ASTNode> = emptyList()
-  ): Doc {
+  ): Doc = modifierParts(
+    children = node.childList() + afterModifiers,
+    annotationsOnOwnLine = annotationsOnOwnLine
+  )
+
+  private fun annotated(node: ASTNode): Doc {
+    val children = node.childList()
+    val base = children.lastOrNull { !it.isWhitespace && it.textLength > 0 } ?: throw Unsupported()
+    if (base.psi !is KtExpression || base.psi is KtAnnotatedExpression) throw Unsupported()
+    val annotations = children.subList(0, children.indexOf(base))
+    val ownLine = node.treeParent.psi is KtBlockExpression || node.treeParent.psi is KtScriptInitializer ||
+      node.startsInitializer()
+    return concat(
+      modifierParts(
+        children = annotations,
+        annotationsOnOwnLine = ownLine
+      ),
+      element(base)
+    )
+  }
+
+  private fun modifierParts(children: List<ASTNode>, annotationsOnOwnLine: Boolean): Doc {
     val parts = mutableListOf<Doc>()
     var lastAnnotation: PsiElement? = null
-    for (child in node.childList() + afterModifiers) {
+    for (child in children) {
       when {
         child.isWhitespace || child.textLength == 0 -> Unit
         child.isComment && !annotationsOnOwnLine -> throw Unsupported()
@@ -623,6 +646,18 @@ internal class DocBuilder(
   }
 
   private fun initializer(node: ASTNode): Doc {
+    val first = node.leftmostOperand()
+    if (first.psi is KtAnnotatedExpression && first.startsInitializer()) {
+      return indent(
+        config.continuationIndent,
+        Doc.HardLine,
+        measured(
+          id = null,
+          parameters = null,
+          build = { element(node) }
+        )
+      )
+    }
     val expression = element(node)
     return when {
       node.psi is KtCallExpression && node.treeParent.psi is KtProperty -> Doc.IfFits(
@@ -2585,6 +2620,21 @@ internal class DocBuilder(
   }
 
   private class Unsupported : RuntimeException(null, null, false, false)
+}
+
+private fun ASTNode.leftmostOperand(): ASTNode = when (psi) {
+  is KtBinaryExpression -> significantChildren()
+    .first()
+    .leftmostOperand()
+  else -> this
+}
+
+private fun ASTNode.startsInitializer(): Boolean = when (treeParent.psi) {
+  is KtBinaryExpression -> treeParent.significantChildren().first() == this && treeParent.startsInitializer()
+  is KtNamedFunction, is KtProperty, is KtPropertyAccessor -> generateSequence(treePrev, ASTNode::getTreePrev)
+    .firstOrNull { !it.isWhitespace && !it.isComment }
+    ?.elementType == KtTokens.EQ
+  else -> false
 }
 
 private fun ASTNode.childList(): List<ASTNode> = generateSequence(firstChildNode, ASTNode::getTreeNext).toList()

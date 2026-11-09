@@ -35,7 +35,12 @@ internal object SyntaxEquivalence {
       val type = node.elementType
       val braced = node.bracedBranchStatement()
       when {
-        braced != null -> visit(braced)
+        braced != null -> {
+          generateSequence(node.firstChildNode, ASTNode::getTreeNext)
+            .filter(ASTNode::isCommentNextToAnnotation)
+            .forEach(::visit)
+          visit(braced)
+        }
         type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
         node.isCommentNextToAnnotation() -> annotationComments += node.text.trim().collapseWhitespace()
         type == KtTokens.DOC_COMMENT -> result += "$type:${kdocContent(node.text).trim().collapseWhitespace()}"
@@ -75,7 +80,7 @@ private fun ASTNode.bracedBranchStatement(): ASTNode? {
   val container = treeParent?.elementType
   if (container != KtNodeTypes.THEN && container != KtNodeTypes.ELSE) return null
   val inner = generateSequence(firstChildNode, ASTNode::getTreeNext)
-    .filterNot { it.elementType == TokenType.WHITE_SPACE || it.elementType in braces }
+    .filterNot { it.elementType == TokenType.WHITE_SPACE || it.elementType in braces || it.isCommentNextToAnnotation() }
     .toList()
   return inner.singleOrNull()?.takeIf { it.elementType !in KtTokens.COMMENTS && it.psi is KtExpression }
 }

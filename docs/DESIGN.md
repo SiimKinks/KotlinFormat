@@ -271,6 +271,28 @@ class Benchmark
 class Modules
 ```
 
+An annotated statement puts each annotation on its own line, like a declaration, whichever way it was written. A `//`
+comment after an annotation stays there unless the line overflows, then it moves above the annotation. An annotation
+that starts an expression body or initializer also gets its own line, on the line after `=` at the continuation indent.
+Anywhere else, such as an operand, an argument, an assigned value, a delegate, a `when` branch or an `if` branch without
+braces, the annotation stays inline. `@Suppress("x") a = b` stays inline too, because there it applies only to `a`, and
+a line break would make it apply to the whole assignment.
+
+```kotlin
+override fun get(key: Key) =
+    @Suppress("UNCHECKED_CAST")
+    if (this.key == key) this as E else null
+
+fun statements() {
+  // do not remove the INVISIBLE_REFERENCE suppression: required in K2
+  @Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+  run {
+    ensurePlatformExceptionHandlerLoaded(ExceptionCollector)
+  }
+  val read = selected ?: @Suppress("UNCHECKED_CAST") (parameter.read as (Statement) -> T)
+}
+```
+
 File annotations go one per line, followed by a blank line, and their arguments break like an argument list. Blank
 lines between them are kept, capped at one. Comments stay where they are.
 
@@ -1107,8 +1129,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: annotated expressions, the remaining class body
-  cases, backing fields, destructuring declarations and constructor delegation calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: the remaining class body cases, `when` cases, backing
+  fields, destructuring declarations and constructor delegation calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
