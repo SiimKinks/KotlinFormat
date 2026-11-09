@@ -102,6 +102,7 @@ import org.jetbrains.kotlin.psi.KtWhenConditionInRange
 import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenEntry
+import org.jetbrains.kotlin.psi.KtWhenEntryGuard
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtWhileExpression
 
@@ -1949,14 +1950,21 @@ internal class DocBuilder(
     val children = node.childList()
     val open = children.indexOfFirst { it.elementType == KtTokens.LBRACE }
     val close = children.indexOfLast { it.elementType == KtTokens.RBRACE }
-    if (open < 0 || close < open || children.any(ASTNode::isComment)) throw Unsupported()
+    if (open < 0 || close < open || children.subList(0, open).any(ASTNode::isComment)) throw Unsupported()
+    val inner = children.subList(open + 1, close)
+    val opening = openingComment(inner)
     val entries = members(
-      nodes = children.subList(open + 1, close),
+      nodes = inner.drop(opening.size),
       member = ::whenEntry
     )
     return concat(
       whenHeader(expression),
       text(" {"),
+      Doc.Concat(
+        opening
+          .filter(ASTNode::isComment)
+          .map { concat(text(" "), comment(it)) }
+      ),
       indent(
         config.indent,
         Doc.HardLine,
@@ -1979,7 +1987,9 @@ internal class DocBuilder(
   private fun whenEntry(node: ASTNode): Doc {
     val entry = node.psi as? KtWhenEntry ?: throw Unsupported()
     val body = entry.expression ?: throw Unsupported()
-    if (node.significantChildren().any(ASTNode::isComment) || entry.guard != null) throw Unsupported()
+    val children = node.significantChildren()
+    val arrow = children.indexOfFirst { it.elementType == KtTokens.ARROW }
+    if (arrow < 0 || children.take(arrow).any(ASTNode::isComment)) throw Unsupported()
     val conditions = when {
       entry.isElse -> text("else")
       else -> {
@@ -1997,12 +2007,68 @@ internal class DocBuilder(
         )
       }
     }
-    if (body is KtBlockExpression) return concat(conditions, text(" -> "), block(body.node))
+    val guard = entry.guard?.let(::whenGuard) ?: Doc.Concat(emptyList())
+    val bodyDoc = when (body) {
+      is KtBlockExpression -> block(body.node)
+      else -> element(body.node)
+    }
+    val afterArrow = children.drop(arrow + 1)
+    val comments = afterArrow.takeWhile(ASTNode::isComment)
+    if (afterArrow.drop(comments.size).any(ASTNode::isComment)) throw Unsupported()
+    val sameLine = comments.takeWhile { !it.hasLineBreakBefore }
+    val ownLine = comments.drop(sameLine.size)
+    if (comments.isEmpty()) {
+      return concat(
+        conditions,
+        guard,
+        text(" -> "),
+        bodyDoc
+      )
+    }
     return concat(
       conditions,
-      text(" -> "),
-      element(body.node)
+      guard,
+      text(" ->"),
+      Doc.Concat(sameLine.map { concat(text(" "), comment(it)) }),
+      indent(
+        config.indent,
+        Doc.HardLine,
+        Doc.Concat(ownLine.flatMap { listOf(comment(it), Doc.HardLine) }),
+        bodyDoc
+      )
     )
+  }
+
+  private fun whenGuard(guard: KtWhenEntryGuard): Doc {
+    if (guard.node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
+    val expression = guard.getExpression()?.node ?: throw Unsupported()
+    return try {
+      if (!expression.isLogical()) throw Unsupported()
+      val id = GroupId()
+      val operands = logical(
+        node = expression,
+        breakWith = id,
+        nested = true,
+        operandsBreakOnTheirOwn = true
+      )
+      Doc.Group(
+        doc = concat(
+          text(" if"),
+          indent(
+            config.indent,
+            line,
+            operands
+          )
+        ),
+        forceBreak = (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
+        id = id
+      )
+    } catch (_: Unsupported) {
+      concat(
+        text(" if "),
+        element(expression)
+      )
+    }
   }
 
   private fun whenCondition(condition: KtWhenCondition): Doc {

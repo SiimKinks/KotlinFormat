@@ -942,8 +942,31 @@ when (event) {
 }
 ```
 
-A `when` with comments directly in it or in an entry's header, a guard, or a semicolon after an entry has no layout yet
-and is copied through.
+Comments above an entry or at the end of its line stay there, and one after `{` stays on that line. A comment after `->`
+stays there too, and the body moves to the next line, one indent in.
+
+```kotlin
+when (cur.sendersCloseStatus) {
+  // The cell is empty.
+  CLOSE_STATUS_ACTIVE -> // the channel is neither closed nor cancelled
+    constructSendersAndCloseStatus(cur.sendersCounter, CLOSE_STATUS_CLOSED)
+  else -> return // the channel is already marked as closed or cancelled.
+}
+```
+
+A guard stays on the condition's line. A guard joined by `&&` or `||` that is wider than 25 characters puts every
+operand on its own line, one indent in, so they line up, and `if` stays on the entry's line.
+
+```kotlin
+-1L if conflictAlgorithm == CONFLICT_IGNORE -> Ignored
+-2L if a && b -> Short
+-3L if
+  conflictAlgorithm == CONFLICT_IGNORE &&
+  adapter.withoutRowId -> Ignored
+```
+
+A `when` with a comment in its header, before an entry's `->` or in a guard, or with a semicolon after an entry, is
+copied through.
 
 ### Try
 
@@ -1175,8 +1198,8 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: `when` cases, backing fields, destructuring
-  declarations and constructor delegation calls.
+  `corpusTest` ranks what remains. What's next, in ranking order: backing fields, destructuring declarations and
+  constructor delegation calls.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
