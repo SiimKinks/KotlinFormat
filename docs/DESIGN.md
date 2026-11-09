@@ -876,8 +876,24 @@ arguments instead.
 An expression body that is an `if` follows the parameter rule for bodies that break: when the `if` doesn't fit on one
 line and its first line, up to `{`, is longer than 65 characters, the parameters break first.
 
+An `if` with comments between its parts always breaks, and the comments move with the code they explain when braces
+are added. A comment after the condition opens the branch, as `{ // comment` or on its own line inside it. A comment at
+the end of a branch's line stays at the end of that line inside the braces, and so does one after the last branch,
+except in a `when` entry's block, where it stays after `}`. A comment on its own line before `else` moves to the top of
+the branch it introduces. An inline `/* … */` after `else` stays there, as `} else /* comment */ {`. Comments inside
+the condition, or around a branch that already has braces other than that inline one, leave the `if` copied through.
+
 ```kotlin
 if (!iterator.hasNext()) return null
+if (mutex.tryLock()) { // if we can acquire the lock
+  doLockedSignalCompleted(cause, handled)
+}
+val value = if (isClosedForReceive) {
+  null
+} else {
+  // Return the last sent element.
+  lastConflatedElement as E
+}
 if (it.active) {
   loggedInFlow.onNext(route.content)
 } else {
@@ -1235,7 +1251,7 @@ or fences left open, and KDoc after code on the same line.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. What's next, in ranking order: `if` expressions and properties.
+  `corpusTest` ranks what remains. What's next, in ranking order: properties and property accessors.
 - **Split long strings.** Not decided yet: a string past the line limit could split at a space into
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.

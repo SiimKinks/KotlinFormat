@@ -136,6 +136,7 @@ internal class DocBuilder(
   private var measuredWith: GroupId? = null
   private var bodyParameters: KtParameterList? = null
   private var inTemplate = false
+  private val claimedComments = HashSet<ASTNode>()
 
   val fallbacks: List<Fallback>
     field = mutableListOf()
@@ -246,6 +247,7 @@ internal class DocBuilder(
     var lineStart = -1
     var lineEndsWithComment = false
     items.forEachIndexed { index, node ->
+      if (node in claimedComments) return@forEachIndexed
       val sameLine = lineStart >= 0 && !lineEndsWithComment && newlinesBefore[index] == 0
       when {
         sameLine && (node.elementType == KtTokens.SEMICOLON || node.isComment) -> {
@@ -335,7 +337,7 @@ internal class DocBuilder(
       parts += concat(comment(comment), separator)
     }
     parts += header.parts
-    trailing.forEach { comment ->
+    trailing.filterNot(claimedComments::contains).forEach { comment ->
       val separator = when {
         comment.hasLineBreakBefore -> Doc.HardLine
         else -> text(" ")
@@ -1904,48 +1906,115 @@ internal class DocBuilder(
     }
   }
 
-  private fun ifExpression(node: ASTNode, breakWith: GroupId? = null): Doc {
+  private fun ifExpression(
+    node: ASTNode,
+    breakWith: GroupId? = null,
+    carried: List<ASTNode> = emptyList(),
+    endOfChain: List<ASTNode> = listOfNotNull(node.endOfChainComment())
+  ): Doc {
     val expression = node.psi as KtIfExpression
-    if (node.significantChildren().any(ASTNode::isComment)) throw Unsupported()
     val condition = expression.condition ?: throw Unsupported()
     val then = expression.then ?: throw Unsupported()
     val otherwise = expression.`else`
+    val children = node.significantChildren()
+    val conditionEnd = children.indexOfFirst { it.elementType == KtTokens.RPAR }
+    val thenIndex = children.indexOfFirst { it.elementType == KtNodeTypes.THEN }
+    val elseKeyword = children.indexOfFirst { it.elementType == KtTokens.ELSE_KEYWORD }
+    val elseIndex = children.indexOfFirst { it.elementType == KtNodeTypes.ELSE }
+    if (conditionEnd < 0 || thenIndex < 0 || children.take(conditionEnd).any(ASTNode::isComment)) throw Unsupported()
+    val afterCondition = children.subList(conditionEnd + 1, thenIndex)
+    val afterThen = when {
+      elseKeyword < 0 -> children.drop(thenIndex + 1)
+      else -> children.subList(thenIndex + 1, elseKeyword)
+    }
+    val afterElse = when {
+      elseKeyword < 0 -> emptyList()
+      elseIndex < 0 -> throw Unsupported()
+      else -> children.subList(elseKeyword + 1, elseIndex)
+    }
+    val endOfThen = afterThen.takeWhile { !it.hasLineBreakBefore }
+    val beforeElse = afterThen.drop(endOfThen.size)
+    val inlineAfterElse = afterElse.takeWhile(ASTNode::isInlineComment)
+    val opening = afterCondition
+      .firstOrNull()
+      ?.takeIf { carried.isEmpty() && it.opensLine() }
+    val elseComments = afterElse.drop(inlineAfterElse.size)
+    val elseOpening = elseComments
+      .firstOrNull()
+      ?.takeIf { beforeElse.isEmpty() && otherwise !is KtIfExpression && it.opensLine() }
     val head = concat(
       text("if "),
       ifCondition(condition.node)
     )
     val id = GroupId()
+    val elseLeading = beforeElse + elseComments.filter { it != elseOpening }
+    val elseHead = concat(
+      text(" else "),
+      Doc.Concat(inlineAfterElse.map { concat(comment(it), text(" ")) })
+    )
     val elseDoc = when (otherwise) {
       null -> Doc.Concat(emptyList())
       is KtIfExpression -> concat(
-        text(" else "),
+        elseHead,
         ifExpression(
           node = otherwise.node,
-          breakWith = id
+          breakWith = id,
+          carried = elseLeading,
+          endOfChain = endOfChain
         )
       )
       else -> concat(
-        text(" else "),
+        elseHead,
         branch(
           expression = otherwise,
-          id = id
+          id = id,
+          opening = elseOpening,
+          leading = elseLeading,
+          trailing = endOfChain
         )
       )
     }
+    val thenDoc = branch(
+      expression = then,
+      id = id,
+      opening = opening,
+      leading = carried + afterCondition.filter { it != opening },
+      trailing = when (otherwise) {
+        null -> endOfThen + endOfChain
+        else -> endOfThen
+      }
+    )
+    if (node.treeParent?.elementType != KtNodeTypes.ELSE) claimedComments += endOfChain
     return Doc.Group(
       doc = concat(
         head,
         text(" "),
-        branch(
-          expression = then,
-          id = id
-        ),
+        thenDoc,
         elseDoc
       ),
+      forceBreak = node.hasIfComments(),
       id = id,
       breakWith = listOfNotNull(breakWith)
     )
   }
+
+  private fun ASTNode.endOfChainComment(): ASTNode? {
+    val expression = psi as KtIfExpression
+    if (!hasIfComments()) return null
+    val last = generateSequence(expression) { it.`else` as? KtIfExpression }.last()
+    if ((last.`else` ?: last.then) is KtBlockExpression) return null
+    val parent = treeParent.psi
+    if (parent is KtBlockExpression && parent.parent is KtWhenEntry) return null
+    if (parent !is KtBlockExpression && parent !is KtDeclaration) return null
+    return treeNext
+      ?.let { next -> if (next.isWhitespace && '\n' !in next.text) next.treeNext else next }
+      ?.takeIf { it.elementType == KtTokens.EOL_COMMENT }
+  }
+
+  private fun ASTNode.opensLine() = elementType == KtTokens.EOL_COMMENT && !hasLineBreakBefore
+
+  private fun ASTNode.hasIfComments(): Boolean = generateSequence(psi as KtIfExpression) { it.`else` as? KtIfExpression }
+    .any { branch -> branch.node.significantChildren().any(ASTNode::isComment) }
 
   private fun ifBodyMeasured(node: ASTNode, doc: Doc): Doc {
     val id = bodyParameters?.node?.let(parameterGroups::get) ?: return doc
@@ -2241,17 +2310,30 @@ internal class DocBuilder(
     return branches.any { it is KtBlockExpression && it.statements.isNotEmpty() }
   }
 
-  private fun branch(expression: KtExpression, id: GroupId): Doc {
-    if (expression is KtBlockExpression) return block(expression.node)
+  private fun branch(
+    expression: KtExpression,
+    id: GroupId,
+    opening: ASTNode? = null,
+    leading: List<ASTNode> = emptyList(),
+    trailing: List<ASTNode> = emptyList()
+  ): Doc {
+    val commented = opening != null || leading.isNotEmpty() || trailing.isNotEmpty()
+    if (expression is KtBlockExpression) {
+      if (commented) throw Unsupported()
+      return block(expression.node)
+    }
     val doc = element(expression.node)
     return Doc.IfGroupBreaks(
       id = id,
       breakDoc = concat(
         text("{"),
+        Doc.Concat(listOfNotNull(opening).map { concat(text(" "), comment(it)) }),
         indent(
           config.indent,
           Doc.HardLine,
-          doc
+          Doc.Concat(leading.map { concat(comment(it), Doc.HardLine) }),
+          doc,
+          Doc.Concat(trailing.map { concat(text(" "), comment(it)) })
         ),
         Doc.HardLine,
         text("}")
