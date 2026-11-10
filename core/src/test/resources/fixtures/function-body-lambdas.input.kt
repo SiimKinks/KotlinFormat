@@ -89,3 +89,20 @@ override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boo
 private fun requiredChildId(generatedRelationshipIds: Map<String, Long>) = generatedRelationshipIds["child"] ?: throw OperationFailedException("""Relationship "child" resolved to a NULL ID""")
 
 private fun mainException(e: Throwable): Boolean = e is IllegalStateException && e.message?.contains("Module with the Main dispatcher is missing") ?: false
+
+class LongNames {
+  fun executeWithInsertFallbackConflictAndDefaultAlgorithmThrowsConstraintFailureAndRestoresSnapshot() = assertInsertConflict(modelCase = modelCase, terminal = EXECUTE)
+
+  fun recursiveUpdateWithConflictIgnoreAndMissingImmutableLeafReturnsFalseWithoutRefresh() = assertMissingImmutableLeafUpdate(modelCase = modelCase)
+
+  fun `collecting emits the rows and again after each write to a queried table but not to other tables`() = runBlocking {
+    val names = collectUnconfined(authorNames(connection))
+    names.cancel()
+  }
+
+  fun shortName() = assertInsertConflict(modelCase = modelCase, terminal = EXECUTE, expected = listOf(first, second))
+
+  fun withParameters(modelCase: ModelCase, terminal: Terminal, expected: List<Row>) = assertInsertConflict(modelCase, terminal)
+}
+
+fun <H : Any, R, E : SqlNullability, RN : SqlNullability> EncodingType<H, R, E, RN>.nullBypassParameterEncoding() = nullBypassEncoding()

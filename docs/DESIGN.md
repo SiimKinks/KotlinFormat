@@ -349,7 +349,9 @@ than 65 characters. A block body always breaks, so a function with one breaks it
 up to `{`, is longer than 65 characters, and so does a function with a `when` or `try` expression body. An expression
 body that is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat
 after a signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then
-breaks after every `&&` and `||`.
+breaks after every `&&` and `||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, because the
+function has no parameters to break or the line is too long even after `)`, moves to the next line at the continuation
+indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it fit.
 
 ```kotlin
 public override fun matchesSafely(
@@ -378,6 +380,12 @@ override fun dispatchYield(
 ) {
   dispatch(context, block)
 }
+
+fun executeWithInsertFallbackConflictAndDefaultAlgorithmThrowsConstraintFailureAndRestoresSnapshot() =
+    assertInsertConflict(
+      modelCase = modelCase,
+      terminal = EXECUTE
+    )
 
 fun structure(
   parentColumns: List<ColumnStructure>,

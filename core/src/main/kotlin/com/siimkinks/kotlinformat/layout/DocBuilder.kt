@@ -711,9 +711,10 @@ internal class DocBuilder(
     }
     val expression = element(node)
     val parent = node.treeParent.psi
-    val variable = parent is KtProperty || parent is KtBackingField || parent is KtDestructuringDeclaration
+    val declaration = parent is KtProperty || parent is KtBackingField || parent is KtDestructuringDeclaration ||
+      parent is KtNamedFunction
     return when {
-      node.psi is KtCallExpression && variable -> Doc.IfFits(
+      node.psi is KtCallExpression && declaration -> Doc.IfFits(
         measure = concat(text(" "), callHead(node)),
         flatDoc = concat(text(" "), expression),
         breakDoc = indent(
