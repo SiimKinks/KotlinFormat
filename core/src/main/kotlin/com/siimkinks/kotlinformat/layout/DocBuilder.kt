@@ -782,6 +782,7 @@ internal class DocBuilder(
     val constructorGroup = (node.treeParent.psi as? KtClass)
       ?.primaryConstructor
       ?.valueParameterList
+      ?.takeIf { it.parameters.isNotEmpty() }
       ?.let { parameterGroups[it.node] }
     val significant = node
       .childList()

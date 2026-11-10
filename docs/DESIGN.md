@@ -453,8 +453,8 @@ enum class Creator(val create: (Int) -> Dispatcher) {
 
 A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own
 line at the continuation indent. With a primary constructor that has parameters, the supertypes break exactly when
-the parameter list breaks, so the later supertypes line up under the first one after `) : `. Without one, they break
-when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
+the parameter list breaks, so the later supertypes line up under the first one after `) : `. Without one, or with an
+empty `()`, they break when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
 parameter list and type parameters, and a broken argument list ends with `)` at the start of the supertype's line.
 Delegation is `Type by expression`.
 

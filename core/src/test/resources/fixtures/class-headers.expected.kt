@@ -39,3 +39,11 @@ internal abstract class Segment<S : Segment<S>>(id: Long, prev: S?) : Concurrent
 class Commented(x: Int) : First(), // Same line.
     Second,
     /* Inline. */ Third
+
+public abstract class TestDispatcher internal constructor() : CoroutineDispatcher(),
+    Delay,
+    DelayWithTimeoutDiagnostics {
+  public abstract val scheduler: TestCoroutineScheduler
+}
+
+class Empty() : Base(), Closeable
