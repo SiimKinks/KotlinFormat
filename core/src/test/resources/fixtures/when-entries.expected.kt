@@ -42,9 +42,10 @@ fun afterArrow(x: Int) {
 fun guards(x: Any) = when (x) {
   1 if single -> one()
   2 if a && b -> two()
-  3 if
-      firstConditionIsLongEnough == expected &&
-      secondConditionIsLongEnough -> three()
+  3 if firstConditionIsLongEnough == expected && secondConditionIsLongEnough -> three()
+  4 if
+      registeredDispatcher.isDispatchNeeded(coroutineContext) &&
+      pendingContinuationsQueue.isNotEmptyAfterCleanup() -> four()
   is Failure if
       (x.error is RetryableError && attempts < maxAttempts) ||
       overrideRetries -> retry()

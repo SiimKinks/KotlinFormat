@@ -72,10 +72,8 @@ class Examples {
         message = "not static",
         symbol = declaration
       )
-      preserveQuotedValues &&
-          token.quotedIdentifier -> "quoted"
-      preserveQuotedValues &&
-          token.quotedIdentifier -> "quoted"
+      preserveQuotedValues && token.quotedIdentifier -> "quoted"
+      preserveQuotedValues && token.quotedIdentifier -> "quoted"
       compound != null &&
           orderings.isEmpty() &&
           limit == null &&
@@ -97,13 +95,14 @@ class Examples {
           }
       character.isWhitespace() ||
           (!hasToken && character == '\uFEFF') -> Unit
+      registeredDispatcher.isDispatchNeeded(coroutineContext) &&
+          pendingContinuationsQueue.isNotEmptyAfterCleanup() -> dispatchAll()
       (mode == Mode.FIRST_OR_DEFAULT || mode == Mode.SINGLE_OR_DEFAULT) -> cont.resume(default as T)
       else -> step
     }
     when (value) {
       in firstRange,
-      isReadyForTheNextStep &&
-          isStillActiveAfterTheLastStep -> run()
+      isReadyForTheNextStep && isStillActiveAfterTheLastStep -> run()
     }
   }
 

@@ -57,6 +57,7 @@ class Examples {
         deferred += it is Deferred
       }
       character.isWhitespace() || (!hasToken && character == '\uFEFF') -> Unit
+      registeredDispatcher.isDispatchNeeded(coroutineContext) && pendingContinuationsQueue.isNotEmptyAfterCleanup() -> dispatchAll()
       (mode == Mode.FIRST_OR_DEFAULT || mode == Mode.SINGLE_OR_DEFAULT) -> cont.resume(default as T)
       else -> step
     }

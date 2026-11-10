@@ -984,10 +984,12 @@ braces is laid out as a block, after [`redundantWhenBraces`](#redundantwhenbrace
 An entry with several conditions puts each one on its own line, however short, so sibling entries always have the same
 shape. The body follows the last condition.
 
-A condition joined by `&&` or `||` that is wider than 25 characters breaks after every operator, with the following
-operands at the continuation indent, even when it would fit. The body is indented from the line its `->` is on, so it
-sits under the last condition, and a closing `)` or `}` lines up with that line. A parenthesized operand stays on one
-line when it fits. Very short conditions stay whole: `done || isDisposed -> onError(error)`.
+A condition joined by `&&` or `||` with two operands stays on one line when it fits. One with three or more, counting
+the operands inside parentheses, breaks after every operator when it is wider than 25 characters, even when it would
+fit, so a condition with structure always reads as a list. Very short ones stay whole:
+`x < 0 || y < 0 || z < 0 -> outside()`. A condition that breaks puts the following operands at the continuation
+indent. The body is indented from the line its `->` is on, so it sits under the last condition, and a closing `)` or
+`}` lines up with that line. A parenthesized operand stays on one line when it fits.
 
 An expression body that is a `when` follows the parameter rule for block bodies: the parameters break when the first
 line, up to `{`, is longer than 65 characters.
@@ -999,6 +1001,10 @@ val isVisible = when (type) {
   INTERACTION_USE_CASE -> true
 }
 when {
+  error.isNetworkException() && retryCount < 3 -> Flowable.timer(delay, TimeUnit.SECONDS)
+  compound != null &&
+      orderings.isEmpty() &&
+      limit == null -> copy(compound = null)
   (isView && step is ViewCollectionStep) ||
       (!isView && step is ModelCollectionStep) -> step.observing {
         deferred += it is Deferred
@@ -1036,15 +1042,17 @@ when (cur.sendersCloseStatus) {
 }
 ```
 
-A guard stays on the condition's line. A guard joined by `&&` or `||` that is wider than 25 characters puts every
-operand on its own line at the continuation indent, so they line up, and `if` stays on the entry's line.
+A guard stays on the condition's line and follows the same rule. A guard that breaks puts every operand on its own
+line at the continuation indent, so they line up, and `if` stays on the entry's line.
 
 ```kotlin
 -1L if conflictAlgorithm == CONFLICT_IGNORE -> Ignored
 -2L if a && b -> Short
--3L if
+-3L if conflictAlgorithm == CONFLICT_IGNORE && adapter.withoutRowId -> Ignored
+-4L if
     conflictAlgorithm == CONFLICT_IGNORE &&
-    adapter.withoutRowId -> Ignored
+    adapter.withoutRowId &&
+    !replace -> Ignored
 ```
 
 A `when` with a comment in its header, before an entry's `->` or in a guard, or with a semicolon after an entry, is

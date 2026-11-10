@@ -2242,7 +2242,8 @@ internal class DocBuilder(
             operands
           )
         ),
-        forceBreak = (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
+        forceBreak = expression.logicalOperandCount() > 2 &&
+          (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
         id = id
       )
     } catch (_: Unsupported) {
@@ -2356,11 +2357,20 @@ internal class DocBuilder(
         config.continuationIndent,
         operands
       ),
-      forceBreak = (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
+      forceBreak = node.logicalOperandCount() > 2 &&
+        (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
       id = id
     )
   } catch (_: Unsupported) {
     element(node)
+  }
+
+  private fun ASTNode.logicalOperandCount(): Int = when {
+    isLogical() -> significantChildren().filterNot(ASTNode::isComment).let {
+      it.first().logicalOperandCount() + it.last().logicalOperandCount()
+    }
+    isParenthesizedLogical() -> significantChildren()[1].logicalOperandCount()
+    else -> 1
   }
 
   private fun tryExpression(node: ASTNode): Doc {
