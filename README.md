@@ -1,12 +1,13 @@
 <!--suppress HtmlDeprecatedAttribute -->
-<p align="center">
-  <img src="docs/logo/logo.svg" alt="KotlinFormat" width="360">
-</p>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg">
+    <img src="docs/logo/logo.svg" alt="kotlinformat" width="360">
+  </picture>
+</h1>
 
-# kotlinformat
-
-A Kotlin formatter that pairs SwiftFormat-style configurable rewrite rules with ktfmt-style deterministic layout:
-code that differs only in whitespace always formats to the same output.
+A heavily opinionated Kotlin formatter that pairs SwiftFormat-style configurable rewrite rules
+with ktfmt-style deterministic layout: code that differs only in whitespace always formats to the same output.
 
 ## How it works
 
