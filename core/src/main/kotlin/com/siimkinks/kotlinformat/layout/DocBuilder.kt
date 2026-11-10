@@ -3,6 +3,7 @@ package com.siimkinks.kotlinformat.layout
 import com.siimkinks.kotlinformat.FormatConfig
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.rawStringTrim
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
@@ -2661,6 +2662,75 @@ internal class DocBuilder(
   )
 
   private fun string(node: ASTNode): Doc = when {
+    node.rawStringTrim() != null -> trimmedRawString(node) ?: plainString(node)
+    else -> plainString(node)
+  }
+
+  private fun trimmedRawString(node: ASTNode): Doc? {
+    val margin = node.rawStringTrim() == "trimMargin"
+    val children = node.childList()
+    if (children.first().elementType != KtTokens.OPEN_QUOTE || children.last().elementType != KtTokens.CLOSING_QUOTE) {
+      return null
+    }
+    val lines = mutableListOf(mutableListOf<Any>())
+    for (child in children.subList(1, children.size - 1)) {
+      when {
+        child.elementType == KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY ->
+          child.text.split('\n').forEachIndexed { index, part ->
+            if (index > 0) lines += mutableListOf<Any>()
+            if (part.isNotEmpty()) lines.last() += part
+          }
+        !margin || '\n' in child.text -> return null
+        else -> lines.last() += child
+      }
+    }
+    fun List<Any>.isBlank() = all { it is String && it.isBlank() }
+    if (lines.size < 3 || !lines.first().isBlank() || !lines.last().isBlank()) return null
+    val content = lines.subList(1, lines.size - 1)
+    val indents = content.map { line ->
+      val leading = line.firstOrNull() as? String ?: ""
+      val whitespace = leading.takeWhile(Char::isWhitespace)
+      if ('\t' in whitespace) return null
+      whitespace.length
+    }
+    val minIndent = content.indices.filterNot { content[it].isBlank() }.minOfOrNull(indents::get) ?: return null
+    val docs = content.mapIndexed { index, line ->
+      when {
+        line.isBlank() && (margin && line.isNotEmpty() || indents[index] > minIndent) -> return null
+        line.isBlank() -> Doc.Concat(emptyList())
+        else -> {
+          val leading = line.first() as? String ?: return null
+          if (margin && !leading.trimStart().startsWith("|")) return null
+          val text = when {
+            margin -> leading.trimStart()
+            else -> leading.drop(minIndent)
+          }
+          Doc.Concat(
+            listOf(text(text)) + line.drop(1).map { part ->
+              when (val entry = (part as? ASTNode)?.psi) {
+                is KtBlockStringTemplateEntry -> templateEntry(entry)
+                null -> text(part as String)
+                else -> text(entry.text)
+              }
+            }
+          )
+        }
+      }
+    }
+    return Doc.AtLineIndent(
+      concat(
+        text("\"\"\""),
+        indent(
+          config.indent,
+          Doc.Concat(docs.map { concat(Doc.HardLine, it) })
+        ),
+        Doc.HardLine,
+        text("\"\"\"")
+      )
+    )
+  }
+
+  private fun plainString(node: ASTNode): Doc = when {
     PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> Doc.Concat(
       node.childList().map { child ->
         when (val entry = child.psi) {

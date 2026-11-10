@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.check
 
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.layout.kdocContent
+import com.siimkinks.kotlinformat.parse.rawStringTrim
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
 import org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.TreeUtil
@@ -48,6 +49,13 @@ internal object SyntaxEquivalence {
         type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
         node.isCommentNextToAnnotation() -> annotationComments += node.text.trim().collapseWhitespace()
         type in KtTokens.COMMENTS -> result += node.commentKey()
+        node.rawStringTrim() != null -> {
+          result += "$type(${node.trimmedValue()}"
+          generateSequence(node.firstChildNode, ASTNode::getTreeNext)
+            .filter { it.elementType != KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY }
+            .forEach(::visit)
+          result += ")"
+        }
         node.firstChildNode == null -> result += "$type:${node.text}"
         else -> {
           result += "$type("
@@ -70,6 +78,21 @@ internal object SyntaxEquivalence {
     }
     visit(root)
     return result + annotationComments.sorted()
+  }
+}
+
+private fun ASTNode.trimmedValue(): String {
+  val text = generateSequence(firstChildNode, ASTNode::getTreeNext)
+    .filter { it.elementType != KtTokens.OPEN_QUOTE && it.elementType != KtTokens.CLOSING_QUOTE }
+    .joinToString("") {
+      when (it.elementType) {
+        KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY -> it.text
+        else -> "\u0000"
+      }
+    }
+  return when (rawStringTrim()) {
+    "trimMargin" -> text.trimMargin()
+    else -> text.trimIndent()
   }
 }
 

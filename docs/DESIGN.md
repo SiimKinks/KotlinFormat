@@ -13,8 +13,10 @@ reference for what the formatter does and why. Change it in the same commit as a
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
   `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
   lambda changes meaning.
-- Layout changes only whitespace, with one exception: an `if` that doesn't fit on one line gets braces around every
-  branch. Braces already in the input stay, so a braced branch is laid out as a block even when it would fit.
+- Layout changes only whitespace outside string literals, with one exception: an `if` that doesn't fit on one line gets
+  braces around every branch. Braces already in the input stay, so a braced branch is laid out as a block even when it
+  would fit. Inside a raw string, layout changes only indentation that `.trimIndent()` or `.trimMargin()` removes, so
+  the string's value stays the same (see [Strings](#strings)).
 
 ## Pipeline
 
@@ -31,14 +33,16 @@ reference for what the formatter does and why. Change it in the same commit as a
 - A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The
   tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a
   single-statement `{ … }` `if` branch as equal to the bare statement, so the braces layout adds are the only token
-  change it accepts. A `//` comment next to an annotation may also move, but its text must stay the same.
+  change it accepts. A `//` comment next to an annotation may also move, but its text must stay the same. A raw string
+  that is the receiver of `.trimIndent()` or `.trimMargin()` is compared by the value that call returns.
 - A rule that produces unparseable code, or removes or changes a comment, fails formatting.
 
 ### Unsupported nodes
 
 Nodes without a layout yet are copied through: their original text, re-indented relative to the line they start on.
-Multi-line string literals are kept exactly. Each is recorded as a fallback, and `corpusTest` ranks them, which shows
-what to lay out next. Fallbacks are temporary and must never be relied on for canonical output.
+Multi-line string literals are kept exactly, except the raw strings described in [Strings](#strings). Each is recorded
+as a fallback, and `corpusTest` ranks them, which shows what to lay out next. Fallbacks are temporary and must never be
+relied on for canonical output.
 
 ## Rewrite rules
 
@@ -1178,12 +1182,12 @@ Flowable.create<String>(
 
 ### Strings
 
-A string's text never changes, and a long string is not split. A `${…}` template is laid out on one line with normal
+A string's value never changes, and a long string is not split. A `${…}` template is laid out on one line with normal
 spacing, as in `"x ${left + right} y"`, even when that takes the line past the limit. The same goes for templates in
-multi-line strings, whose text stays exactly as written. Inside a template, a chain of several calls stays on one line
-too. A template that can't go on one line, such as a `when` or a lambda with several statements, puts its code on its
-own lines one indent in, with `}` back at the indentation of the line it starts on. In a multi-line string that is the
-indentation of the string's text. A template with comments is copied through.
+multi-line strings. Inside a template, a chain of several calls stays on one line too. A template that can't go on one
+line, such as a `when` or a lambda with several statements, puts its code on its own lines one indent in, with `}` back
+at the indentation of the line it starts on. In a multi-line string that is the indentation of the string's text. A
+template with comments is copied through.
 
 ```kotlin
 val message = "Should not be reached, ${
@@ -1194,6 +1198,24 @@ val message = "Should not be reached, ${
     }
   }
 }"
+```
+
+A multi-line raw string is re-indented when its call to `.trimIndent()` or `.trimMargin()` removes that indentation
+again, so the value provably stays the same. Its text goes one indent in from the line the string starts on, keeping its
+own relative indentation, and the closing `"""` goes back to that line's indentation. Under `.trimMargin()` every line
+starts at the `|`. This applies only when the call has no arguments, the first and last lines are blank and the
+indentation has no tabs. `.trimIndent()` also needs a string without templates, since a template's value could change
+the common indentation, and no blank line with more indentation than the text. `.trimMargin()` needs a `|` on every line
+that isn't empty. Any other multi-line string is kept exactly as written, because its indentation is part of its value.
+
+```kotlin
+error(
+  """
+    |Does not start with expected lines
+    |=== Actual result:
+    |$result
+  """.trimMargin()
+)
 ```
 
 ### Comments
