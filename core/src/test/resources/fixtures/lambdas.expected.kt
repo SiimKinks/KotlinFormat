@@ -6,10 +6,10 @@ fun lambdas() {
   }
   items.filter {
     it.active &&
-      it.verified &&
-      it.email.endsWith("@example.com") &&
-      it.createdAt > threshold &&
-      it.score > 10
+        it.verified &&
+        it.email.endsWith("@example.com") &&
+        it.createdAt > threshold &&
+        it.score > 10
   }
   items.filter { it.active && it.verified }
   dialog(
@@ -36,12 +36,12 @@ fun lambdas() {
 
 fun logical() {
   val valid = (
-      user.active &&
-      user.verified &&
-      user.email.endsWith("@example.com") &&
-      user.createdAt > threshold
-    ) ||
-    user.isAdmin
+        user.active &&
+        user.verified &&
+        user.email.endsWith("@example.com") &&
+        user.createdAt > threshold
+      ) ||
+      user.isAdmin
   val ok = (a && b) || c
   val label = (
     (
@@ -56,23 +56,23 @@ fun logical() {
   .uppercase()
   val text = (a || b).toString()
   val owner = (
-      user.active &&
-      user.verified &&
-      user.email.endsWith("@example.com")
-    ) ||
-    user.isAdmin ||
-    user.hasRole(Role.OWNER)
+        user.active &&
+        user.verified &&
+        user.email.endsWith("@example.com")
+      ) ||
+      user.isAdmin ||
+      user.hasRole(Role.OWNER)
   val middle = user.isAdmin ||
-    (
-      user.active &&
-      user.verified &&
-      user.email.endsWith("@example.com") &&
-      user.createdAt > threshold
-    )
+      (
+        user.active &&
+        user.verified &&
+        user.email.endsWith("@example.com") &&
+        user.createdAt > threshold
+      )
   val enabled = featureFlags.isEnabled(FEATURE_NEW_CHECKOUT) &&
-    user.hasCompletedOnboarding &&
-    !user.isBlocked &&
-    cart.isNotEmpty()
+      user.hasCompletedOnboarding &&
+      !user.isBlocked &&
+      cart.isNotEmpty()
 }
 
 fun actionsAndTransforms() {
@@ -98,11 +98,11 @@ fun actionsAndTransforms() {
 fun bodiesAfterBrokenArguments() {
   check(project.plugins.hasPlugin(KSP_PLUGIN_ID)) {
     "SqliteMagic KSP plugin requires '$KSP_PLUGIN_ID' in project '${project.path}'. " +
-      "Apply it in that module's plugins block."
+        "Apply it in that module's plugins block."
   }
   context.fold(false) { result, it ->
     result ||
-      (it is CopyableThreadContextElement<*> && it.isActiveInThisCoroutineContextAndWorthCopying)
+        (it is CopyableThreadContextElement<*> && it.isActiveInThisCoroutineContextAndWorthCopying)
   }
 }
 

@@ -368,7 +368,7 @@ fun subscribe(
 internal fun CoroutineContext.inTransactionOf(
   connection: DbConnection
 ) = ReactiveAdapterSupport.installedTransactionOwner(connection) != null &&
-  transactionOwnerOf(connection) != null
+    transactionOwnerOf(connection) != null
 
 override fun areContentsTheSame(
   oldItemPosition: Int,
@@ -752,8 +752,8 @@ newSingleThreadContext(name).use {
   testBody(it)
 }
 val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
-    .mapNotNull(System::getenv) +
-  configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
+      .mapNotNull(System::getenv) +
+    configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
 val user = findUserById(
   id = userId,
   includeDeleted = false
@@ -794,50 +794,50 @@ val user = findUserById(
 
 ### Logical operators
 
-`&&` and `||` stay on one line when they fit. Otherwise the line breaks after every `&&` and `||`, and the operands
-that follow are indented like chain links. Mixed chains break all their operators at one level. Operands in parentheses
-break whenever the chain breaks, with every operand inside on its own line at one indent. A first operand that spans
-lines is indented one extra level, so its links, or the inside of its `(…)`, sit deeper than the operands that
-follow, and a `)` lines up with them. Unlike `.`, `?.` and `?:`, which start a line, these operators end one, as in
-ktlint, ktfmt and IntelliJ's default Kotlin style.
+`&&` and `||` stay on one line when they fit. Otherwise the line breaks after every `&&` and `||`, and the operands that
+follow go at the continuation indent, deeper than chain links and bodies, so they don't read as new statements. Mixed
+chains break all their operators at one level. Operands in parentheses break whenever the chain breaks, with every
+operand inside on its own line at one indent. A first operand that spans lines is indented one extra level, so its
+links, or the inside of its `(…)`, sit deeper than the operands that follow, and a `)` lines up with them. Unlike `.`,
+`?.` and `?:`, which start a line, these operators end one, as in ktlint, ktfmt and IntelliJ's default Kotlin style.
 
 ```kotlin
 val ready = configuration
-    .modules
-    .filter { it.enabled }
-    .all { it.isInitialized } &&
-  session.isActive &&
-  !session.isExpired
+      .modules
+      .filter { it.enabled }
+      .all { it.isInitialized } &&
+    session.isActive &&
+    !session.isExpired
 val enabled = featureFlags.isEnabled(FEATURE_NEW_CHECKOUT) &&
-  user.hasCompletedOnboarding &&
-  !user.isBlocked &&
-  cart.isNotEmpty()
+    user.hasCompletedOnboarding &&
+    !user.isBlocked &&
+    cart.isNotEmpty()
 val valid = (
-    user.active &&
-    user.verified &&
-    user.email.endsWith("@example.com")
-  ) ||
-  user.isAdmin ||
-  user.hasRole(Role.OWNER)
+      user.active &&
+      user.verified &&
+      user.email.endsWith("@example.com")
+    ) ||
+    user.isAdmin ||
+    user.hasRole(Role.OWNER)
 val middle = user.isAdmin ||
-  (
-    user.active &&
-    user.verified &&
-    user.email.endsWith("@example.com") &&
-    user.createdAt > threshold
-  )
+    (
+      user.active &&
+      user.verified &&
+      user.email.endsWith("@example.com") &&
+      user.createdAt > threshold
+    )
 ```
 
 ### Binary operators
 
-Arithmetic, infix calls, `in`, comparisons and equality stay on one line when they fit. Otherwise the line breaks
-after every operator of the same precedence, and the operands that follow are indented one level, as with `&&` and
-`||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A first
-operand that spans lines is indented one extra level, so its links or block body sit deeper than the operands that
-follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
-Ranges are written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable
-as operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`),
-the spelling of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is:
+Arithmetic, infix calls, `in`, comparisons and equality stay on one line when they fit. Otherwise the line breaks after
+every operator of the same precedence, and the operands that follow go at the continuation indent, as with `&&` and
+`||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A first operand
+that spans lines is indented one extra level, so its links or block body sit deeper than the operands that follow. Mixed
+precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`. Ranges are
+written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable as operands
+(`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`), the spelling
+of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is:
 `21 /* tasks */ .. 20 + cores`.
 
 A comment before `&&` or `||` moves after it, since the line breaks after the operator, so a comment on its own line
@@ -845,8 +845,8 @@ still sits above the operand it explains.
 
 ```kotlin
 it.name != "metadata" &&
-  // Doesn't work, so it is skipped for now.
-  !it.name.contains("wasm")
+    // Doesn't work, so it is skipped for now.
+    !it.name.contains("wasm")
 ```
 
 Two layouts keep an operand on its operator's line instead. `to` pairs break inside their second operand: `"key" to
@@ -862,28 +862,28 @@ Assignments keep their operator on the target's line and lay out the value like 
 ```kotlin
 val total = price * quantity + shipping - discount
 val message = formatRequestHeader(request.method, request.path) +
-  formatRequestBody(request.body, request.contentType)
+    formatRequestBody(request.body, request.contentType)
 val position = header.height +
-  rowHeight * index +
-  divider.thickness * (index - 1) +
-  paddingTop
+    rowHeight * index +
+    divider.thickness * (index - 1) +
+    paddingTop
 val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
-  layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
+    layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
 val all = localUsers
-    .filter { it.active }
-    .map(User::id) +
-  remoteUsers
-    .filter { it.active }
-    .map(User::id) +
-  cachedUsers.map(User::id)
+      .filter { it.active }
+      .map(User::id) +
+    remoteUsers
+      .filter { it.active }
+      .map(User::id) +
+    cachedUsers.map(User::id)
 val scenarios = uniqueInsertCases.map { modelCase ->
-    log(modelCase)
-    ignoredBulkInsert(modelCase)
-  } +
-  recursiveUpdateConflictCases.map { modelCase ->
-    log(modelCase)
-    missingRecursiveUpdate(modelCase)
-  }
+      log(modelCase)
+      ignoredBulkInsert(modelCase)
+    } +
+    recursiveUpdateConflictCases.map { modelCase ->
+      log(modelCase)
+      missingRecursiveUpdate(modelCase)
+    }
 val routes = mapOf(
   "checkout.payment.confirmation" to PaymentConfirmationScreen(
     orderId,
@@ -900,10 +900,10 @@ val statement = mock<SQLiteStatement> {
   } doReturn 8L
 }
 val hash = 31 * rowResult +
-  when (cell) {
-    is ByteArray -> cell.contentHashCode()
-    else -> cell.hashCode()
-  }
+    when (cell) {
+      is ByteArray -> cell.contentHashCode()
+      else -> cell.hashCode()
+    }
 val until = (0 ..< count).toList()
 ```
 
@@ -985,8 +985,9 @@ An entry with several conditions puts each one on its own line, however short, s
 shape. The body follows the last condition.
 
 A condition joined by `&&` or `||` that is wider than 25 characters breaks after every operator, with the following
-operands one indent in, even when it would fit. A parenthesized operand stays on one line when it fits. Very short
-conditions stay whole: `done || isDisposed -> onError(error)`.
+operands at the continuation indent, even when it would fit. The body is indented from the line its `->` is on, so it
+sits under the last condition, and a closing `)` or `}` lines up with that line. A parenthesized operand stays on one
+line when it fits. Very short conditions stay whole: `done || isDisposed -> onError(error)`.
 
 An expression body that is a `when` follows the parameter rule for block bodies: the parameters break when the first
 line, up to `{`, is longer than 65 characters.
@@ -999,9 +1000,9 @@ val isVisible = when (type) {
 }
 when {
   (isView && step is ViewCollectionStep) ||
-    (!isView && step is ModelCollectionStep) -> step.observing {
-    deferred += it is Deferred
-  }
+      (!isView && step is ModelCollectionStep) -> step.observing {
+        deferred += it is Deferred
+      }
   else -> step
 }
 when (event) {
@@ -1036,14 +1037,14 @@ when (cur.sendersCloseStatus) {
 ```
 
 A guard stays on the condition's line. A guard joined by `&&` or `||` that is wider than 25 characters puts every
-operand on its own line, one indent in, so they line up, and `if` stays on the entry's line.
+operand on its own line at the continuation indent, so they line up, and `if` stays on the entry's line.
 
 ```kotlin
 -1L if conflictAlgorithm == CONFLICT_IGNORE -> Ignored
 -2L if a && b -> Short
 -3L if
-  conflictAlgorithm == CONFLICT_IGNORE &&
-  adapter.withoutRowId -> Ignored
+    conflictAlgorithm == CONFLICT_IGNORE &&
+    adapter.withoutRowId -> Ignored
 ```
 
 A `when` with a comment in its header, before an entry's `->` or in a guard, or with a semicolon after an entry, is
@@ -1164,8 +1165,8 @@ items.forEach { item -> // log every item
 }
 items.filter {
   it.active &&
-    it.verified &&
-    it.email.endsWith("@example.com")
+      it.verified &&
+      it.email.endsWith("@example.com")
 }
 val job = launch(
   start = CoroutineStart.UNDISPATCHED
@@ -1277,7 +1278,7 @@ val total = items
   .filter { it.active } // filter first
   .count()
 val x = a && // left
-  b
+    b
 fun <T> /* explanation */ convert(value: T, /* target */ type: KClass<T>): T
 ```
 
@@ -1333,7 +1334,7 @@ or fences left open, and KDoc after code on the same line.
 |---|---|---|
 | `maxLineLength` | 120 | Line width the layout fits within |
 | `indent` | 2 | Indentation of bodies, argument and parameter lists, and chains |
-| `continuationIndent` | 4 | Indentation of wrapped expression bodies and supertypes |
+| `continuationIndent` | 4 | Indentation of lines that continue after `=`, `&&`, `\|\|` or another operator, of supertypes and of `where` clauses |
 | `namedArgumentsOnSeparateLines` | `true` | More than one named argument puts each on its own line |
 | `trailingCommas` | `false` | Broken parameter and argument lists end with a trailing comma |
 | `spaceAroundRanges` | `true` | `..` and `..<` have a space on each side; without it they are tight |

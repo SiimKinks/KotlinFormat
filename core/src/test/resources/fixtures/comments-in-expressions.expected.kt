@@ -35,7 +35,7 @@ fun chains() {
     .filter { it }
     .map { it.name }
   val x = a && // left
-    b
+      b
   val z = a && /* inline */ b
   val y = a
     ?: // elvis

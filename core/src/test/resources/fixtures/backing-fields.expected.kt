@@ -33,8 +33,8 @@ class Forms {
 
   val operation: Int
     field = firstOperandThatIsQuiteLongAndGoesOn +
-      secondOperandThatIsQuiteLongAndGoesOn +
-      thirdOperandThatIsQuiteLongAndGoesOn
+        secondOperandThatIsQuiteLongAndGoesOn +
+        thirdOperandThatIsQuiteLongAndGoesOn
 
   val elvis: Int
     field = firstOperandThatIsQuiteLongAndGoesOn

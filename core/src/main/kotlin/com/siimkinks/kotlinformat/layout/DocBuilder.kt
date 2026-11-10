@@ -1612,7 +1612,7 @@ internal class DocBuilder(
       attached -> Doc.IfGroupBreaks(
         id = decider,
         breakDoc = indent(
-          config.indent,
+          config.continuationIndent,
           Doc.HardLine
         ),
         flatDoc = text(" ")
@@ -1642,7 +1642,7 @@ internal class DocBuilder(
       )
       else -> Doc.Group(
         doc = indent(
-          config.indent,
+          config.continuationIndent,
           docs.first(),
           tail
         ),
@@ -1730,7 +1730,7 @@ internal class DocBuilder(
     if (nested) return concat(first, tail(separator))
     return Doc.Group(
       doc = indent(
-        config.indent,
+        config.continuationIndent,
         first,
         tail(separator)
       ),
@@ -2204,7 +2204,7 @@ internal class DocBuilder(
         conditions,
         guard,
         text(" -> "),
-        bodyDoc
+        Doc.AtLineIndent(bodyDoc)
       )
     }
     return concat(
@@ -2237,7 +2237,7 @@ internal class DocBuilder(
         doc = concat(
           text(" if"),
           indent(
-            config.indent,
+            config.continuationIndent,
             line,
             operands
           )
@@ -2353,7 +2353,7 @@ internal class DocBuilder(
     )
     Doc.Group(
       doc = indent(
-        config.indent,
+        config.continuationIndent,
         operands
       ),
       forceBreak = (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,

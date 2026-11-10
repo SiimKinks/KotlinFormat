@@ -73,37 +73,37 @@ class Examples {
         symbol = declaration
       )
       preserveQuotedValues &&
-        token.quotedIdentifier -> "quoted"
+          token.quotedIdentifier -> "quoted"
       preserveQuotedValues &&
-        token.quotedIdentifier -> "quoted"
+          token.quotedIdentifier -> "quoted"
       compound != null &&
-        orderings.isEmpty() &&
-        limit == null &&
-        offset == null -> copy(
-        compound = Compound(
-          first = compound.first,
-          arms = compound.arms + next
-        )
-      )
+          orderings.isEmpty() &&
+          limit == null &&
+          offset == null -> copy(
+            compound = Compound(
+              first = compound.first,
+              arms = compound.arms + next
+            )
+          )
       closing != ']' &&
-        index < sql.length &&
-        sql[index] == closing -> {
-        value.append(closing)
-        index++
-      }
+          index < sql.length &&
+          sql[index] == closing -> {
+            value.append(closing)
+            index++
+          }
       (isView && step is ViewCollectionStep) ||
-        (!isView && step is ModelCollectionStep) -> step.observing {
-        deferred += it is Deferred
-      }
+          (!isView && step is ModelCollectionStep) -> step.observing {
+            deferred += it is Deferred
+          }
       character.isWhitespace() ||
-        (!hasToken && character == '\uFEFF') -> Unit
+          (!hasToken && character == '\uFEFF') -> Unit
       (mode == Mode.FIRST_OR_DEFAULT || mode == Mode.SINGLE_OR_DEFAULT) -> cont.resume(default as T)
       else -> step
     }
     when (value) {
       in firstRange,
       isReadyForTheNextStep &&
-        isStillActiveAfterTheLastStep -> run()
+          isStillActiveAfterTheLastStep -> run()
     }
   }
 
@@ -158,10 +158,10 @@ class Examples {
       else -> 0
     }
     return count +
-      when (type) {
-        USE_CASE -> 1
-        else -> 0
-      }
+        when (type) {
+          USE_CASE -> 1
+          else -> 0
+        }
   }
 
   override fun getNrOfTables(

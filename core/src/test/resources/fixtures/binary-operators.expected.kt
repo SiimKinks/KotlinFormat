@@ -20,48 +20,48 @@ class BinaryOperators {
 
   fun long(request: Request) {
     val message = formatRequestHeader(request.method, request.path) +
-      formatRequestBody(request.body, request.contentType)
+        formatRequestBody(request.body, request.contentType)
     val position = header.height +
-      rowHeight * index +
-      divider.thickness * (index - 1) +
-      paddingTop +
-      paddingBottom +
-      marginTop
+        rowHeight * index +
+        divider.thickness * (index - 1) +
+        paddingTop +
+        paddingBottom +
+        marginTop
     val flags = (permissionsMask shl PERMISSION_SHIFT_BITS) or
-      (visibilityMask shl VISIBILITY_SHIFT_BITS) or
-      ownerFlagsForCurrentUser
+        (visibilityMask shl VISIBILITY_SHIFT_BITS) or
+        ownerFlagsForCurrentUser
     val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
-      layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
+        layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
     val allowed = request.headers["X-Requested-Role"]?.lowercase() in
-      configuration.security.allowedRolesForEndpoint(request.path)
+        configuration.security.allowedRolesForEndpoint(request.path)
     var expected = expectedBase +
-      "LEFT JOIN main.entity_with_relationship ON " + // the join
-      "entity_with_relationship.related_entity!=entity_with_relationship.related_entity "
+        "LEFT JOIN main.entity_with_relationship ON " + // the join
+        "entity_with_relationship.related_entity!=entity_with_relationship.related_entity "
     expected += "WHERE entity_with_relationship.related_entity IS NOT NULL AND entity_with_relationship.id > 0"
   }
 
   fun multiLineFirstOperand() {
     val all = localUsers
-        .filter { it.active }
-        .map(User::id) +
-      remoteUsers
-        .filter { it.active }
-        .map(User::id) +
-      cachedUsers.map(User::id)
+          .filter { it.active }
+          .map(User::id) +
+        remoteUsers
+          .filter { it.active }
+          .map(User::id) +
+        cachedUsers.map(User::id)
     val ready = configuration
-        .modules
-        .filter { it.enabled }
-        .all { it.isInitialized } &&
-      session.isActive &&
-      !session.isExpired
+          .modules
+          .filter { it.enabled }
+          .all { it.isInitialized } &&
+        session.isActive &&
+        !session.isExpired
     val scenarios = uniqueInsertCases.map { modelCase ->
-        log(modelCase)
-        ignoredBulkInsert(modelCase)
-      } +
-      recursiveUpdateConflictCases.map { modelCase ->
-        log(modelCase)
-        missingRecursiveUpdate(modelCase)
-      }
+          log(modelCase)
+          ignoredBulkInsert(modelCase)
+        } +
+        recursiveUpdateConflictCases.map { modelCase ->
+          log(modelCase)
+          missingRecursiveUpdate(modelCase)
+        }
   }
 
   fun pairs() = mapOf(
@@ -78,10 +78,10 @@ class BinaryOperators {
   fun blocks() {
     val scope = CoroutineScope(
       SupervisorJob() +
-        Dispatchers.Main +
-        CoroutineExceptionHandler { _, e ->
-          caughtException = e
-        }
+          Dispatchers.Main +
+          CoroutineExceptionHandler { _, e ->
+            caughtException = e
+          }
     )
     val statement = mock<SQLiteStatement> {
       on {
@@ -95,10 +95,10 @@ class BinaryOperators {
       Row2(owner, name)
     }
     val hash = 31 * rowResult +
-      when (cell) {
-        is ByteArray -> cell.contentHashCode()
-        else -> cell.hashCode()
-      }
+        when (cell) {
+          is ByteArray -> cell.contentHashCode()
+          else -> cell.hashCode()
+        }
   }
 
   fun namedArgumentCalls() {
@@ -128,29 +128,29 @@ class BinaryOperators {
 
   fun callReceivers() {
     val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
-        .mapNotNull(System::getenv) +
-      configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
+          .mapNotNull(System::getenv) +
+        configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
     val steps = viewProcessingSteps(environment)
-        .map { step ->
-          when (step) {
-            is ViewCollectionStep -> step.observing {
-              ready += it == Continue
+          .map { step ->
+            when (step) {
+              is ViewCollectionStep -> step.observing {
+                ready += it == Continue
+              }
+              else -> step
             }
-            else -> step
-          }
-        } +
-      GeneratedSourceStep(
-        environment = environment,
-        fileName = "LaterMetadata"
-      )
+          } +
+        GeneratedSourceStep(
+          environment = environment,
+          fileName = "LaterMetadata"
+        )
   }
 
   fun commentsBeforeOperators() {
     val benchmarkTargets = targets.filter {
       it.name != "metadata" &&
-        // Doesn't work, so it is skipped for now.
-        !it.name.contains("wasm") &&
-        !it.name.contains("js")
+          // Doesn't work, so it is skipped for now.
+          !it.name.contains("wasm") &&
+          !it.name.contains("js")
     }
     checkPoolThreadsCreated(21 /* Blocking tasks and one for the CPU. */ .. 20 + CORES_COUNT)
     val range = 1 .. /* Inline. */ 2

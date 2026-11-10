@@ -115,15 +115,15 @@ fun names(users: List<User>) = listOf(first, second)
 internal fun CoroutineContext.inTransactionOf(
   connection: DbConnection
 ) = ReactiveAdapterSupport.installedTransactionOwner(connection) != null &&
-  transactionOwnerOf(connection) != null
+    transactionOwnerOf(connection) != null
 
 private fun TableElement.isAlwaysSelected(
   column: ColumnElement
 ) = column in partialRequiredColumns &&
-  (
-    column.relationship == null ||
-    column.relationship.read == ID_ONLY
-  )
+    (
+      column.relationship == null ||
+      column.relationship.read == ID_ONLY
+    )
 
 override fun areContentsTheSame(
   oldItemPosition: Int,
@@ -136,7 +136,7 @@ private fun requiredChildId(
   ?: throw OperationFailedException("""Relationship "child" resolved to a NULL ID""")
 
 private fun mainException(e: Throwable): Boolean = e is IllegalStateException &&
-  e.message?.contains("Module with the Main dispatcher is missing") ?: false
+    e.message?.contains("Module with the Main dispatcher is missing") ?: false
 
 class LongNames {
   fun executeWithInsertFallbackConflictAndDefaultAlgorithmThrowsConstraintFailureAndRestoresSnapshot() =

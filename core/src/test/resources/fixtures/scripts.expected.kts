@@ -53,9 +53,9 @@ tasks
 targets
   .matching {
     it.name != "metadata" &&
-      !it.name.contains("wasm") &&
-      !it.name.contains("js") &&
-      !it.name.contains("native")
+        !it.name.contains("wasm") &&
+        !it.name.contains("js") &&
+        !it.name.contains("native")
   }
   .all {
     benchmark()
