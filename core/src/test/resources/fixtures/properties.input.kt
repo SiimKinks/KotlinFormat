@@ -29,3 +29,21 @@ class Environment {
     @Suppress("INVISIBLE_SETTER") // Required in K2.
     set(value) { DebugProbesImpl.sanitize = value }
 }
+
+class LambdaValues {
+  private val onSelectCancellationUnlockConstructor: OnCancellationConstructor = { _: SelectInstance<*>, owner: Any?, _: Any? ->
+    { _, _, _ -> unlock(owner) }
+  }
+
+  private val handler: CompletionHandler = { cause: Throwable? ->
+    complete(cause)
+  }
+
+  private val longLambdaWithoutParametersThatStaysOnTheEqualsLineBecauseItsBraceFits: () -> Unit = {
+    unlock(owner)
+  }
+
+  fun selectCancellationUnlockConstructorWithAVeryLongNameForTheExpressionBody() = { _: SelectInstance<*>, owner: Any? ->
+    unlock(owner)
+  }
+}

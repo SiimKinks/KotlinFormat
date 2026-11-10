@@ -714,8 +714,14 @@ internal class DocBuilder(
     val declaration = parent is KtProperty || parent is KtBackingField || parent is KtDestructuringDeclaration ||
       parent is KtNamedFunction
     return when {
-      node.psi is KtCallExpression && declaration -> Doc.IfFits(
-        measure = concat(text(" "), callHead(node)),
+      declaration && (node.psi is KtCallExpression || node.psi is KtLambdaExpression) -> Doc.IfFits(
+        measure = concat(
+          text(" "),
+          when (node.psi) {
+            is KtLambdaExpression -> lambdaHead(node)
+            else -> callHead(node)
+          }
+        ),
         flatDoc = concat(text(" "), expression),
         breakDoc = indent(
           config.continuationIndent,
@@ -1871,6 +1877,11 @@ internal class DocBuilder(
    * is a single `&&` or `||` expression breaks after every operator when the lambda breaks. A body that does work
    * rather than compute a value from the parameters always goes on its own lines, see [isAction].
    */
+  private fun lambdaHead(node: ASTNode): Doc {
+    val parameters = (node.psi as KtLambdaExpression).functionLiteral.valueParameterList ?: return text("{")
+    return concat(text("{ "), lambdaParameters(parameters.node), text(" ->"))
+  }
+
   private fun lambda(node: ASTNode, breakWith: GroupId? = null, measuredWith: GroupId? = null): Doc {
     val literal = node.significantChildren().singleOrNull { it.psi is KtFunctionLiteral } ?: throw Unsupported()
     val children = literal.significantChildren()

@@ -344,14 +344,15 @@ lambda, laid out flat up to the lambda's first statement, wouldn't fit on the si
 first, and the call then breaks only if it still doesn't fit after `)`. This only happens when the signature line up to
 the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay whole. Arguments
 that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
-every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer
-than 65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line,
-up to `{`, is longer than 65 characters, and so does a function with a `when` or `try` expression body. An expression
-body that is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat
-after a signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then
-breaks after every `&&` and `||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, because the
-function has no parameters to break or the line is too long even after `)`, moves to the next line at the continuation
-indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it fit.
+every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer than
+65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line, up to
+`{`, is longer than 65 characters, and so does a function with a `when` or `try` expression body. An expression body
+that is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a
+signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then breaks after
+every `&&` and `||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up to its `->`,
+because the function has no parameters to break or the line is too long even after `)`, moves to the next line at the
+continuation indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it
+fit.
 
 ```kotlin
 public override fun matchesSafely(
@@ -451,10 +452,10 @@ enum class Creator(val create: (Int) -> Dispatcher) {
 
 ### Class headers
 
-A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own
-line at the continuation indent. With a primary constructor that has parameters, the supertypes break exactly when
-the parameter list breaks, so the later supertypes line up under the first one after `) : `. Without one, or with an
-empty `()`, they break when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
+A broken supertype list keeps the first supertype on the header's last line and puts each of the rest on its own line at
+the continuation indent. With a primary constructor that has parameters, the supertypes break exactly when the parameter
+list breaks, so the later supertypes line up under the first one after `) : `. Without one, or with an empty `()`, they
+break when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
 parameter list and type parameters, and a broken argument list ends with `)` at the start of the supertype's line.
 Delegation is `Type by expression`.
 
@@ -560,13 +561,20 @@ class Environment {
 
 A property initializer that is a call stays on the `=` line when the call up to its `(` or `{` fits there. Otherwise it
 moves to the next line at the continuation indent, so a long declared type doesn't push the call's type arguments or
-arguments apart. The move is a last resort: when a list earlier on the line, such as the arguments of a call whose
-trailing lambda starts with the property, measures whether it fits, it counts as staying on the `=` line, so that list
-breaks first.
+arguments apart. A lambda does the same, measured up to its `->`, since its parameters never break. The move is a last
+resort: when a list earlier on the line, such as the arguments of a call whose trailing lambda starts with the property,
+measures whether it fits, it counts as staying on the `=` line, so that list breaks first.
 
 ```kotlin
 val registry: MutableMap<Class<out ViewModel>, Provider<ViewModel>> =
     mutableMapOf<Class<out ViewModel>, Provider<ViewModel>>()
+
+private val onSelectCancellationUnlockConstructor: OnCancellationConstructor =
+    { _: SelectInstance<*>, owner: Any?, _: Any? ->
+      { _, _, _ ->
+        unlock(owner)
+      }
+    }
 ```
 
 ### Types
