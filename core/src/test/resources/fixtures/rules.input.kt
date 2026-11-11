@@ -17,7 +17,7 @@ enum class Color { RED, GREEN; fun next() = GREEN }
 
 fun typed(): Int { return 1 }
 
-fun untyped() { return }
+fun untyped() { return work() }
 
 fun commented(): Int {
   // why

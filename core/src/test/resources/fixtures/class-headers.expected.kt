@@ -21,7 +21,7 @@ class Plain(
     ThirdVeryLongInterfaceName,
     FourthInterface
 
-class Empty() : First, Second
+expect class Empty() : First, Second
 
 object Registry : FirstVeryLongInterfaceName,
     SecondVeryLongInterfaceName,
@@ -46,4 +46,4 @@ public abstract class TestDispatcher internal constructor() : CoroutineDispatche
   public abstract val scheduler: TestCoroutineScheduler
 }
 
-class Empty() : Base(), Closeable
+expect class Empty() : Base(), Closeable

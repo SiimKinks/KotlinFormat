@@ -1,0 +1,66 @@
+package com.siimkinks.kotlinformat.rewrite.rules
+
+import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.rewrite.Rule
+import com.siimkinks.kotlinformat.rewrite.TextEdit
+import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtModifierList
+
+internal object ModifierOrderRule : Rule {
+  override val id = "modifierOrder"
+
+  private val order = listOf(
+    "public",
+    "protected",
+    "private",
+    "internal",
+    "expect",
+    "actual",
+    "final",
+    "open",
+    "abstract",
+    "sealed",
+    "const",
+    "external",
+    "override",
+    "lateinit",
+    "tailrec",
+    "vararg",
+    "suspend",
+    "inner",
+    "enum",
+    "annotation",
+    "fun",
+    "companion",
+    "inline",
+    "value",
+    "infix",
+    "operator",
+    "data"
+  )
+
+  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
+    .collectElementsOfType(file, KtModifierList::class.java)
+    .flatMap(::edits)
+
+  private fun edits(list: KtModifierList): List<TextEdit> {
+    if (list.node.comments().isNotEmpty()) return emptyList()
+    val keywords = list.node
+      .getChildren(KtTokens.MODIFIER_KEYWORDS)
+      .filter { it.elementType != KtTokens.FUN_KEYWORD }
+    if (keywords.any { it.text !in order }) return emptyList()
+    val sorted = keywords.sortedBy { order.indexOf(it.text) }
+    return keywords
+      .zip(sorted)
+      .filter { (slot, keyword) -> slot.text != keyword.text }
+      .map { (slot, keyword) ->
+        TextEdit(
+          start = slot.startOffset,
+          end = slot.startOffset + slot.textLength,
+          replacement = keyword.text
+        )
+      }
+  }
+}

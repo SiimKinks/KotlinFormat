@@ -29,7 +29,7 @@ enum class Color {
 fun typed(): Int = 1
 
 fun untyped() {
-  return
+  return work()
 }
 
 fun commented(): Int {

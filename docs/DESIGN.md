@@ -218,6 +218,115 @@ Removes the braces around a template that is a plain name or `this`.
 Braces stay when the next character would become part of the name, as in `Per${prefix}Node`, and around anything more
 than a plain name, such as `${a.b}`, a backticked name or a template with comments.
 
+### `modifierOrder`
+
+Sorts modifier keywords into the order of the Kotlin coding conventions: `public`, `protected`, `private`, `internal`,
+`expect`, `actual`, `final`, `open`, `abstract`, `sealed`, `const`, `external`, `override`, `lateinit`, `tailrec`,
+`vararg`, `suspend`, `inner`, `enum`, `annotation`, `fun`, `companion`, `inline`, `value`, `infix`, `operator`, `data`.
+
+```kotlin
+override public fun load()              →    public override fun load()
+data private class Point(val x: Int)    →    private data class Point(val x: Int)
+inline actual val isRemoved: Boolean    →    actual inline val isRemoved: Boolean
+```
+
+Only keywords move, and only into positions that keywords already occupy, so annotations and context receivers between
+them stay where they are. A list with a comment is left alone, and so is one with `noinline`, `crossinline`, `reified`,
+`in` or `out`, which the conventions give no position. The `fun` of `fun interface` never moves.
+
+### `redundantUnit`
+
+Removes `: Unit` from a function with a block body, where `Unit` is the default anyway. Explicit API mode doesn't
+require it there.
+
+```kotlin
+override fun run(): Unit { work() }    →    override fun run() { work() }
+```
+
+Expression bodies keep it, because it is the declared type there. Functions without a body, such as interface,
+`abstract` and `expect` functions, are left alone. A type that isn't exactly `Unit` (`kotlin.Unit`, `Unit?`,
+`@Ann Unit`) stays, and so does one with a comment between `)` and the type. A function with a `return` that has a
+value anywhere in its body, nested functions included, keeps its type too, as in `if (enabled) return compute()`. A
+labeled `return@map 0` that belongs to a lambda doesn't count.
+
+The formatter resolves no names, so it skips files that declare a class, object, type alias or type parameter named
+`Unit`, or import another `Unit`. A `Unit` from a `*` import or the same package is the remaining risk. It only matters
+for a function that never returns normally, because any other function with a block body needs a `return` with a value
+to have that type.
+
+### `emptyCallParentheses`
+
+Removes an empty `()` before a trailing lambda.
+
+```kotlin
+list.forEach() { println(it) }    →    list.forEach { println(it) }
+```
+
+The callee must be a plain name: in `foo()() { }` the lambda belongs to the second call, and removing its parentheses
+would pass the lambda to `foo`. A callee named like a soft or modifier keyword, such as `get`, `set` or `suspend`, keeps
+its parentheses so it can't be read as that keyword. Calls with a labeled or annotated lambda are left alone, and so are
+those with a comment inside the parentheses or before the lambda, so no comment is lost. Supertype constructor calls and
+enum entries are not calls with a lambda and are unaffected: `class Child : Base() { … }` keeps its parentheses.
+
+### `redundantConstructorKeyword`
+
+Removes `constructor` from a primary constructor that has no annotation or modifier, where the keyword is optional.
+
+```kotlin
+class Repository constructor(db: Database)    →    class Repository(db: Database)
+```
+
+A primary constructor with an annotation or modifier needs the keyword, so `class Api @Inject constructor(…)` and
+`class Token private constructor(…)` keep it. A comment directly before the keyword or between it and `(` leaves the
+constructor alone, so no comment moves.
+
+### `emptyPrimaryConstructor`
+
+Removes a primary constructor with no parameters, annotations or modifiers. The class gets the same no-argument
+constructor implicitly.
+
+```kotlin
+class Plain()                  →    class Plain
+class Child() : Base(), Api    →    class Child : Base(), Api
+annotation class Marker()      →    annotation class Marker
+```
+
+`actual` and `external` classes are rewritten too, because they get the same implicit constructor. The supertype
+layout doesn't change: an empty `()` already lays out like no constructor (see [Class headers](#class-headers)).
+
+A class with a secondary constructor keeps it: the secondary constructor may delegate to `this()`, and without a
+primary constructor the class has no default one. So do an `expect` class and a class inside one, which get no implicit
+constructor, and `data`, `value` and `inline` classes and interfaces, where an empty `()` is an error the formatter
+doesn't hide. A comment inside the `()` or directly before it leaves it alone, so no comment is lost. The `()` also
+stays when it ends the class header and what follows would be read as part of the header: a secondary constructor of
+the enclosing class, or a statement starting with `(`, `constructor`, a modifier keyword or an annotation.
+
+```kotlin
+class Outer {
+  class C()                  // without (), the next line becomes C's primary constructor
+  constructor(x: Int) { … }
+}
+```
+
+### `redundantReturn`
+
+Removes a bare `return` that is the last statement of a block body of a function, anonymous function, accessor or
+secondary constructor. A bare `return` only compiles where the body returns `Unit`, so one at the very end does
+nothing. A `;` directly after it goes with it.
+
+```kotlin
+fun only() { return }    →    fun only() {}
+
+fun finish() {           →    fun finish() {
+  work()                        work()
+  return                      }
+}
+```
+
+Only a bare `return` is removed, never one with a value. A `return` nested in a trailing `if`, `when` or `try` stays,
+and so do labeled returns and returns in lambdas, where a bare `return` leaves the enclosing function. A `return` with a
+comment directly before or after it is left alone, so no comment is lost.
+
 ## Layout
 
 ### Principles
