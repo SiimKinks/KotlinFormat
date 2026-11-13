@@ -105,7 +105,9 @@ fun lambdaTypes() = run {
 }
 
 class Copier {
-  fun <T> copyWhenGreaterThanThreshold(list: List<T>, threshold: T): List<String>
-      where T : CharSequence,
-            T : Comparable<T> = list
+  fun <T> copyWhenGreaterThanThreshold(
+    list: List<T>,
+    threshold: T
+  ): List<String> where T : CharSequence,
+                        T : Comparable<T> = list
 }

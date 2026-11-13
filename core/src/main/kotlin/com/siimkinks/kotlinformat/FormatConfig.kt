@@ -20,8 +20,9 @@ public data class FormatConfig(
   /** Which expressions `redundantType` may remove a declared type for. */
   val typeInference: TypeInference = TypeInference.NAMED_CALLS,
   /**
-   * Keeps the declared types of public and protected declarations, which explicit API mode requires. Turn off for
-   * code that doesn't use explicit API mode, such as applications, to let `redundantType` change those too.
+   * Keeps the declared types of public and protected declarations and the `public` modifier, which explicit API mode
+   * requires. Turn off for code that doesn't use explicit API mode, such as applications, to let `redundantType` change
+   * those types too and `redundantPublic` remove `public` where it is the default.
    */
   val explicitApi: Boolean = true,
   val disabledRules: Set<String> = emptySet()

@@ -6,12 +6,14 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import kotlin.random.Random
 
 /**
- * Rewrites whitespace tokens that do not overlap [fallbacks] without changing meaning: spaces stay non-empty, line
- * breaks stay line breaks and blank lines stay blank lines.
+ * Rewrites whitespace tokens that do not overlap [fallbacks] or [anchoredComments] without changing meaning: spaces
+ * stay non-empty, line breaks stay line breaks and blank lines stay blank lines. The indentation of the line an
+ * anchored comment starts on is part of the comment, so it stays.
  */
 internal fun perturbWhitespace(
   source: String,
   fallbacks: List<Fallback>,
+  anchoredComments: List<IntRange>,
   random: Random
 ): String = buildString {
   val lexer = KotlinLexer()
@@ -20,9 +22,10 @@ internal fun perturbWhitespace(
     val start = lexer.tokenStart
     val end = lexer.tokenEnd
     val token = source.substring(start, end)
-    val insideFallback = fallbacks.any { start < it.end && end > it.start }
+    val kept = fallbacks.any { start < it.end && end > it.start } ||
+      anchoredComments.any { start <= it.last && end > it.first }
     when {
-      lexer.tokenType != KtTokens.WHITE_SPACE || insideFallback -> append(token)
+      lexer.tokenType != KtTokens.WHITE_SPACE || kept -> append(token)
       else -> append(
         perturbed(
           whitespace = token,

@@ -12,4 +12,4 @@ package a.b
 
 import c.d
 
-val x = 1
+val x = d

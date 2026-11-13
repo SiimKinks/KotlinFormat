@@ -29,6 +29,16 @@ internal sealed interface Doc {
   /** Indents line breaks inside [doc] to the indentation of the line [doc] starts on, ignoring enclosing [Indent]s. */
   data class AtLineIndent(val doc: Doc) : Doc
 
+  data class AtColumn(val doc: Doc) : Doc
+
+  data class Mark(val id: MarkId) : Doc
+
+  data class IfBrokenSince(
+    val id: MarkId,
+    val breakDoc: Doc,
+    val flatDoc: Doc
+  ) : Doc
+
   data class Concat(val parts: List<Doc>) : Doc
 
   /**
@@ -40,6 +50,11 @@ internal sealed interface Doc {
     val shortDoc: Doc,
     val longDoc: Doc,
     val measureExactly: Boolean = false
+  ) : Doc
+
+  data class ShortFirstLine(
+    val maxWidth: Int,
+    val doc: Doc
   ) : Doc
 
   /**
@@ -76,47 +91,59 @@ internal sealed interface Doc {
     val forceBreak: Boolean = false,
     val id: GroupId? = null,
     val breakWith: List<GroupId> = emptyList(),
-    val lastResort: Boolean = false
+    val lastResort: Boolean = false,
+    val alignedOnBreak: Int? = null
   ) : Doc {
     val hasHardBreak = forceBreak || doc.containsHardBreak()
   }
 }
 
 internal fun Doc.containsHardBreak(): Boolean = when (this) {
-  is Doc.Text, is Doc.Line, is Doc.IfBreak -> false
+  is Doc.Text, is Doc.Line, is Doc.IfBreak, is Doc.Mark -> false
   is Doc.IfGroupBreaks -> flatDoc.containsHardBreak()
+  is Doc.IfBrokenSince -> flatDoc.containsHardBreak()
   is Doc.Verbatim -> '\n' in text
   Doc.HardLine -> true
   is Doc.Indent -> doc.containsHardBreak()
   is Doc.AtLineIndent -> doc.containsHardBreak()
+  is Doc.AtColumn -> doc.containsHardBreak()
   is Doc.Concat -> parts.any(Doc::containsHardBreak)
   is Doc.IfShortLine -> shortDoc.containsHardBreak() || longDoc.containsHardBreak()
+  is Doc.ShortFirstLine -> doc.containsHardBreak()
   is Doc.IfFits -> flatDoc.containsHardBreak()
   is Doc.Group -> hasHardBreak
 }
 
 internal fun Doc.flat(): Doc = when (this) {
-  is Doc.Text, is Doc.Verbatim, Doc.HardLine -> this
+  is Doc.Text, is Doc.Verbatim, Doc.HardLine, is Doc.Mark -> this
   is Doc.Line -> Doc.Text(flat)
   is Doc.IfBreak -> Doc.Concat(emptyList())
   is Doc.Indent -> copy(doc = doc.flat())
   is Doc.AtLineIndent -> copy(doc = doc.flat())
+  is Doc.AtColumn -> copy(doc = doc.flat())
   is Doc.Concat -> Doc.Concat(parts.map(Doc::flat))
   is Doc.IfShortLine -> copy(
     shortDoc = shortDoc.flat(),
     longDoc = longDoc.flat()
   )
+  is Doc.ShortFirstLine -> copy(doc = doc.flat())
   is Doc.IfFits -> flatDoc.flat()
   is Doc.IfGroupBreaks -> copy(
     breakDoc = breakDoc.flat(),
     flatDoc = flatDoc.flat(),
     undecidedDoc = undecidedDoc?.flat()
   )
+  is Doc.IfBrokenSince -> copy(
+    breakDoc = breakDoc.flat(),
+    flatDoc = flatDoc.flat()
+  )
   is Doc.Group -> doc.flat()
 }
 
 /** Identity of a [Doc.Group] that an [Doc.IfGroupBreaks] printed after it refers to. */
 internal class GroupId
+
+internal class MarkId
 
 internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.toList())
 

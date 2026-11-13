@@ -10,8 +10,9 @@ import kotlin.random.Random
 
 /**
  * Each `fixtures/<name>.input.kt` must format to `fixtures/<name>.expected.kt`, and likewise each `.input.kts` as a
- * script. The expected file must be a fixed point of the formatter, and must still be the output after its whitespace
- * is perturbed outside verbatim fallbacks.
+ * script, with the default configuration unless [configs] gives the fixture another one. The expected file must be a
+ * fixed point of the formatter, and must still be the output after its whitespace is perturbed outside verbatim
+ * fallbacks and the lines that start anchored comments.
  */
 class FixtureTest {
   @TestFactory
@@ -24,6 +25,7 @@ class FixtureTest {
       .map { input ->
         val name = input.nameWithoutExtension.removeSuffix(INPUT_SUFFIX)
         val isScript = input.extension == "kts"
+        val formatter = formatter(name)
         val expected = File(directory, "$name$EXPECTED_SUFFIX.${input.extension}")
         DynamicContainer.dynamicContainer(
           name,
@@ -50,6 +52,7 @@ class FixtureTest {
             },
             DynamicTest.dynamicTest("ignores whitespace") {
               assertIgnoresWhitespace(
+                formatter = formatter,
                 name = name,
                 expected = expected.readText(),
                 isScript = isScript
@@ -60,7 +63,12 @@ class FixtureTest {
       }
   }
 
-  private fun assertIgnoresWhitespace(name: String, expected: String, isScript: Boolean) {
+  private fun assertIgnoresWhitespace(
+    formatter: KotlinFormatter,
+    name: String,
+    expected: String,
+    isScript: Boolean
+  ) {
     val result = formatter.formatWithDiagnostics(
       source = expected,
       isScript = isScript
@@ -73,6 +81,7 @@ class FixtureTest {
       val perturbed = perturbWhitespace(
         source = expected,
         fallbacks = result.fallbacks,
+        anchoredComments = result.anchoredComments,
         random = random
       )
       assertWithMessage("$name, perturbation #$attempt of:\n$perturbed")
@@ -90,12 +99,22 @@ class FixtureTest {
     private const val INPUT_SUFFIX = ".input"
     private const val EXPECTED_SUFFIX = ".expected"
     private const val PERTURBATIONS = 10
-    private val formatter = KotlinFormatter()
+    private val configs = mapOf(
+      "redundant-public" to FormatConfig(explicitApi = false),
+      "redundant-public-script" to FormatConfig(explicitApi = false),
+      "when-semicolons" to FormatConfig(disabledRules = setOf("redundantSemicolons"))
+    )
+    private val formatters = mutableMapOf<FormatConfig, KotlinFormatter>()
+
+    private fun formatter(name: String): KotlinFormatter {
+      val config = configs[name] ?: FormatConfig()
+      return formatters.getOrPut(config) { KotlinFormatter(config) }
+    }
 
     @JvmStatic
     @AfterAll
     fun tearDown() {
-      formatter.close()
+      formatters.values.forEach(KotlinFormatter::close)
     }
   }
 }

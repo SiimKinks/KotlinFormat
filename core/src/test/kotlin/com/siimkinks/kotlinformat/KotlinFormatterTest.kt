@@ -14,6 +14,104 @@ class KotlinFormatterTest {
   }
 
   @Test
+  fun `syntax errors on an indented first line are reported at their input column`() {
+    val messages = mapOf(
+      "unindented" to "fun f( {\n}\n",
+      "indented" to "  fun f( {\n}\n"
+    ).mapValues { (_, source) -> assertThrows<FormatException.SyntaxError> { formatter.format(source) }.message }
+
+    assertThat(messages).isEqualTo(
+      mapOf(
+        "unindented" to "1:7: Expecting ')'",
+        "indented" to "1:9: Expecting ')'"
+      )
+    )
+  }
+
+  @Test
+  fun `re-indenting the whole input does not change the output`() {
+    val source = "/* file\n   start */\nfun f() {\n  /* first\n     second */\n  call(\n    a, /* after\n" +
+      "      code */\n    b\n  )\n}\n"
+    val sources = listOf(0, 3, 8).associate { indent ->
+      "indented by $indent" to source
+        .lines()
+        .joinToString("\n") { line -> if (line.isEmpty()) line else " ".repeat(indent) + line }
+    }
+
+    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+      sources.mapValues {
+        """
+        |/* file
+        |   start */
+        |fun f() {
+        |  /* first
+        |     second */
+        |  call(
+        |    a, /* after
+        |      code */
+        |    b
+        |  )
+        |}
+        |
+        """.trimMargin()
+      }
+    )
+  }
+
+  @Test
+  fun `block comment continuation lines move with the line the comment starts on`() {
+    val source = """
+      |class A {
+      |    fun f() {
+      |        /* first
+      |           second
+      |             third */
+      |        call() /* after
+      |                  code */
+      |    }
+      |}
+      |
+    """.trimMargin()
+
+    assertThat(formatter.format(source)).isEqualTo(
+      """
+      |class A {
+      |  fun f() {
+      |    /* first
+      |       second
+      |         third */
+      |    call() /* after
+      |              code */
+      |  }
+      |}
+      |
+      """.trimMargin()
+    )
+  }
+
+  @Test
+  fun `continuation lines left of the comment's line stop at its indentation and stay there`() {
+    val once = formatter.format(
+      "class A {\n        /* opening\n    left of the line,\n      deeper\n    */\n  val a = 1\n}\n"
+    )
+
+    val expected = "class A {\n  /* opening\n  left of the line,\n  deeper\n  */\n  val a = 1\n}\n"
+    assertThat(listOf(once, formatter.format(once))).containsExactly(expected, expected).inOrder()
+  }
+
+  @Test
+  fun `unparseable output is reported as a formatter error at its output position`() {
+    val error = assertThrows<FormatException.InvalidOutput> {
+      formatter.format("fun f() { if (a) while (x()); else y() }\n")
+    }
+
+    assertThat(error.message).isEqualTo(
+      "Formatter produced invalid output for this file (internal formatter error, file left unchanged): " +
+        "Expecting an expression at line 2, column 22 of the formatted output: if (a) while (x()) else y()"
+    )
+  }
+
+  @Test
   fun `line endings are normalized`() {
     assertThat(formatter.format("val a = 1\r\nval b = 2\r\n")).isEqualTo("val a = 1\nval b = 2\n")
   }
@@ -21,8 +119,71 @@ class KotlinFormatterTest {
   @Test
   fun `disabled rules do not run`() {
     KotlinFormatter(FormatConfig(disabledRules = setOf("sortImports"))).use { unsorted ->
-      assertThat(unsorted.format("import b.B\nimport a.A\n")).isEqualTo("import b.B\nimport a.A\n")
+      assertThat(unsorted.format("import b.B\nimport a.A\n\nval x = A(B)\n"))
+        .isEqualTo("import b.B\nimport a.A\n\nval x = A(B)\n")
     }
+  }
+
+  @Test
+  fun `disabled rewrite rules leave their input alone`() {
+    val sources = mapOf(
+      "redundantAnyBound" to "fun <T : Any?> f() {}\n",
+      "emptyAnnotationParentheses" to "@Test()\nfun f() {}\n",
+      "numberLiteralCase" to "val a = listOf(0XFF, 1U, 1.5E3F)\n",
+      "redundantPublic" to "public class A\n"
+    )
+    val formatted = sources.mapValues { (rule, source) ->
+      KotlinFormatter(
+        FormatConfig(
+          explicitApi = false,
+          disabledRules = setOf(rule)
+        )
+      ).use { it.format(source) }
+    }
+
+    assertThat(formatted).isEqualTo(sources)
+  }
+
+  @Test
+  fun `integer literals of every form keep a declared type they do not infer`() {
+    val sources = mapOf(
+      "unsigned decimal" to "fun f() { val a: UInt = 255u }\n",
+      "unsigned hex" to "fun f() { val a: UInt = 0xFFu }\n",
+      "unsigned binary" to "fun f() { val a: UInt = 0b1U }\n",
+      "unsigned long hex" to "fun f() { val a: ULong = 0xFFFF_FFFF_FFFF_FFFFuL }\n",
+      "long hex without suffix" to "fun f() { val a: Long = 0x7FFF_FFFF_FFFF_FFFF }\n",
+      "out of range hex" to "fun f() { val a: Long = 0x8000_0000_0000_0000 }\n",
+      "int hex" to "fun f() { val a: Int = 0x7FFF_FFFF }\n",
+      "long hex" to "fun f() { val a: Long = 0x7FFF_FFFF_FFFF_FFFFL }\n"
+    )
+
+    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+      mapOf(
+        "unsigned decimal" to "fun f() {\n  val a: UInt = 255u\n}\n",
+        "unsigned hex" to "fun f() {\n  val a: UInt = 0xFFu\n}\n",
+        "unsigned binary" to "fun f() {\n  val a: UInt = 0b1u\n}\n",
+        "unsigned long hex" to "fun f() {\n  val a: ULong = 0xFFFF_FFFF_FFFF_FFFFuL\n}\n",
+        "long hex without suffix" to "fun f() {\n  val a: Long = 0x7FFF_FFFF_FFFF_FFFF\n}\n",
+        "out of range hex" to "fun f() {\n  val a: Long = 0x8000_0000_0000_0000\n}\n",
+        "int hex" to "fun f() {\n  val a = 0x7FFF_FFFF\n}\n",
+        "long hex" to "fun f() {\n  val a = 0x7FFF_FFFF_FFFF_FFFFL\n}\n"
+      )
+    )
+  }
+
+  @Test
+  fun `a typed getter keeps the property type when getter types are not removed`() {
+    val source = "class A {\n  private val max: Int get(): Int = 10\n}\n"
+    val formatted = listOf(emptySet(), setOf("redundantAccessorType")).map { disabledRules ->
+      KotlinFormatter(FormatConfig(disabledRules = disabledRules)).use { it.format(source) }
+    }
+
+    assertThat(formatted)
+      .containsExactly(
+        "class A {\n  private val max get() = 10\n}\n",
+        source
+      )
+      .inOrder()
   }
 
   @Test
@@ -109,6 +270,24 @@ class KotlinFormatterTest {
       )
       .inOrder()
   }
+
+  @Test
+  fun `explicit API mode keeps every public modifier`() {
+    val counts = listOf("redundant-public.input.kt", "redundant-public-script.input.kts").associateWith { name ->
+      val source = checkNotNull(javaClass.getResource("/fixtures/$name")).readText()
+      val formatted = formatter.format(
+        source = source,
+        isScript = name.endsWith(".kts")
+      )
+      publicModifiers(source) to publicModifiers(formatted)
+    }
+
+    assertThat(counts.mapValues { it.value.second }).isEqualTo(counts.mapValues { it.value.first })
+  }
+
+  private fun publicModifiers(source: String) = Regex("\\bpublic\\b")
+    .findAll(source)
+    .count()
 
   @Test
   fun `trailing commas follow configuration only in broken lists`() {

@@ -76,6 +76,31 @@ fun alignedArguments() {
   )
   .toDomain()
   ?: fallback
+  val asserted = findUserById(
+    id = userId,
+    includeDeleted = false
+  )!!
+  .toDomain()
+  .validate()
+  val indexed = findUsersByIds(
+    ids = userIds,
+    includeDeleted = false
+  )[0]
+  .toDomain()
+  .validate()
+  val wrapped = (findUserById(
+    id = userId,
+    includeDeleted = false
+  ))
+  .toDomain()
+  .validate()
+  val assertedSingle = findUserById(
+    id = userId,
+    includeDeleted = false
+  )!!.toDomain()
+  val loaded = findUser(userId)!!
+    .toDomain()
+    .validate()
 }
 
 fun elvis(): User {

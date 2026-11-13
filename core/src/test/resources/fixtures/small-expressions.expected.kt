@@ -11,6 +11,11 @@ class Foo @Inject constructor(@param:Named("id") val id: Long) : Base(id), List<
   val print = ::println
   val length = String?::length
   val negated = - -x
+  val positive = + +x
+  val parenthesized = -(-x)
+  val doubleNegated = !!(a == b)
+  val notNot = !!flag
+  val notAsserted = !x!!
   val inverted = !flag
   val asserted = x!!
   val element = matrix[1, 2]

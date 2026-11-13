@@ -2,6 +2,9 @@ package com.siimkinks.kotlinformat.parse
 
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
+import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
+import org.jetbrains.kotlin.lexer.KtKeywordToken
+import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
@@ -22,6 +25,36 @@ internal fun ASTNode.comments(): List<ASTNode> {
   }
   visit(this)
   return result
+}
+
+internal fun ASTNode.leaves(): Sequence<ASTNode> = when (firstChildNode) {
+  null -> sequenceOf(this)
+  else -> generateSequence(firstChildNode) { it.treeNext }.flatMap { it.leaves() }
+}
+
+internal fun ASTNode.compactText(): String {
+  val text = StringBuilder()
+  var afterWord = false
+  fun visit(node: ASTNode) {
+    when {
+      node.firstChildNode != null -> {
+        var child = node.firstChildNode
+        while (child != null) {
+          visit(child)
+          child = child.treeNext
+        }
+      }
+      node.psi is PsiWhiteSpace || node.textLength == 0 -> Unit
+      else -> {
+        val word = node.elementType == KtTokens.IDENTIFIER || node.elementType is KtKeywordToken
+        if (afterWord && word) text.append(' ')
+        text.append(node.text)
+        afterWord = word
+      }
+    }
+  }
+  visit(this)
+  return text.toString()
 }
 
 internal fun ASTNode.rawStringTrim(): String? {

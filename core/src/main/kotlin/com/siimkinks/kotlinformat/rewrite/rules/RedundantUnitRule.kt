@@ -3,22 +3,22 @@ package com.siimkinks.kotlinformat.rewrite.rules
 import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.rewrite.shadows
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtNamedDeclaration
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtTypeAlias
-import org.jetbrains.kotlin.psi.KtTypeParameter
 
 internal object RedundantUnitRule : Rule {
   override val id = "redundantUnit"
 
   override fun edits(file: KtFile): List<TextEdit> = when {
-    file.shadowsUnit() -> emptyList()
+    file.shadows(
+      name = "Unit",
+      fqName = "kotlin.Unit"
+    ) -> emptyList()
     else -> PsiTreeUtil
       .collectElementsOfType(file, KtNamedFunction::class.java)
       .mapNotNull(::edit)
@@ -47,15 +47,5 @@ internal object RedundantUnitRule : Rule {
     return PsiTreeUtil
       .collectElementsOfType(body, KtReturnExpression::class.java)
       .any { it.returnedExpression != null && (it.getLabelName() == null || it.getLabelName() in labels) }
-  }
-
-  private fun KtFile.shadowsUnit(): Boolean {
-    val declaresUnit = PsiTreeUtil
-      .collectElementsOfType(this, KtNamedDeclaration::class.java)
-      .any { it.name == "Unit" && (it is KtClassOrObject || it is KtTypeAlias || it is KtTypeParameter) }
-    val importsUnit = importDirectives.any {
-      it.importedName?.asString() == "Unit" && it.importedFqName?.asString() != "kotlin.Unit"
-    }
-    return declaresUnit || importsUnit
   }
 }

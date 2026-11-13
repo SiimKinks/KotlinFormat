@@ -138,6 +138,40 @@ private fun requiredChildId(
 private fun mainException(e: Throwable): Boolean = e is IllegalStateException &&
     e.message?.contains("Module with the Main dispatcher is missing") ?: false
 
+private fun getOrPromoteCancellingList(
+  state: Incomplete
+): NodeList? = state
+  .list
+  ?: when (state) {
+    is Empty -> NodeList()
+    else -> error("State should have list: $state")
+  }
+
+private fun getOrPromoteCancellingList(
+  state: Incomplete,
+  other: Incomplete
+): NodeList? = state
+  .list
+  ?: run {
+    foo()
+    bar()
+  }
+
+private fun getOrPromoteCancellingList(
+  state: Incomplete
+): NodeList? = list
+  ?: when (state) {
+    is Empty -> NodeList()
+    else -> error("State should have list: $state")
+  }
+
+private fun getOrPromote(state: Incomplete): NodeList? = state
+  .list
+  ?: when (state) {
+    is Empty -> NodeList()
+    else -> error("State: $state")
+  }
+
 class LongNames {
   fun executeWithInsertFallbackConflictAndDefaultAlgorithmThrowsConstraintFailureAndRestoresSnapshot() =
       assertInsertConflict(

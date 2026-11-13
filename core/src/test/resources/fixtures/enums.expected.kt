@@ -114,7 +114,45 @@ enum class CommaThenSemicolon {
 }
 
 enum class OnlySemicolon {
+  FIRST
+}
+
+enum class CommaAndSemicolon {
+  FIRST,
+  SECOND
+}
+
+enum class CommentBeforeSemicolon {
+  FIRST,
+  SECOND // Before the semicolon.
+}
+
+enum class BlockCommentBeforeSemicolon {
+  FIRST,
+  SECOND /* Before the semicolon. */
+}
+
+enum class CommentAfterSemicolon {
+  FIRST,
+  SECOND // After the semicolon.
+}
+
+enum class NoEntries {
+  ;
+
+  fun next() = 1
+}
+
+enum class NoEntriesCommented {
+  ; // No entries.
+
+  val value = 1
+}
+
+enum class DoubledSemicolon {
   FIRST;
+
+  fun next() = FIRST
 }
 
 enum class OwnLineSemicolon {

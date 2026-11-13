@@ -86,3 +86,24 @@ class LambdaValues {
         unlock(owner)
       }
 }
+
+val <
+  TFirstVeryLongTypeParameterName,
+  TSecondVeryLongTypeParameterName,
+  TThirdVeryLongTypeParameterName,
+  TFourth
+> TFirstVeryLongTypeParameterName.size: Int where TFourth : Any,
+                                                  TSecondVeryLongTypeParameterName : Comparable<TFourth>
+  get() {
+    check(isNotEmpty())
+    return count()
+  }
+
+val <
+  TFirstVeryLongTypeParameterName,
+  TSecondVeryLongTypeParameterName,
+  TThirdVeryLongTypeParameterName
+> TFirstVeryLongTypeParameterName.name: Int
+    where TFirstVeryLongTypeParameterName : Any,
+          TSecondVeryLongTypeParameterName : Comparable<TSecondVeryLongTypeParameterNameLongerAndLongerAndLonger>
+  get() = size

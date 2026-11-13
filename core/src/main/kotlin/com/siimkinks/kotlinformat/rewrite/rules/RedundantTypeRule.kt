@@ -162,6 +162,7 @@ internal class RedundantTypeRule(
     is KtNamedFunction -> declaration.bodyExpression?.takeUnless { declaration.hasBlockBody() }
     is KtProperty -> when {
       declaration.hasDelegate() || declaration.fieldDeclaration != null -> null
+      declaration.getter?.returnTypeReference != null -> null
       declaration.initializer != null -> declaration.initializer
       declaration.isVar -> null
       else -> declaration.getter
@@ -255,23 +256,29 @@ internal class RedundantTypeRule(
         text.endsWith('f') || text.endsWith('F') -> "Float"
         else -> "Double"
       }
-      KtNodeTypes.INTEGER_CONSTANT -> when {
-        text.endsWith('L') -> "Long"
-        text.last().isLetter() && !text.startsWith("0x", ignoreCase = true) -> null
-        integerValue(text) <= BigInteger.valueOf(Int.MAX_VALUE.toLong()) -> "Int"
-        else -> null
-      }
+      KtNodeTypes.INTEGER_CONSTANT -> integerType(text)
       else -> null
     }
   }
 
-  private fun integerValue(text: String): BigInteger = when {
-    text.startsWith("0x", ignoreCase = true) -> BigInteger(text.drop(2), 16)
-    text.startsWith("0b", ignoreCase = true) -> BigInteger(text.drop(2), 2)
-    else -> BigInteger(text)
+  private fun integerType(text: String): String? {
+    val (prefix, digits, suffix) = integerLiteral.matchEntire(text)?.destructured ?: return null
+    val radix = when (prefix.lowercase()) {
+      "0x" -> 16
+      "0b" -> 2
+      else -> 10
+    }
+    val value = digits.toBigIntegerOrNull(radix) ?: return null
+    return when (suffix) {
+      "L" -> "Long".takeIf { value <= BigInteger.valueOf(Long.MAX_VALUE) }
+      "" -> "Int".takeIf { value <= BigInteger.valueOf(Int.MAX_VALUE.toLong()) }
+      else -> null
+    }
   }
 
   private companion object {
+    val integerLiteral = Regex("(0[xXbB])?([0-9a-fA-F]+)(L|[uU]L?)?")
+
     val collectionFactories = mapOf(
       "emptyList" to "List",
       "listOf" to "List",

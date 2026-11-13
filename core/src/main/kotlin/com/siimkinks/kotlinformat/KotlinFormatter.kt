@@ -7,6 +7,7 @@ import com.siimkinks.kotlinformat.layout.Fallback
 import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.rewrite.RuleEngine
 import com.siimkinks.kotlinformat.rewrite.defaultRules
+import org.jetbrains.kotlin.psi.KtFile
 
 /**
  * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning,
@@ -43,8 +44,8 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     val output = DocPrinter(maxWidth = config.maxLineLength).print(builder.build())
     val difference = SyntaxEquivalence.firstDifference(
       expected = rewrittenFile,
-      actual = parser.parse(
-        source = output,
+      actual = parseOutput(
+        output = output,
         isScript = isScript
       )
     )
@@ -52,12 +53,29 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     return FormatResult(
       output = output,
       rewritten = rewritten,
-      fallbacks = builder.fallbacks
+      fallbacks = builder.fallbacks,
+      anchoredComments = builder.anchoredComments
     )
   }
 
   override fun close() {
     parser.close()
+  }
+
+  private fun parseOutput(output: String, isScript: Boolean): KtFile = try {
+    parser.parse(
+      source = output,
+      isScript = isScript
+    )
+  } catch (e: FormatException.SyntaxError) {
+    throw FormatException.InvalidOutput(
+      line = e.line,
+      column = e.column,
+      description = e.description,
+      outputLine = output
+        .lines()
+        .getOrElse(e.line - 1) { "" }
+    )
   }
 
   private fun normalizeLineEndings(source: String) = source
@@ -69,5 +87,6 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
 internal data class FormatResult(
   val output: String,
   val rewritten: String,
-  val fallbacks: List<Fallback>
+  val fallbacks: List<Fallback>,
+  val anchoredComments: List<IntRange>
 )

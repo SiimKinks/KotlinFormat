@@ -1,4 +1,4 @@
-// File header comment.
+   // File header comment.
 package com.example.comments
 
 /* block */ fun first() { // after brace
@@ -53,6 +53,20 @@ class AnnotationComments {
 
   @A /* inline */ @B fun inlineBetween() {}
 
+  @A /* inline */ fun inlineAfterAnnotation() {}
+
+  var injected = 0
+    @Inject /* keep */ set
+  var aroundAccessor = 0
+    /* before */ @Inject set /* after */
+  var afterModifier = 0
+    private /* keep */ set
+  var fullAccessor = 0
+    @Inject /* keep */ set(value) { field = value + 1 }
+  var lineComment = 0
+    @Inject // keep
+    set
+
   @A /* end */
   fun blockAtEnd() {}
 
@@ -73,4 +87,39 @@ class AnnotationComments {
   override val isClosedForSend: Boolean
     // Protect by lock.
     get() = lock.withLock { super.isClosedForSend }
+}
+
+fun multiLineBlockComments(a: Int, b: Int) {
+      /* Text that continues
+         under the first line. */
+  (a + b).toString()
+  /*
+   * Javadoc style with a line
+       that has no star
+   */
+  call()
+/*
+val commentedOut = 1
+  call()
+*/
+  call(
+    a,
+          /* argument
+          comment */
+    b
+  )
+  when (a) {
+    1 -> call()
+        /* before
+             an entry */
+    else -> call()
+  }
+}
+
+class BlockCommentMembers {
+        /*
+    Text indented less than the opening,
+      with a deeper line.
+    */
+  val value = 1
 }

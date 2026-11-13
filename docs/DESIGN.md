@@ -7,7 +7,8 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 - Output depends only on the parsed code, `FormatConfig` and the formatter version. Code that differs only in
   whitespace formats to the same output. The only parts of the input layout that survive are blank lines (capped at
-  one) and comment placement, which has one exception: see [Comments](#comments).
+  one) and comment placement, which has one exception: see [Comments](#comments). The indentation of a block
+  comment's continuation lines relative to the line the comment starts on counts as comment content, not whitespace.
 - There are no hidden inputs: no locale-sensitive string operations, no hash-ordered iteration, no dependence on file
   order or threads. Output uses `\n` line endings and ends with a single newline.
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
@@ -20,7 +21,11 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 ## Pipeline
 
-1. **Parse** with the Kotlin compiler's PSI parser (`kotlin-compiler-embeddable`).
+1. **Parse** with the Kotlin compiler's PSI parser (`kotlin-compiler-embeddable`). Indentation before the first token
+   is dropped first, and as much of it from the continuation lines of a block comment that starts the file. The
+   parser attaches a comment that starts the file to the declaration below it only when nothing precedes the comment,
+   and output never starts with whitespace, so an indented first comment would otherwise parse differently in the
+   output.
 2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, and whole
    passes repeat until no rule makes an edit. Rules see the tree, not whitespace, and make no edits on their own
    output.
@@ -35,7 +40,13 @@ reference for what the formatter does and why. Change it in the same commit as a
   single-statement `{ … }` `if` branch as equal to the bare statement, so the braces layout adds are the only token
   change it accepts. A `//` comment next to an annotation may also move, but its text must stay the same. A raw string
   that is the receiver of `.trimIndent()` or `.trimMargin()` is compared by the value that call returns.
-- A rule that produces unparseable code, or removes or changes a comment, fails formatting.
+- Output that doesn't parse fails formatting with `InvalidOutput`. Its message says that the formatter produced invalid
+  output for the file, which is left unchanged, and gives the position in the formatted output. Only `SyntaxError`
+  means that the input doesn't parse, and only its position refers to the input.
+- A rule that produces unparseable code, removes or changes a comment, or still makes edits in the last of 10 passes
+  fails formatting with `RuleFailure`. Like `InvalidOutput`, it is an internal formatter error that leaves the file
+  unchanged. Its message names the rule and gives the position in the input of the failing edit, mapped back through
+  the edits of earlier rules.
 
 ### Unsupported nodes
 
@@ -50,7 +61,8 @@ Rules run in this order. Each can be disabled through `FormatConfig.disabledRule
 
 ### `redundantSemicolons`
 
-Removes semicolons that only end a statement. One followed by more code on the same line becomes a line break.
+Removes semicolons that only end a statement or a `when` entry. One followed by more code on the same line, also
+after a `/* … */` comment, becomes a line break, unless the semicolon starts its line.
 
 ```kotlin
 init { load(); start() }    →    init {
@@ -59,9 +71,68 @@ init { load(); start() }    →    init {
                                  }
 ```
 
-Semicolons are kept in enums and `when`, after a loop with no body (`while (next());`), and before a line starting with
+Semicolons are kept after an empty body (see below), and before a line starting with
 `{`, `(`, `[`, `++` or `--`, where removing them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block into a
-trailing lambda.
+trailing lambda. A labeled or annotated lambda, `l@{ … }` or `@A { … }`, keeps the semicolon before it for the same
+reason.
+
+Kotlin's parser makes a semicolon directly before `else` part of the `if` it follows, also when that `else` starts a
+`when` branch, as in `a -> if (b) x(); else -> y()`. It only ends the branch, so it goes too: `if (a) x(); else y()`
+becomes `if (a) x() else y()`.
+
+A semicolon after a `when` entry goes, so `val x = when (y) { 1 -> a; else -> b }` gets one entry per line like any
+other `when`. Entries need no separator at all, so nothing after the semicolon can join the next entry to the body,
+with one exception: a condition that starts with a lambda, plain, labeled or annotated. In
+`when { a -> load(); { f } -> t }` the lambda would become a trailing lambda of `load()`, so that semicolon stays.
+
+A semicolon that ends an empty body stays, wherever it is, because without it the next statement or `else` would
+become the body: `if (a);`, `if (a); else b()`, `else ;` and a loop with no body, also one that is labeled or is
+itself a branch, as in `if (a) while (next());`.
+
+A semicolon between two accessors of a property goes too. When the next accessor is on the same line it becomes a line
+break, because `get() = field + 1 set(value) { … }` would read `set` as an infix call on `field + 1`:
+
+```kotlin
+var count = 0                                          →    var count = 0
+  get() = field + 1; set(value) { field = value - 1 }         get() = field + 1
+                                                              set(value) {
+                                                                field = value - 1
+                                                              }
+```
+
+One after the last accessor stays. In a script, the next statement could otherwise become an accessor: after
+`var count = 0` and `get() = field + 1`, a statement `set(2)` on the next line would be the property's setter.
+
+In an enum, the `;` after the last entry goes when only `}` follows it, also after a trailing comma. When members
+follow, it stays, because Kotlin requires it there. So does the `;` that starts an enum with members but no entries.
+Semicolons after the members go like in any other class body.
+
+```kotlin
+enum class Color { RED, GREEN, ; }                →    enum class Color {
+                                                         RED,
+                                                         GREEN
+                                                       }
+
+enum class Empty { ; fun next() = 1; ; }          →    enum class Empty {
+                                                         ;
+
+                                                         fun next() = 1
+                                                       }
+```
+
+A semicolon on a line of its own goes together with that line, so removing it leaves no blank line behind: `a()`, `;`
+and `// note` on three lines become `a()` and `// note`, as `a();` and `// note` do. Several such lines in a row all
+go. A blank line above or below one stays, and blank lines on both sides collapse to one like any other blank lines.
+
+Semicolons outside any declaration at the top level of a file go the same way: one that starts the file, follows the
+package directive or the imports, or stands between two declarations. The file then formats exactly as it would
+without the `;` line, so a comment above it stays where it was:
+
+```kotlin
+// Shared constants    →    // Shared constants
+;                           val limit = 10
+val limit = 10
+```
 
 ### `expressionBody`
 
@@ -94,7 +165,8 @@ without an initializer. The formatter has no type information, so `FormatConfig.
 expressions it trusts. Each level includes the ones before it:
 
 - `LITERALS`: a literal of exactly the declared type: `Int`, `Long`, `Double`, `Float`, `Boolean`, `Char` or
-  `String`. Always safe.
+  `String`. Always safe. Integer literals count in every form, decimal, hex or binary. One without a suffix is an
+  `Int` only up to `Int.MAX_VALUE`, and one with `L` is a `Long`.
 - `NAMED_CALLS` (default): also calls whose name says what they create: a constructor of exactly the declared type,
   or a Kotlin collection factory returning it (`emptyList`, `listOf`, `mutableMapOf`, `arrayOf` and so on). For
   generic calls, the declared type arguments move onto the call, so the result keeps exactly the declared type.
@@ -143,6 +215,7 @@ These keep their types at every level:
 
 ```kotlin
 private val timeout: Long = 30            // 30 alone is an Int
+private val mask: UInt = 0xFFu            // unsigned types are not among the literal types
 private val nickname: String? = "svc"     // would become non-null
 private var value: Number = 1             // declared base type
 private val name: String by lazy { "x" }  // delegate
@@ -154,6 +227,18 @@ private val items: List<String>           // explicit backing field: the declare
 zero-argument calls such as `emptyList()`, whose type arguments may come only from the declared type; lambdas,
 callable references, `if`, `when`, `try` and operators, whose types may depend on the declared type or widen; or
 expressions that refer to the declaration itself, which would make inference recursive.
+
+A property whose getter declares a return type keeps its own type until
+[`redundantAccessorType`](#redundantaccessortype) has removed the getter's, which it does when the two are written the
+same. The property's type then goes or stays by the rules above, so both of these end the same way:
+
+```kotlin
+private val max: Int get(): Int = 10    →    private val max get() = 10
+private val max: Int get() = 10         →    private val max get() = 10
+```
+
+A type never moves from the getter to the property: `private val max get(): Int = 10` stays as it is. With
+`redundantAccessorType` disabled, a property with a typed getter keeps both types.
 
 ### `emptyClassBody`
 
@@ -167,12 +252,15 @@ Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`
 
 ### `sortImports`
 
-Sorts imports lexicographically and removes duplicates. Import lists containing comments are left alone.
+Sorts imports lexicographically and removes duplicates. Package and import lines are written without spaces around `.`
+regardless of the input, so imports that differ only in spacing sort the same and count as duplicates. Import lists
+containing comments are left alone.
 
 ### `clarifyingParentheses`
 
 Wraps every `&&` operand of `||` in parentheses, so precedence is visible without knowing that `&&` binds tighter.
 The parentheses change no meaning, and Android Studio's inspections don't warn about them as redundant.
+[`redundantParentheses`](#redundantparentheses) never removes them, because it leaves operands alone.
 
 ```kotlin
 val ok = a && b || c            →  val ok = (a && b) || c
@@ -327,6 +415,344 @@ Only a bare `return` is removed, never one with a value. A `return` nested in a 
 and so do labeled returns and returns in lambdas, where a bare `return` leaves the enclosing function. A `return` with a
 comment directly before or after it is left alone, so no comment is lost.
 
+### `unusedImports`
+
+Removes imports the file doesn't use. The formatter resolves no names, so it only removes an import whose name appears
+nowhere in the file outside the import list and the `package` line. In a file that uses only `Parser` and `Writer`:
+
+```kotlin
+import app.Parser     →    import app.Parser
+import app.Unused          import io.Writer
+import io.Writer
+import io.Old as Gone
+```
+
+Any occurrence of the name counts as a use, even one that means something else: a declaration, a named argument or a
+member access such as `user.name`. Every word in a KDoc comment counts, so an import used only in a `[Name]` link or
+after `@see` stays. A name that only appears in a `//` or `/* */` comment doesn't count.
+
+Names the compiler calls implicitly are always kept: the delegate operators `getValue`, `setValue` and
+`provideDelegate`, `invoke`, `iterator`, `next` and `hasNext`, `contains`, `get` and `set` for indexing, `componentN`,
+`equals` and `compareTo`, the arithmetic, unary, range and augmented-assignment operators such as `plus`, `inc`,
+`rangeTo` and `plusAssign`, `of` for collection literals, and `assign` from Gradle's assignment plugin.
+
+An aliased import is removed only when neither the alias nor the original name is used, because an alias also hides the
+original name from `*` imports: without it, a use of the original name could refer to something else. `*` imports are
+never removed. An import list containing a comment is left alone.
+
+### `negatedOperators`
+
+Replaces a negated `is`, `in` or equality check with the negated operator. Negating a check that is already negative
+gives the positive one.
+
+```kotlin
+if (!(value is String))    →    if (value !is String)
+if (!(item in items))      →    if (item !in items)
+val differs = !(a == b)    →    val differs = a != b
+val same = !(a !== b)      →    val same = a === b
+```
+
+Dropping the parentheses must not let the operator group differently, so the rule only rewrites where the check stands
+on its own: a condition, an operand of `&&` or `||`, the right side of an assignment, a value argument, a `when`
+condition without a subject, a `when` branch body, an initializer, a function body, a `return` value, or inside
+parentheses or a string template. As an operand of another operator it stays: `x == !(a == b)` would become
+`x == a != b`, which means `(x == a) != b`. Line breaks inside the parentheses become spaces, because without the
+parentheses a line break could end the expression early.
+
+The check also stays when what follows would join its right side, as in `!(a == if (c) d else a) && e`, where `&& e`
+would become part of the `else` branch, and when it contains `<` or `>` next to a `,` or `->`, where the result could
+read as type arguments: `f(!(a == b < c), d > (e))` would become a call `b<c, d>(e)`. An `is` check before a `when`
+arrow on a type that ends in `)` or contains `->`, as in `!(x is () -> Unit) -> log(x)`, an inner expression that starts
+with an annotation, a label or `{`, and anything with a comment are left alone too, the type check for the same reasons
+as in [`redundantParentheses`](#redundantparentheses).
+
+### `nullComparisonOrder`
+
+Puts `null` on the right of `==`, `!=`, `===` and `!==`, where it reads as a question about the other side.
+
+```kotlin
+if (null == name) return    →    if (name == null) return
+val set = null !== cached   →    val set = cached !== null
+```
+
+`null == null` stays. So does a comparison whose other side is open on the right, such as `null == if (c) a else b`,
+where `== null` would become part of the `else` branch, and one containing `<` or `>` next to a `,` or `->`:
+`f(a < b, null == c > (d))` would become a call `a<b, c>(d)`. The other side moves only when it starts with a name, a
+literal, `this`, `super`, `when`, `object` or `try`; anything else, such as `(x)`, `-x`, a lambda or an annotated
+expression, stays behind `null`. A comparison with a comment inside is left alone.
+
+### `redundantElseBraces`
+
+Removes the braces around an `else` block that holds only an `if`, so the chain reads as `else if`. Nested blocks
+flatten in one go.
+
+```kotlin
+if (a) {                 →    if (a) {
+  first()                       first()
+} else {                      } else if (b) {
+  if (b) {                      second()
+    second()                  } else {
+  } else {                      third()
+    third()                   }
+  }
+}
+```
+
+A block with anything besides the `if`, or with a comment outside it, stays. The rule only rewrites an `if` that stands
+on its own: a statement, a branch body, a `when` branch body, the right side of an assignment, an initializer, a
+function body, a `return` value, a value argument or inside parentheses. An `if` used as an operand, as in
+`1 + if (a) 1 else { if (b) 2 else 3 }`, stays.
+
+When an `else` follows and the inner chain doesn't end in an `else`, the braces stay, because that `else` would attach
+to the inner `if`: `if (p) if (a) x() else { if (b) y() } else z()`. They also stay when the inner `if` contains `<` or
+`>` and a `,` or `->` follows, where the result could read as type arguments.
+
+An inner chain without a final `else` keeps its braces where its value becomes the result of a lambda or a script.
+Kotlin treats such a chain as a statement there, so the value would change: `run { if (a) 1 else { if (b) 2 } }` returns
+`1` when `a` is true, but `run { if (a) 1 else if (b) 2 }` always returns `Unit`. Elsewhere the value of such a chain is
+either unused or an error in both forms.
+
+### `redundantParentheses`
+
+Removes parentheses around a whole value, condition or statement, and the inner pair of doubled parentheses anywhere.
+
+```kotlin
+val total = (size + 1)                     →    val total = size + 1
+if ((sum > 0)) log(sum)                    →    if (sum > 0) log(sum)
+return(sum)                                →    return sum
+(mode == FIRST || mode == SINGLE) -> 1     →    mode == FIRST || mode == SINGLE -> 1
+val text = ((size)).toString()             →    val text = (size).toString()
+```
+
+The outer parentheses go when they enclose a whole position: a value argument or index, an initializer, a parameter
+default, an expression body, the operand of `return` or `throw`, the right side of an assignment, an `if`, `while` or
+`do`-`while` condition, a `when` subject or condition, a `for` range, an `if` or `when` branch body, a template
+`${…}`, a property delegate, or a whole statement. A space takes their place where two words would otherwise run
+together, as in `return(sum)`. Line breaks inside them become spaces, because without the parentheses a line break
+could end the expression early: `(total` followed by `+ extra)` on the next line would become `total` and a separate
+`+extra`.
+
+Parentheses around an operand, a receiver or a callee stay, including the operands of `is`, `as`, `in` and `?:`.
+`(a).b` and `(a)()` can resolve differently from `a.b` and `a()`: `(a)()` calls `invoke` on the value `a`, while `a()`
+prefers a function named `a`. Operand parentheses are also often written for clarity, and
+[`clarifyingParentheses`](#clarifyingparentheses) adds some itself. A doubled pair in such a place loses only its inner
+pair: `((size)).toString()` keeps `(size)`.
+
+The rule leaves parentheses alone where removing them could change how the code parses or what the compiler accepts:
+
+- Content with `<` or `>` next to a `,` or `->`, where the result could read as type arguments:
+  `check((a < b), c > (d))` would become a call `a<b, c>(d)`.
+- An `if` or `when` without `else`, or a `try` or branch that ends in one, as a statement or branch body. Inside
+  parentheses Kotlin treats it as an expression and rejects it, while on its own it is a statement and compiles:
+  `run { (if (flag) 1) }` doesn't compile, `run { if (flag) 1 }` does.
+- Content that would join what follows: an `if` without `else` before an `else`, as in
+  `if (flag) (if (a > b) log(a)) else log(b)`, a call before a lambda on the next line, which would become its
+  trailing lambda, and a `try` before a call named `catch` or `finally`, which would become another clause.
+- A type before a `when` arrow that ends in `)` or contains `->`. After `(x is (Int)) ->` the arrow would continue the
+  type as a function type, and `x is () -> Unit -> log(x)` would put two arrows in a row.
+- Content that starts with `{` as a statement or branch body, where it would become a block instead of a lambda, or
+  with `fun`, which would start a function declaration there, unless it is a whole anonymous function.
+- Content that starts with an annotation or a label, as in `(@Suppress("UNCHECKED_CAST") x as List<String>)`, so it
+  stays clear what they apply to.
+- An assignment. Inside parentheses it doesn't compile, and without them it would either compile or, as an argument,
+  become a named one: `log((total = 2))` would become `log(total = 2)`.
+- A statement that starts with a soft or modifier keyword used as a name, next to a declaration or a `try` it would
+  join: after `val read: Int`, `(get())` would become a getter, and `(data)` before `class Holder` would become a
+  modifier.
+- A comment inside the parentheses and outside any nested brackets, so no comment is lost and no code is joined onto
+  the line of a `//` comment.
+
+### `redundantAccessorType`
+
+Removes the parameter type of a setter and the return type of a getter where they only repeat the property's type.
+
+```kotlin
+var limit: Int = 0                   →    var limit: Int = 0
+  set(value: Int) { field = value }         set(value) { field = value }
+val size: Int get(): Int = 3         →    val size: Int get() = 3
+```
+
+A setter's parameter always has the property's type, so its type goes also when the property's type is inferred or
+written as a type alias. It stays when it or the property's type contains an annotation or a function type, unless both
+are written the same, because annotations such as `@UnsafeVariance` or `@ExtensionFunctionType` are part of the type
+there and the formatter can't tell whether they match. A parameter annotation is not part of the type, so
+`set(@Ann value: Int)` becomes `set(@Ann value)`.
+
+A getter's type goes only when it is written exactly like the property's declared type. A getter type written
+differently stays, because it is the expected type of the getter's body: with `typealias Ext = String.() -> Int`,
+`get(): Ext = { length }` gives the lambda a receiver, so `length` is the string's length. A typed getter on a
+property without a declared type stays too, because there it declares the property's type: `val untyped get(): Int = 3`.
+A type with a comment in the removed text stays, so no comment is lost.
+
+### `redundantAccessor`
+
+Removes a getter or setter that does exactly what the default one does: `get() = field`, `get() { return field }` and
+`set(value) { field = value }`, with any parameter name, and a bare `get` or `set` without annotations or modifiers,
+which is the default accessor itself. An accessor with annotations or modifiers keeps them as a bare `get` or `set`.
+
+```kotlin
+var count = 0                            →    var count = 0
+  get() = field
+  set(value) { field = value }
+
+lateinit var name: String                →    lateinit var name: String
+  set
+
+var guarded = 0                          →    var guarded = 0
+  private set(value) { field = value }          private set
+
+var injected = 0                         →    var injected = 0
+  @Inject set(value) { field = value }          @Inject
+                                                set
+```
+
+A bare accessor goes from every kind of property: `val` and `var`, `lateinit`, `abstract`, extension and delegated
+properties, properties without an initializer and members of interfaces and `expect` classes. The compiler treats it as
+no accessor at all, so a `val` with a bare getter is still smart cast, and the diagnostics and bytecode stay the same.
+Only the guards below that are about tokens apply to it: a comment in the removed text, a script statement that would
+join the property, and a property that a bare accessor makes an error, where removing it would hide the error: a
+`const` or `@JvmField` property, one with an explicit backing field, a setter of a `val`, and a local property, where a
+`get` or `set` on the next line is not an accessor at all. A bare accessor with any annotation or modifier stays, as in
+`private set`, `@Inject set`, `inline get` and `external get`.
+
+Removing a default accessor changes nothing a program can observe, except through reflection on the accessor methods of
+private properties and private accessors, which the compiler only generates for accessors that are written out.
+
+The getter of a `val` stays. A `val` with a getter of its own can't be smart cast, and without it it can, so calls on
+it could resolve differently: after `if (value is String)`, `f(value)` would call `f(String)` instead of `f(Any)`. An
+`open` or overriding `val` in an `open`, `abstract` or `sealed` class loses its getter, because it can't be smart cast
+either way. A `var` property is never smart cast, so its getter goes.
+
+```kotlin
+val constant: Any = "x"     // could be smart cast without its getter
+  get() = field
+var getterTyped = 0         // the getter's type is not written like the property's
+  get(): Int = field
+var uninitialized: Int      // the setter makes the missing initializer an error, which removing it would hide
+  set(value) { field = value }
+```
+
+The rule also leaves alone accessors it can't tell are defaults, and those whose removal could hide an error or join
+code:
+
+- Bodies that only look like the default, such as `field += value`, `this.field = value`, `` `field` = value `` and
+  `return@get field`, and setters whose parameter is called `field`, has annotations, or has a type that keeps it in
+  [`redundantAccessorType`](#redundantaccessortype).
+- Extension, `lateinit`, `const`, `abstract`, `expect`, `external` and `inline` properties, properties with `@JvmField`
+  or an explicit backing field, local properties, and members of interfaces and of `expect` and `external` classes.
+  In all of these an accessor that uses `field` is already an error or means something else.
+- A setter of a `val`, which is an error that removing it would hide.
+- `inline` and `external` accessors, and accessors with a contract.
+- A comment in the removed text, so no comment is lost.
+- A property that would join the next statement once the accessor is gone, which only happens in scripts: a statement
+  starting with `(`, `{`, `[`, `++` or `--`, or with `get` or `set`, which would become the property's accessor.
+
+### `redundantAnyBound`
+
+Removes an `Any?` upper bound from a type parameter, the bound every type parameter has anyway. It goes from the
+parameter itself and from a `where` clause, and a `where` clause left empty goes with it. Type parameters of classes,
+interfaces, type aliases, functions and properties are all covered.
+
+```kotlin
+class Box<T : Any?>                               →    class Box<T>
+fun <T> copy(from: T) where T : Any? { … }        →    fun <T> copy(from: T) { … }
+class Cache<K, V> where K : Any?, V : Ref         →    class Cache<K, V> where V : Ref
+```
+
+`kotlin.Any?` and `(Any?)` count too. `T : Any` stays, because it makes the parameter non-nullable. An `Any?` next to
+another bound on the same parameter stays, inline or in the `where` clause, as in `fun <T : Any?> f() where T : Ref`:
+removing it changes the compiled signature, because the first bound decides the erased type, and adds a null check.
+
+The rule also leaves alone:
+
+- An annotated bound, such as `T : @Ann Any?`, and a bound with a comment in the removed text, so no comment is lost.
+- Files that declare a class, object, type alias or type parameter named `Any`, or import another `Any`, where `Any?`
+  may not mean `kotlin.Any?`. `kotlin.Any?` still goes there, unless the file shadows `kotlin` the same way.
+- A `where` clause that ends a class without a body when what follows would join the class without it: a secondary
+  constructor on the next line, which would become the class's primary constructor, or a script statement.
+
+### `emptyAnnotationParentheses`
+
+Removes the empty `()` after an annotation, which passes no arguments either way. Use-site targets, file annotations
+and annotations in `@[…]` lists are covered too.
+
+```kotlin
+@get:Rule()                                  →    @get:Rule
+class Service @Inject() constructor()        →    class Service @Inject constructor()
+fun show(content: @Composable() () -> Unit)  →    fun show(content: @Composable () -> Unit)
+@[Marker() Other()] fun list()               →    @[Marker Other] fun list()
+```
+
+The parentheses stay when `(` follows, unless it starts a function type as above. Without them, the parenthesized
+code would become the annotation's arguments: `class Holder @Ann() (val x: Int)`, `@Ann() (x + y)` as a statement and
+`@Ann() (Int)?` keep theirs. They also stay before `!`, because `@Ann !flag` doesn't parse, before `<`, `.` and `?.`,
+which could continue the annotation's name, and when they contain a comment, so no comment is lost.
+
+### `numberLiteralCase`
+
+Writes the letters of number literals in lower case where their case means nothing: the `0x` and `0b` prefixes, the
+exponent `e`, and the `f` and `u` suffixes.
+
+```kotlin
+0XFF       →    0xFF
+0B1010     →    0b1010
+1.5E-3F    →    1.5e-3f
+32UL       →    32uL
+```
+
+Hex digits, underscores and `L` are never changed, so `0XAbCd_Ef01L` becomes `0xAbCd_Ef01L`. The case of hex digits
+is a choice the formatter leaves to the code, and Kotlin only accepts `L` in upper case, because `l` looks like `1`.
+Only number literals change: text that looks like one in a string, a comment or a name, as in `"1.0F"` or `x1F`, stays.
+A literal in a string template's `${…}` is code and changes.
+
+### `redundantPublic`
+
+Removes the `public` modifier where it is the default: on top-level and member classes, objects, interfaces, functions,
+properties and type aliases, on constructors, on `val` and `var` constructor parameters, and on accessors of public
+properties. A bare `public get` or `public set` goes as a whole, like the bare accessors
+[`redundantAccessor`](#redundantaccessor) removes. A primary constructor left without modifiers then loses its
+`constructor` keyword, and an empty one goes entirely.
+
+```kotlin
+public class Plain public constructor()              →    class Plain
+
+public class Repository @Inject public constructor(  →    class Repository @Inject constructor(
+  public val db: Database,                                  val db: Database,
+  public val cache: Cache                                   val cache: Cache
+)                                                         )
+
+public var count: Int = 0                            →    var count = 0
+  public set
+```
+
+It runs only when `FormatConfig.explicitApi` is off. Explicit API mode requires every public declaration to say
+`public`, so with it on, which is the default, the rule doesn't run. Without explicit API mode
+[`redundantType`](#redundanttype) also removes the types of public declarations, as in `count` above.
+
+The rule leaves alone:
+
+- `public` next to `override`. An override inherits the visibility of what it overrides, so `public override` can
+  widen a `protected` member, and `public` there is not the default. The accessors of an `override` property keep
+  theirs too, unless the property itself says `public`.
+- Constructors of `sealed` and `enum` classes, which are not public by default.
+- Modifier lists that also hold `private`, `protected` or `internal`, local declarations and enum entries.
+- A bare `public get` or `public set` whose removal [`redundantAccessor`](#redundantaccessor) would refuse, such as one
+  on a `const` property or before a script statement that would join the property.
+
+A comment right after `public` stays and takes its place. On a declaration or an accessor it goes on its own line, so
+it doesn't join the line before it. Before a constructor parameter, an inline `/* … */` stays inline and a `//`
+comment goes on its own line above the parameter. Whether `public` started a line doesn't matter, and blank lines
+between the comment and the declaration go, as they did inside the declaration. Before a primary constructor's
+`constructor` keyword an inline comment stays inline, while `public` stays when a `//` comment or a block comment that
+ends its line follows it, because a class header with such a comment before `constructor` is still copied through
+(see [Unsupported nodes](#unsupported-nodes)).
+
+```kotlin
+public /* experimental */ fun preview() {}          →    /* experimental */
+                                                           fun preview() {}
+class Token public /* for tests */ constructor()    →    class Token /* for tests */ constructor()
+```
+
 ## Layout
 
 ### Principles
@@ -451,17 +877,27 @@ fun retry(
 A function's parameters break before the call its expression body starts with. When that call's arguments or trailing
 lambda, laid out flat up to the lambda's first statement, wouldn't fit on the signature line, the parameter list breaks
 first, and the call then breaks only if it still doesn't fit after `)`. This only happens when the signature line up to
-the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay whole. Arguments
-that break anyway, such as more than one named argument, don't count. When the expression body is a chain that puts
-every link on its own line, the parameters break whenever its first line, up to the end of the receiver, is longer than
-65 characters. A block body always breaks, so a function with one breaks its parameters whenever its first line, up to
-`{`, is longer than 65 characters, and so does a function with a `when` or `try` expression body. An expression body
-that is an operator expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a
-signature longer than 65 characters up to `=`, even if it still breaks after `)`. An `&&` or `||` body then breaks after
-every `&&` and `||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up to its `->`,
-because the function has no parameters to break or the line is too long even after `)`, moves to the next line at the
-continuation indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it
-fit.
+and including the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay
+whole. Arguments that break anyway, such as more than one named argument, don't count. When the expression body is a
+chain that puts every link on its own line, the parameters break whenever its first line, up to the end of the receiver,
+is longer than 65 characters. A chain body that breaks only because it doesn't fit on the signature line follows the
+same rule when its receiver fits on that line: the parameter list breaks first, and the chain then follows its own rules
+after `)`. A call or chain body wrapped in `as`, `as?` or a final `!!` follows the rule of the call or chain it wraps,
+so `= repository.loadProfile(identifier, forceRefresh) as T` breaks the parameters exactly where the call alone would. A
+parenthesized body, such as `(x.y() as T)!!`, is not unwrapped. A block body always breaks, so a function with one
+breaks its parameters whenever its first line, up to and including `{`, is longer than 65 characters, and so does a
+function with a `when` or `try` expression body. The same goes for a chain whose receiver always spans lines: a `when`
+or `try`, an `if` with block branches, an object literal, or a call whose trailing lambda always breaks, such as
+`flow {` with a body that does work. Only the first line up to and including the receiver's `{` counts, whatever links
+follow the `}`. Each of these counts the first line as it is printed with the parameters on it, including the `(` or `{`
+it ends with, so a block body, a `when` body, a call with arguments and a call with a trailing lambda all keep their
+parameters on a first line of 65 characters and break them on one of 66. An expression body that is an operator
+expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a signature longer
+than 65 characters up to and including `=`, even if it still breaks after `)`. One with an operand that always spans
+lines, such as `state.list ?: when (state) {`, never fits flat. An `&&` or `||` body then breaks after every `&&` and
+`||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up to its `->`, because the
+function has no parameters to break or the line is too long even after `)`, moves to the next line at the continuation
+indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it fit.
 
 ```kotlin
 public override fun matchesSafely(
@@ -473,6 +909,11 @@ fun subscribe(
   observer: Observer
 ): Disposable = invoke(input)
   .subscribeWith(observer)
+
+fun configuredTimeoutMillis(
+  configuration: Configuration,
+  fallback: Long
+): Long = Companion.defaultConfiguration.timeouts.network.timeoutMillis
 
 internal fun CoroutineContext.inTransactionOf(
   connection: DbConnection
@@ -508,6 +949,199 @@ fun readerConnections(count: Int) = apply {
 }
 ```
 
+A `where` clause goes after the return type, on the signature line when it fits there up to the body's `{` or `=`.
+Otherwise it goes to its own line at the continuation indent. For the parameter rules above, the clause is part of the
+signature line: the parameters break when the line with the clause is too long, and the clause then stays after `)`
+when it fits there, `): String where T : Comparable<T> {`. When the function has no parameters to break, or the
+clause doesn't fit even after `)`, it goes to its own line.
+
+A clause with two or more constraints stays on one line only when the whole signature is on one line, as in
+`fun <T> copy(from: T, to: T) where T : Closeable, T : Flushable {`. Once the signature spans lines, for any reason,
+every constraint after the first starts its own line, aligned under the first one after `where `. That happens when
+the parameters break, for any of the reasons above, when the clause moves to its own line, when the type parameter
+list breaks, and when anything else in the signature breaks, such as the arguments of an annotation on the receiver
+type. Annotations and a context parameter list on their own lines above the function are not part of the signature.
+The column follows the text before it, so after `): String where ` the constraints line up further right than after
+`) where `. A single constraint stays on the clause's line either way.
+
+Aligned this way, the clause stays on the signature's last line only when every constraint fits on its own line at
+that column, the last one together with the body's `{` or `=` and what follows up to where the body can first break.
+Otherwise it goes to its own line at the continuation indent, with the constraints aligned after `where `, and only a
+constraint that doesn't fit even there breaks its type arguments. When the column on the signature's line is no further
+right than on a line of its own, as after `) where `, moving gives the constraints no more room, so the clause stays
+whenever its first line fits.
+
+The type parameter list breaks only as a last resort, and it measures the clause as one line when it decides. Once it
+breaks, the clause stays after `>` and the rest of the signature when it fits there, and the parameters then measure
+only its first line, since the other constraints start lines of their own.
+
+```kotlin
+fun <T> describeAccountState(
+  identifier: T,
+  forceRefresh: Boolean,
+  timeoutMillis: Long
+): String where T : Comparable<T> = repository.loadProfile(identifier, forceRefresh, timeoutMillis)
+
+fun <T> describe(
+  identifier: T,
+  forceRefresh: Boolean = false
+): String where T : Comparable<T>,
+                T : CharSequence {
+  load()
+}
+
+private fun <T> ThreadSafeHeap<T>.none(
+  predicate: (T) -> Boolean
+) where T : ThreadSafeHeapNode,
+        T : Comparable<T> = find(predicate) == null
+
+fun <T, TFirstVeryLongTypeParameterName> describe(
+  identifier: T,
+  forceRefresh: Boolean
+): DescribedAccountState<String>
+    where T : Any,
+          TFirstVeryLongTypeParameterName : Collection<TThirdVeryLongTypeParameterNameLonger> {
+  load()
+}
+
+fun <T> describeAccountStateForUserWithAVeryLongName(): String
+    where T : Comparable<T>,
+          T : CharSequence,
+          T : Serializable {
+  load()
+}
+
+fun <
+  TFirstVeryLongTypeParameterName,
+  TSecondVeryLongTypeParameterName,
+  TThirdVeryLongTypeParameterName,
+  TFourthParameter
+> load() where TFirstVeryLongTypeParameterName : Closeable,
+               TFourthParameter : Flushable {
+  foo()
+}
+```
+
+Comments between constraints are placed as in other lists (see [Comments](#comments)), and their text is untouched. A
+comment after a comma that ends its line, such as a `//` comment, puts every constraint on its own line, aligned as
+usual, but doesn't break the parameters by itself. One on a line of its own stays there, above the next constraint. A
+`/* … */` followed by the next constraint on its line stays in front of that constraint, and an inline one before a
+comma stays after its constraint. Neither forces a break, so the clause breaks exactly as it would without them. A
+`/* … */` between `where` and the first constraint stays inline, and the other constraints then line up under the
+first constraint, after the comment. Other comments still leave code copied through: any other comment before a comma
+leaves the constraints copied through, a comment inside a constraint leaves that constraint copied through, and any
+comment other than an inline `/* … */` between `where` and the first constraint, or after the last one, leaves the
+whole declaration copied through.
+
+```kotlin
+fun <T> load(
+  identifier: T,
+  refresh: Boolean = false
+) where T : Comparable<T>, // Ordered.
+        T : CharSequence {
+  foo()
+}
+
+fun <T> copy(from: T, to: T) where T : Closeable, // Closed after copying.
+                                   T : Flushable {
+  foo()
+}
+```
+
+A class header follows the same rule: two or more constraints share a line only when the whole header is on one line,
+as in `class Box<T>(first: T) : Base(first) where T : Comparable<T>, T : CharSequence`. Once the header spans lines,
+for any reason, every constraint after the first starts its own line, aligned under the first one after `where `.
+Annotations and a context parameter list on their own lines above the class are not part of the header. When the type
+parameter list breaks, as a last resort, the clause stays after `>` and the supertypes when it fits there.
+The same goes for anything else in the header that breaks, such as the arguments of an annotation on the primary
+constructor or of a delegate after `by`: the clause stays after what ends the header's last line. When the primary
+constructor's parameters break, the clause stays after `)`, or after a single supertype on the `)` line. When a
+supertype's arguments break, it stays after their `)`, or after the supertypes that follow on that line. Unlike a
+function's, a class's parameter list doesn't count the clause when it decides whether to break, and neither does a
+supertype's argument list, so a class header that doesn't fit moves the clause to its own line first. When the
+supertype list breaks, with or without a primary constructor, the clause doesn't hang off the last supertype: it goes on
+its own line at the continuation indent. Wherever the clause would stay on the header's last line, it stays only when
+every constraint fits there at the aligned column, as for functions, and otherwise goes on its own line. A class body's
+`{` follows the last constraint.
+
+```kotlin
+class Registry<
+  TFirstVeryLongTypeParameterName,
+  TSecondVeryLongTypeParameterName,
+  TThirdVeryLongTypeParameterName
+> : Base where TFirstVeryLongTypeParameterName : Comparable<TFirstVeryLongTypeParameterName>,
+               TThirdVeryLongTypeParameterName : CharSequence {
+  fun register() {}
+}
+
+class InjectedCache<T> @Inject(
+  firstVeryLongArgumentName = 1,
+  secondVeryLongArgumentName = 2,
+  third = 3
+) constructor(first: T) : Base where T : Comparable<T>,
+                                     T : CharSequence {
+  fun x() {}
+}
+
+class Cache<T> : BaseCache<T>(
+  name = "accounts",
+  capacity = 1024
+) where T : Comparable<T>,
+        T : CharSequence {
+  fun x() {}
+}
+
+class OneSupertype<T>(
+  val first: T,
+  val second: T
+) : Base(first) where T : Comparable<T>,
+                      T : CharSequence {
+  fun x() {}
+}
+
+class LongConstraint<T, TFirstVeryLongTypeParameterName>(
+  val identifier: T,
+  val forceRefresh: Boolean
+) : Base(identifier)
+    where T : Any,
+          TFirstVeryLongTypeParameterName : Collection<TThirdVeryLongTypeParameterNameLongerAndLonger> {
+  fun x() {}
+}
+
+class Boxes<T>(
+  val first: T,
+  val second: T
+) : Base(first),
+    Closeable
+    where T : Comparable<T>,
+          T : CharSequence
+
+class NoConstructor<T> : FirstVeryLongInterfaceName<T>,
+    SecondVeryLongInterfaceName,
+    ThirdVeryLongInterfaceName,
+    FourthInterfaceName
+    where T : Comparable<T>,
+          T : CharSequence {
+  fun register() {}
+}
+```
+
+A context parameter list goes on its own line above the declaration, like an annotation, for functions, properties,
+classes and constructors. It is laid out item by item with fixed spacing, `context(logger: Logger, scope: Scope)`, and
+older context receivers the same way, `context(Logger, Scope)`, with their types laid out like any other type. It
+breaks only when it doesn't fit, with every item on its own line and `)` on its own line. Unlike a parameter list it
+has no forced break, because its items are only names and types. Comments inside it are placed as in any other list.
+In a function type, `context(Logger) (Int) -> Unit`, it stays on the type's line and breaks only as a last resort, like
+type arguments.
+
+```kotlin
+context(
+  firstVeryLongContextParameterName: FirstVeryLongContextType<WithTypeArgument>,
+  secondContext: SecondVeryLongType
+)
+fun long() {}
+```
+
 Trailing commas follow `FormatConfig.trailingCommas`, the same way in every list the formatter lays out: with it, a
 broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
@@ -516,7 +1150,8 @@ reason. Lists that are still copied through keep the input's comma until they ge
 ### Enums
 
 Entries go one per line, however short the enum is. A `;` stays on the last entry's line, and members always follow
-after a blank line. Blank lines between entries are kept where the input has them, capped at one, and never added, even
+after a blank line. An enum with members but no entries starts with its `;` on a line of its own, followed by the same
+blank line. Blank lines between entries are kept where the input has them, capped at one, and never added, even
 around entries that span lines.
 
 Arguments break like any other argument list, one entry at a time. A lambda argument can't become a trailing lambda,
@@ -637,6 +1272,10 @@ val context: CoroutineContext? // Can be null.
 A destructuring declaration is laid out like a property: its entries stay on one line, as `val (first, second) =`,
 and its value follows the same rules as a property initializer.
 
+Destructuring with square brackets (`val [first, second] = pair`) or with entries that have their own `val`, `var` or
+`=` (`(val first = name) = person`), which Kotlin parses as experimental syntax, has no layout yet and is copied
+through, both as a declaration and as a loop or lambda parameter (see [Unsupported nodes](#unsupported-nodes)).
+
 In class bodies and files, a property that always spans lines gets a blank line before and after it. That covers
 accessors on their own lines, backing fields, and bodies that always break, such as chains with several calls.
 Single-line properties stay grouped. A property that breaks only because it is too long is not separated: line
@@ -703,7 +1342,9 @@ only as a last resort, so the outer parameters break first.
 A type alias of a function type with parameters keeps the type on the `=` line and breaks its parameters. Any other
 type alias that doesn't fit breaks after `=` at the continuation indent. A `where` clause that doesn't fit moves to
 its own line at the continuation indent, with every constraint after the first on its own line, aligned under the
-first.
+first. A property's clause follows the rule for functions and classes: two or more constraints share a line only when
+the property is on one line up to the end of the clause, and the clause stays after a broken type parameter list only
+when every constraint fits there at the aligned column.
 
 ```kotlin
 fun <T> UseCase<Flowable<T>>.subscribe(
@@ -737,6 +1378,15 @@ private typealias BooleanOperator = (
 typealias NodeFlowWithFallbackFromRoot<MainFlowInput, FallbackFlowInput, MainFlowEndNode> =
     NodeFlowWithFallback<RootNode, MainFlowInput, FallbackFlowInput, MainFlowEndNode>
 
+val <
+  TFirstVeryLongTypeParameterName,
+  TSecondVeryLongTypeParameterName,
+  TThirdVeryLongTypeParameterName
+> TFirstVeryLongTypeParameterName.name: Int
+    where TFirstVeryLongTypeParameterName : Any,
+          TSecondVeryLongTypeParameterName : Comparable<TSecondVeryLongTypeParameterNameLongerAndLongerAndLonger>
+  get() = size
+
 private interface StackTraceRecoverableWithTypeBounds<E>
     where E : Throwable,
           E : StackTraceRecoverableWithTypeBounds<E>,
@@ -749,10 +1399,11 @@ private interface StackTraceRecoverableWithTypeBounds<E>
 
 References, unary operators, indexing and type checks have fixed spacing and never break on their own: `Foo::class`,
 `::println`, `String?::length`, `!flag`, `-x`, `x!!`, `i++`, `--j`, `matrix[1, 2]`, `x as String?`, `x as? List<*>` and
-`x !is Int`. A unary operator keeps a space before an operand that starts with the same sign, so `- -x` doesn't become
-`--x`. Indices break like an argument list when they don't fit. An object literal is laid out like an object
-declaration: `object : Adapter<Entity>() {`, with its members as in a class body. When its supertypes don't fit, they
-all go on their own lines after `object :`, at the continuation indent, and the body keeps its normal indentation.
+`x !is Int`. `-` and `+` keep a space before an operand that starts with the same sign, so `- -x` doesn't become
+`--x`. Two `!` need none, because `!!x` and `! !x` parse the same: both become `!!x`, and `!!(a == b)` stays as it is.
+Indices break like an argument list when they don't fit. An object literal is laid out like an object declaration:
+`object : Adapter<Entity>() {`, with its members as in a class body. When its supertypes don't fit, they all go on their
+own lines after `object :`, at the continuation indent, and the body keeps its normal indentation.
 
 ```kotlin
 val adapter: EntityDefaultIdentityAdapter<TestEntity> = object :
@@ -787,7 +1438,12 @@ scope.launch(dispatcher, CoroutineStart.LAZY) {
 
 A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
 A call receiver counts as a call, so `verify(mock).dispose()` breaks before `.dispose()`, unless one of the links
-always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. An operand of a broken
+always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. The exception doesn't
+hold when a link is a call with a trailing lambda whose name is longer than 10 characters, counted without type
+arguments or backticks. A long name reads as a step of its own, so `flowOf(1, 2, 3).collectLatest {` breaks before
+`.collectLatest`, while `getInputStream(entry).use {` and `flowOf(1).mapIndexed {` stay together. A link that always
+breaks because of its arguments, such as one with more than one named argument, keeps the exception whatever its
+name: `verify(downgrader).onDowngrade(` stays together. An operand of a broken
 `+`, `-`, `*`, `/` or `%` whose chain starts with a call breaks every link, block lambdas included, so its links line
 up with those of the other operands.
 Any other chain stays on one line unless its receiver and selectors, measured up to each call's `(`, don't fit;
@@ -804,10 +1460,10 @@ breaks starts on the next line. Its qualifiers print without spaces, as in `supe
 and a type argument inside one is laid out like any other type.
 
 In `.kts` files a chain with two or more calls, or two or more `?.` links, stays on one line when the line holds at most
-65 columns after its indentation, measured to the end of the chain or to the `{` of a last lambda that breaks. Build
-scripts are mostly configuration, so `tasks.withType<Test>().configureEach {` reads best as one step. Past 65 columns,
-or when a link before the last spans lines, it breaks like any other chain. Nothing else differs in scripts: every
-other layout rule applies, including inside their functions and classes.
+65 columns after its indentation, measured to the end of the chain or through the `{` of a last lambda that breaks.
+Build scripts are mostly configuration, so `tasks.withType<Test>().configureEach {` reads best as one step. Past 65
+columns, or when a link before the last spans lines, it breaks like any other chain. Nothing else differs in scripts:
+every other layout rule applies, including inside their functions and classes.
 
 ```kotlin
 compileSdk = libs.versions.android.compile.sdk.get().toInt()
@@ -828,6 +1484,16 @@ val jarFile: File = project
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
 whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do.
+
+The same goes for a receiver that ends in a `}` on its own line: a call whose trailing lambda breaks, a lambda, an
+object literal, or an `if`, `when` or `try` expression. Every link starts its own line at the column of the `}`.
+This decides only where the links go once the chain breaks. A chain that doesn't break, such as `}.also {` followed
+by a block lambda, stays on the line of the `}`.
+
+Both rules also hold when the bracket is followed on its line by one or more `!!`, an index whose brackets stay on
+that line, or the `)` of parentheses around the receiver: after `}!!`, `)[0]` or `})` the links start at the column
+of the first bracket. Such a suffix only moves the links, even after a `)`: `)!!.toDomain()` stays on one line, the
+way `}.also {` does. When the index breaks, its `]` starts the last line and the links are indented as usual.
 
 ```kotlin
 val names = users
@@ -860,6 +1526,11 @@ verify(disposable)
 newSingleThreadContext(name).use {
   testBody(it)
 }
+flowOf(1, 2, 3)
+  .collectLatest {
+    delay(it)
+    emit(it)
+  }
 val sdk = listOf("ANDROID_HOME", "ANDROID_SDK_ROOT")
       .mapNotNull(System::getenv) +
     configuredProperties.mapNotNull { it.getProperty("sdk.dir") }
@@ -869,14 +1540,27 @@ val user = findUserById(
 )
 .toDomain()
 .validate()
+val doubled = flow {
+  emit(1)
+  emit(2)
+}
+.map { it * 2 }
+.toList()
+val label = when (state) {
+  State.Idle -> "idle"
+  else -> "busy"
+}
+.uppercase()
+.trim()
 ```
 
 ### Elvis
 
 `a ?: b ?: c` stays on one line when it fits and its first operand is on one line. Otherwise every `?:` starts a
 line, indented like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines
-up with the first `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, the same rule
-as chain links.
+up with the first `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, and after a
+`}` on its own line at the column of the `}`, the same rules as for chain links, including a `!!`, index or `)` that
+follows the bracket, as in `}[key]`.
 
 ```kotlin
 val short = user?.name ?: "unknown"
@@ -898,6 +1582,11 @@ val user = findUserById(
   id = userId,
   includeDeleted = false
 )
+?: return
+val cached = synchronized(lock) {
+  refreshIfStale()
+  cache[key]
+}
 ?: return
 ```
 
@@ -1029,7 +1718,7 @@ same whenever the chain breaks. A condition that is a single call stays hugged t
 arguments instead.
 
 An expression body that is an `if` follows the parameter rule for bodies that break: when the `if` doesn't fit on one
-line and its first line, up to `{`, is longer than 65 characters, the parameters break first.
+line and its first line, up to and including `{`, is longer than 65 characters, the parameters break first.
 
 An `if` with comments between its parts always breaks, and the comments move with the code they explain when braces
 are added. A comment after the condition opens the branch, as `{ // comment` or on its own line inside it. A comment at
@@ -1101,7 +1790,7 @@ indent. The body is indented from the line its `->` is on, so it sits under the 
 `}` lines up with that line. A parenthesized operand stays on one line when it fits.
 
 An expression body that is a `when` follows the parameter rule for block bodies: the parameters break when the first
-line, up to `{`, is longer than 65 characters.
+line, up to and including `{`, is longer than 65 characters.
 
 ```kotlin
 val isVisible = when (type) {
@@ -1164,8 +1853,10 @@ line at the continuation indent, so they line up, and `if` stays on the entry's 
     !replace -> Ignored
 ```
 
-A `when` with a comment in its header, before an entry's `->` or in a guard, or with a semicolon after an entry, is
-copied through.
+A semicolon after an entry, which stays when [`redundantSemicolons`](#redundantsemicolons) is disabled or keeps it
+before a lambda condition, goes at the end of the entry's last line, `1 -> a;`, wherever the input had it. A `when`
+with a comment in its header, before an entry's `->`, in a guard, or between an entry and its semicolon, is copied
+through.
 
 ### Try
 
@@ -1174,7 +1865,7 @@ A `try` goes on its own lines, however short, with `} catch (…) {` and `} fina
 `->`. An empty body stays `{}`, and a comment after an opening brace stays there.
 
 An expression body that is a `try` follows the parameter rule for block bodies: the parameters break when the first
-line, up to `{`, is longer than 65 characters.
+line, up to and including `{`, is longer than 65 characters.
 
 ```kotlin
 val immediate = try {
@@ -1357,9 +2048,32 @@ error(
 Comments keep their order and their placement relative to code: on their own line, at the end of a line (including a
 `//` comment right after an opening brace), or inline between code. A block comment right after an opening brace goes on
 its own line inside the body. The text of `//` and `/* */` comments is never changed apart
-from trailing spaces, and continuation lines that start with `*` are aligned to ` *`. KDoc is laid out (see below).
-Blank lines before comments are capped at one, like all blank lines. A block comment in front of a declaration moves
-above it; in front of a parameter it stays inline.
+from trailing spaces and the indentation of continuation lines. KDoc is laid out (see below). Blank lines before
+comments are capped at one, like all blank lines. A block comment in front of a declaration moves above it; in front of
+a parameter it stays inline.
+
+When every continuation line of a block comment starts with `*`, each is aligned to ` *`. Otherwise the comment keeps
+its shape: every continuation line moves by as much as the indentation of the line the comment starts on changes, also
+when the comment follows code on that line. A continuation line doesn't move left of that line's new indentation, so
+lines that were further left than the comment's line stop there. Written with 4-space indentation,
+
+```kotlin
+    fun first() {
+        /* Text that continues
+           under the first line. */
+        call() /* after
+                  code */
+```
+
+becomes
+
+```kotlin
+  fun first() {
+    /* Text that continues
+       under the first line. */
+    call() /* after
+              code */
+```
 
 Comments among a declaration's annotations and modifiers stay where they are, each annotation on its own line. A `//`
 comment that would take its annotation's line past the limit moves to its own line above that annotation, so the
@@ -1374,12 +2088,28 @@ fun testBufferDropLatestOverrideBuffer() = checkConflate(1, BufferOverflow.DROP_
 final override fun cancel(cause: Throwable?): Boolean
 ```
 
+A `/* … */` comment between an annotation and code on the same line goes on its own line below the annotation, the
+same as one written on its own line there, while one that ends the annotation's line stays at its end. This holds for
+declarations and accessors alike, also before a bare `get` or `set`. After a modifier keyword, which stays on the line
+of what it modifies, the comment stays inline:
+
+```kotlin
+var injected = 0
+  @Inject
+  /* keep */
+  set
+
+var guarded = 0
+  private /* keep */ set
+```
+
 The same rules hold inside parameter lists, argument lists, call chains and `&&`, `||` and `?:` expressions:
 
 - An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression.
 - An own-line comment stays on its own line above the item or link that follows it.
 - An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers. That
-  includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`.
+  includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`, and several in a
+  row.
 
 ```kotlin
 fun first() { // after brace
@@ -1439,11 +2169,62 @@ or fences left open, and KDoc after code on the same line.
   `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
   be undone when the code later moves, and it makes messages harder to find by searching.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
-  deterministic and needs no classpath. Rewrites that need types, such as removing any type that equals the inferred
-  one, expanding `*` imports into explicit ones, naming every argument of a Kotlin call with more than one argument
-  (`buildMessage(template = template, …)`, skipping varargs and Java methods), or turning lambdas into callable
-  references, belong in a separate, opt-in command built on the Kotlin Analysis API. Its output would depend on the
-  classpath, which is why it stays out of formatting.
+  deterministic and needs no classpath. Rewrites that need types belong in a separate, opt-in command, `fix` below,
+  built on the K2 Kotlin Analysis API: removing any type that equals the inferred one, expanding `*` imports into
+  explicit ones, naming every argument of a Kotlin call with more than one argument
+  (`buildMessage(template = template, …)`, skipping varargs and calls without stable parameter names, such as Java
+  methods and function-typed values), and turning lambdas into callable references. Its output depends on more than
+  the classpath: the module's other files, its compiler arguments and plugins, and the analyzer's Kotlin version. So it
+  can't read stdin or cache per file, and the formatter version doesn't pin its output.
+  Not decided yet; the plan so far:
+  - **Host.** A CLI can't describe a module, so the first host is a Gradle task that takes each Kotlin compilation's
+    sources, classpath and compiler arguments, as detekt does for type resolution. That makes it follow the Gradle
+    plugin. Rules use only the user-facing Analysis API, so the planned IntelliJ plugin can run the same rules on the
+    IDE's model.
+  - **Proof.** A clean compile doesn't show that meaning is kept: `es.submit { compute() }` calls
+    `submit(Runnable)` and its future returns `null`, while `es.submit(::compute)` calls `submit(Callable)` and returns
+    `42`. Each edit is applied to a copy of the file, which is analyzed again. Every call and reference must resolve to
+    the same symbol with the same argument mapping, type arguments and receivers, every declaration must keep its
+    exact type, and no new diagnostic, warning included, may appear. Any other difference drops the edit. Because
+    declarations keep their types, other files see no change, so all edits come from one analysis and are verified
+    file by file.
+  - **With `format`.** Rules edit tokens, never whitespace. Running `format`, `fix` and `format` again must reach a
+    point where neither changes anything. `format` never needs `fix`, and `fix` output is only new input to it, so the
+    [output contract](#output-contract) still holds. Only `format --check` should gate CI: a dependency update can make
+    `fix --check` fail without any source change.
+  - **Failure.** A file that doesn't analyze cleanly is skipped and reported, an edit that fails its proof is dropped
+    on its own, and a file is written whole or not at all.
+  - **Rules**, each enabled separately, in order of how hard they are to prove:
+    1. Named arguments. The rule only inserts names, and its proof stays within the call. Naming can still change the
+       target: in a class with `fun foo(b: String, a: Int)`, `foo(1, "x")` calls a top-level `fun foo(a: Int, b:
+       String)`, while `foo(a = 1, b = "x")` calls the member. A library that renames a parameter breaks code this
+       rule already named. Common code in a multiplatform module is analyzed as common.
+    2. `*` import expansion. An explicit import outranks declarations in the same package and even the same file,
+       while a `*` import doesn't, so expanding `import a.*` to `import a.foo` can move `foo("s")` from a local
+       `foo(Any)` to `a.foo(String)`. Imports bring in every overload of a name, so a `*` import is replaced as a
+       whole or not at all. Operator conventions and KDoc links need imports too, and default imports differ per
+       platform. Sorting is left to `format`. Expansion lets `unusedImports` and `redundantType` act on files they
+       skip today.
+    3. Inferred types. The declared type steers inference (`val x: List<String> = emptyList()`), so whether removing
+       it keeps the type comes from analyzing the edited copy, and types compare exactly, not as rendered: platform
+       types, type aliases and anonymous objects differ. Explicit API mode comes from the module's compiler arguments
+       and must agree with `explicitApi`. Open: how this relates to `redundantType`'s `EXPRESSIONS` level, which
+       removes a declared supertype on purpose.
+    4. Callable references. Besides the target of the lambda's own call, the enclosing call can switch overloads: the
+       `submit` case above, `fun interface` overloads, and `() -> Unit` against `() -> T`. A bound reference evaluates
+       its receiver once, when it's created: `a.b::foo` reads `a.b` only then, and a reference to a member of an unset
+       `lateinit` property throws. Two references to the same function are equal while two lambdas aren't, which
+       matters when removing listeners. `bar { twice(it) }` becomes `bar(f = ::twice)` when a parameter with a default
+       comes before `f`, and a Java getter needs `File::getName`, not `File::name`. No syntax-only subset is safe,
+       because one file can't see overloads elsewhere in its package or the members of a receiver.
+  - **Spike first.** Before committing, check: the artifacts, since the `*-for-ide` jars come from JetBrains
+    repositories rather than Maven Central; whether the Analysis API's unshaded IntelliJ PSI can sit beside the
+    shaded PSI of `kotlin-compiler-embeddable`, or needs its own classloader or process with text edits as the only
+    shared form; time and memory on kotlinx.coroutines; analyzing edited copies in standalone mode; and compiler
+    plugins such as serialization and Compose. The standalone Analysis API isn't stable yet, and the analyzer's Kotlin
+    version is the newest one a project can use.
+  - **Non-goals.** Scripts (`.kts`), generated sources and, at first, non-JVM targets.
+  - **Testing.** `corpusTest` takes bare directories. A semantic corpus needs projects that build.
 
 ## Configuration
 
@@ -1456,7 +2237,7 @@ or fences left open, and KDoc after code on the same line.
 | `trailingCommas` | `false` | Broken parameter and argument lists end with a trailing comma |
 | `spaceAroundRanges` | `true` | `..` and `..<` have a space on each side; without it they are tight |
 | `typeInference` | `NAMED_CALLS` | Which expressions `redundantType` removes declared types for |
-| `explicitApi` | `true` | Public and protected declarations keep their declared types |
+| `explicitApi` | `true` | Public and protected declarations keep their declared types, and `public` modifiers stay |
 | `disabledRules` | empty | Rule ids to skip |
 
 Every option changes the output in a fixed way. No option preserves the input's layout.
@@ -1465,6 +2246,6 @@ Every option changes the output in a fixed way. No option preserves the input's 
 
 - **Fixtures** in `core/src/test/resources/fixtures`: each `<name>.input.kt` must format to `<name>.expected.kt`, the
   expected file must be unchanged by formatting, and it must still format to itself after its whitespace is randomly
-  perturbed outside fallbacks.
+  perturbed outside fallbacks and the indentation of lines that start block comments keeping their shape.
 - **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories
   and fails on any error, structure change or non-idempotent output.

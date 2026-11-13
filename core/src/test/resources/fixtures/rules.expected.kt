@@ -19,6 +19,75 @@ fun statements() {
   }
 }
 
+fun loneSemicolons() {
+  first()
+  // A comment after a semicolon line.
+  second()
+  third()
+  // A comment before a semicolon line.
+  fourth()
+  fifth()
+
+  sixth()
+
+  seventh()
+
+  eighth()
+  // A comment after the semicolon.
+  ninth()
+}
+
+fun branches(ready: Boolean) {
+  if (ready) start() else stop()
+  if (first) one() else if (second) two() else three()
+  if (done) {
+    finish()
+  } else {
+    retry()
+  }
+  if (outer) {
+    if (inner) {
+      x()
+    } else {
+      if (other) y()
+    }
+  } else {
+    z()
+  }
+  val chosen = if (ready) 1 else 2
+  when {
+    open -> if (fresh) load()
+    else -> close()
+  }
+}
+
+fun whenEntries(y: Int) {
+  val x = when (y) {
+    1 -> a
+    else -> b
+  }
+  when (y) {
+    1 -> a // after
+    else -> {
+      b()
+      c()
+    }
+  }
+  when (y) {
+    1 -> a
+    2 -> b
+    /* note */
+    else -> c
+  }
+  when {
+    a -> x();
+    { f } -> t
+  }
+  a()
+  /* c */
+  b()
+}
+
 enum class Color {
   RED,
   GREEN;
@@ -78,6 +147,20 @@ class Service {
   }
 }
 
+class Literals {
+  private val hex = 0x7FFF_FFFF
+  private val binary = 0b1010
+  private val hexLong = 0xFFL
+  private val wideHex: Long = 0x8000_0000
+  private val unsigned: UInt = 255u
+  private val unsignedHex: UInt = 0xFFu
+  private val unsignedBinary: UInt = 0b1u
+  private val unsignedLong: ULong = 0xFFFF_FFFF_FFFF_FFFFuL
+  private val maxLong: Long = 0x7FFF_FFFF_FFFF_FFFF
+  private val maxLongSuffixed = 0x7FFF_FFFF_FFFF_FFFFL
+  private val outOfRange: Long = 0x8000_0000_0000_0000
+}
+
 class Counter {
   private var count = 0
     set(value) {
@@ -94,6 +177,35 @@ class Counter {
   private val lazyName: String by lazy { "x" }
   private var value: Number = 1
   private var label: CharSequence = "x"
+}
+
+class Accessors {
+  var sameLine = 0
+    get() = field + 1
+    set(value) {
+      field = value - 1
+    }
+
+  var ownLines = 0
+    get() = field + 1
+    set(value) {
+      field = value - 1
+    }
+
+  var commented = 0
+    get() = field + 1 // why
+    set(value) {
+      field = value - 1
+    }
+
+  var setterFirst = 0
+    set(value) = println(value)
+    get() = 1
+
+  var last = 0
+    get() = field + 1;
+
+  val next = 1
 }
 
 class WhenEntries {

@@ -13,7 +13,7 @@ fun terminated() {
 class Counter {
   var count = 0
     set(value) {
-      field = value
+      field = value.coerceAtLeast(0)
     }
 
   constructor(start: Int) {
