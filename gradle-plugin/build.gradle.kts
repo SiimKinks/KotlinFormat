@@ -23,6 +23,7 @@ val formatter = configurations.create("formatter") {
 dependencies {
   formatter(project(":cli"))
 
+  testImplementation(project(":core"))
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testImplementation(libs.truth)

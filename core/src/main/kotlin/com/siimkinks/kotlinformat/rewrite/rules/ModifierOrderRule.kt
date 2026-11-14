@@ -1,9 +1,9 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtModifierList
@@ -41,8 +41,8 @@ internal object ModifierOrderRule : Rule {
     "data"
   )
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtModifierList::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtModifierList>()
     .flatMap(::edits)
 
   private fun edits(list: KtModifierList): List<TextEdit> {

@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.clashesWithArrow
@@ -13,7 +14,6 @@ import com.siimkinks.kotlinformat.rewrite.lineBreaksToSpaces
 import com.siimkinks.kotlinformat.rewrite.wordSeparator
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
@@ -61,8 +61,8 @@ internal object NegatedOperatorsRule : Rule {
   )
 
   override fun edits(file: KtFile): List<TextEdit> {
-    val matches = PsiTreeUtil
-      .collectElementsOfType(file, KtPrefixExpression::class.java)
+    val matches = file
+      .elementsOfType<KtPrefixExpression>()
       .mapNotNull(::negation)
     val structural = matches.flatMap { it.edits(file.text) }
     val lineBreaks = matches

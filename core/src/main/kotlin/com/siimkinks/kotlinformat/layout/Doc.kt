@@ -117,7 +117,7 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
 internal fun Doc.flat(): Doc = when (this) {
   is Doc.Text, is Doc.Verbatim, Doc.HardLine, is Doc.Mark -> this
   is Doc.Line -> Doc.Text(flat)
-  is Doc.IfBreak -> Doc.Concat(emptyList())
+  is Doc.IfBreak -> emptyDoc
   is Doc.Indent -> copy(doc = doc.flat())
   is Doc.AtLineIndent -> copy(doc = doc.flat())
   is Doc.AtColumn -> copy(doc = doc.flat())
@@ -164,3 +164,5 @@ internal val line: Doc = Doc.Line()
 internal val softLine: Doc = Doc.Line(flat = "")
 
 internal val blankLine: Doc = Doc.Concat(listOf(Doc.HardLine, Doc.HardLine))
+
+internal val emptyDoc: Doc = Doc.Concat(emptyList())

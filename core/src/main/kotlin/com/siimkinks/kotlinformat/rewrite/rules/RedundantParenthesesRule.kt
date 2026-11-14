@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.parse.leaves
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
@@ -79,7 +80,7 @@ internal object RedundantParenthesesRule : Rule {
   override fun edits(file: KtFile): List<TextEdit> {
     val exposed = mutableSetOf<ASTNode>()
     val edits = mutableListOf<TextEdit>()
-    for (outer in PsiTreeUtil.collectElementsOfType(file, KtParenthesizedExpression::class.java)) {
+    for (outer in file.elementsOfType<KtParenthesizedExpression>()) {
       if (outer.parent is KtParenthesizedExpression || outer.node.lastChildNode in exposed) continue
       val chain = generateSequence(outer) { it.expression as? KtParenthesizedExpression }
         .toList()

@@ -2,6 +2,13 @@ package com.siimkinks.kotlinformat.layout
 
 /** Prints a [Doc] within [maxWidth] columns. Never emits trailing whitespace. */
 internal class DocPrinter(private val maxWidth: Int) {
+  class Printed(
+    val text: String,
+    private val brokenGroups: Set<GroupId>
+  ) {
+    fun broke(id: GroupId): Boolean = id in brokenGroups
+  }
+
   private enum class Mode { FLAT, BREAK }
 
   private class Command(
@@ -16,7 +23,9 @@ internal class DocPrinter(private val maxWidth: Int) {
     )
   }
 
-  fun print(doc: Doc): String {
+  fun print(doc: Doc): String = layout(doc).text
+
+  fun layout(doc: Doc): Printed {
     val groupModes = HashMap<GroupId, Mode>()
     val marks = HashMap<MarkId, Int>()
     val out = StringBuilder()
@@ -171,7 +180,10 @@ internal class DocPrinter(private val maxWidth: Int) {
         }
       }
     }
-    return out.toString()
+    return Printed(
+      text = out.toString(),
+      brokenGroups = groupModes.filterValues { it == Mode.BREAK }.keys
+    )
   }
 
   /** Whether [doc] printed flat, followed by the rest of the line, fits in [width] columns. */

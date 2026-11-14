@@ -69,7 +69,8 @@ plugins {
 | `kotlinformat` | Formats every `.kt` and `.kts` file under the root directory in place. |
 | `kotlinformatCheck` | Fails if any of those files is not formatted. It lists the files and the task that fixes them. `check` depends on it, so `./gradlew check` enforces formatting in CI. |
 
-Both skip hidden and `build` directories, and the files that a `.kotlinformat` file excludes. `kotlinformatCheck`
+The plugin applies Gradle's `lifecycle-base` plugin, which provides `check`. Both tasks skip hidden and `build`
+directories, and the files that a `.kotlinformat` file excludes. `kotlinformatCheck`
 runs again only when a Kotlin file, a `.kotlinformat` file or the formatter changes. The formatter runs in its own
 process, so it shares no classpath with the build. The plugin needs Gradle 9 or newer, running on JDK 21 or newer.
 
@@ -83,11 +84,15 @@ That version must be in the repository above.
 cli/build/install/kotlinformat/bin/kotlinformat src/          # format in place
 cli/build/install/kotlinformat/bin/kotlinformat --check src/  # list unformatted files, exit 1 if any
 cli/build/install/kotlinformat/bin/kotlinformat - < Foo.kt    # stdin to stdout
+cli/build/install/kotlinformat/bin/kotlinformat --stdin-name src/build.gradle.kts - < buffer
 cli/build/install/kotlinformat/bin/kotlinformat --version
 ```
 
-`--check` prints the files that need formatting and the command that fixes them. Exit codes: `0` success, `1`
-`--check` found unformatted files, `2` usage, config or syntax error. The command needs JDK 21 or newer.
+`--check` prints the files that need formatting and the command that fixes them. `--stdin-name` formats stdin as the
+file at that path, for editors and hooks: a `.kts` path is formatted as a script, the `.kotlinformat` for that path
+applies, and a file it excludes is printed unchanged. Errors then name that path. Exit codes: `0` success, `1`
+`--check` found unformatted files, `2` usage, config or syntax error, or a file the formatter failed on, which is
+reported and left unchanged while the other files are still formatted. The command needs JDK 21 or newer.
 
 ### Configuration
 
@@ -126,7 +131,7 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
 
 - `./gradlew build` runs unit tests and fixtures. Each fixture in `core/src/test/resources/fixtures` must format to
   its expected file, stay unchanged when formatted again, and format to the same output after its whitespace is
-  randomly perturbed.
-- `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories and checks
-  that formatting never fails, never changes program structure and is idempotent. It also reports which node types
-  are most often still copied through.
+  randomly perturbed. A `<name>.kotlinformat` file next to a fixture sets its options.
+- `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories, with the
+  default options and at `maxLineLength = 60`, and checks that formatting never fails, never changes program
+  structure and is idempotent. It also reports which node types are most often still copied through.

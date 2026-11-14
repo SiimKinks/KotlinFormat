@@ -226,12 +226,174 @@ class CliTest {
   }
 
   @Test
+  fun `an internal error is reported per file and the other files are still formatted`() {
+    val broken = write(
+      path = "A.kt",
+      text = DEEPLY_NESTED
+    )
+    val file = write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+
+    val result = run(root.path)
+
+    assertThat(listOf(result.exitCode, result.err, file.readText(), broken.readText())).isEqualTo(
+      listOf(
+        2,
+        "${broken.path}: Internal formatter error, file left unchanged: java.lang.StackOverflowError\n",
+        FORMATTED,
+        DEEPLY_NESTED
+      )
+    )
+  }
+
+  @Test
+  fun `check exits with an error, not with unformatted files, when a file fails`() {
+    val broken = write(
+      path = "A.kt",
+      text = DEEPLY_NESTED
+    )
+    val file = write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+
+    assertThat(run("--check", root.path)).isEqualTo(
+      Result(
+        exitCode = 2,
+        out = "${file.path}\n",
+        err = "${broken.path}: Internal formatter error, file left unchanged: java.lang.StackOverflowError\n" +
+          "1 file needs formatting. To fix, run: kotlinformat ${root.path}\n"
+      )
+    )
+  }
+
+  @Test
+  fun `results are reported in path order whatever order the files finish in`() {
+    val files = (0 until 24).map { index ->
+      write(
+        path = "src/F${index.toString().padStart(2, '0')}.kt",
+        text = when (index % 3) {
+          0 -> "fun f( {\n}\n"
+          1 -> UNFORMATTED
+          else -> FORMATTED
+        }
+      )
+    }
+
+    val result = run("--check", root.path)
+
+    assertThat(result).isEqualTo(
+      Result(
+        exitCode = 2,
+        out = files
+          .filterIndexed { index, _ -> index % 3 == 1 }
+          .joinToString("") { "${it.path}\n" },
+        err = files
+          .filterIndexed { index, _ -> index % 3 == 0 }
+          .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
+          "8 files need formatting. To fix, run: kotlinformat ${root.path}\n"
+      )
+    )
+  }
+
+  @Test
+  fun `stdin with a name is formatted as that file`() {
+    write(
+      path = "sub/.kotlinformat",
+      text = "spaceAroundRanges = false\nexclude = vendor\n"
+    )
+    val script = "val   range = 0..9\nprintln(range)\n"
+    val cases = mapOf(
+      "script" to run(
+        "--stdin-name",
+        "sub/build.gradle.kts",
+        "-",
+        stdin = script
+      ),
+      "not a script" to run(
+        "--stdin-name",
+        "sub/A.kt",
+        "-",
+        stdin = script
+      ),
+      "excluded" to run(
+        "--stdin-name",
+        "sub/vendor/A.kt",
+        "-",
+        stdin = UNFORMATTED
+      ),
+      "without a config file" to run(
+        "--stdin-name",
+        "A.kt",
+        "-",
+        stdin = UNFORMATTED
+      )
+    )
+
+    assertThat(cases).isEqualTo(
+      mapOf(
+        "script" to Result(
+          exitCode = 0,
+          out = "val range = 0..9\n\nprintln(range)\n",
+          err = ""
+        ),
+        "not a script" to Result(
+          exitCode = 2,
+          out = "",
+          err = "sub/A.kt:2:1: Expecting a top level declaration\n"
+        ),
+        "excluded" to Result(
+          exitCode = 0,
+          out = UNFORMATTED,
+          err = ""
+        ),
+        "without a config file" to Result(
+          exitCode = 0,
+          out = FORMATTED,
+          err = ""
+        )
+      )
+    )
+  }
+
+  @Test
+  fun `stdin with the name of a script that is not formatted is printed unchanged`() {
+    write(
+      path = ".kotlinformat",
+      text = "formatScripts = false\n"
+    )
+
+    assertThat(
+      run(
+        "--stdin-name",
+        "build.gradle.kts",
+        "-",
+        stdin = UNFORMATTED
+      )
+    ).isEqualTo(
+      Result(
+        exitCode = 0,
+        out = UNFORMATTED,
+        err = ""
+      )
+    )
+  }
+
+  @Test
   fun `arguments that cannot be run print why`() {
     val results = mapOf(
       "version" to run("--version"),
       "no paths" to run("--check"),
       "unknown option" to run("--fix", root.path),
-      "missing path" to run(File(root, "missing").path)
+      "missing path" to run(File(root, "missing").path),
+      "stdin name without stdin" to run(
+        "--stdin-name",
+        "A.kt",
+        root.path
+      ),
+      "stdin name without a name" to run("-", "--stdin-name")
     )
       .mapValues { (_, result) -> result.copy(err = result.err.lineSequence().first()) }
 
@@ -256,6 +418,16 @@ class CliTest {
           exitCode = 2,
           out = "",
           err = "${File(root, "missing").path}: No such file or directory"
+        ),
+        "stdin name without stdin" to Result(
+          exitCode = 2,
+          out = "",
+          err = "Usage: kotlinformat [--check] <path>..."
+        ),
+        "stdin name without a name" to Result(
+          exitCode = 2,
+          out = "",
+          err = "Usage: kotlinformat [--check] <path>..."
         )
       )
     )
@@ -294,5 +466,6 @@ class CliTest {
     const val UNFORMATTED = "val   range = 0..9\n"
     const val FORMATTED = "val range = 0 .. 9\n"
     const val TIGHT_RANGES = "val range = 0..9\n"
+    val DEEPLY_NESTED = "val x = ${"(".repeat(100_000)}1${")".repeat(100_000)}\n"
   }
 }

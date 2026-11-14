@@ -117,6 +117,48 @@ class KotlinFormatterTest {
   }
 
   @Test
+  fun `a byte order mark is dropped`() {
+    val sources = mapOf(
+      "before code" to "\uFEFFval a = 1\n",
+      "before indentation" to "\uFEFF  val a = 1\n",
+      "before a comment" to "\uFEFF// a\nval a = 1\n"
+    )
+
+    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+      mapOf(
+        "before code" to "val a = 1\n",
+        "before indentation" to "val a = 1\n",
+        "before a comment" to "// a\nval a = 1\n"
+      )
+    )
+  }
+
+  @Test
+  fun `syntax errors after a byte order mark are reported at their column without it`() {
+    val error = assertThrows<FormatException.SyntaxError> { formatter.format("\uFEFFfun f( {\n}\n") }
+
+    assertThat(error.message).isEqualTo("1:7: Expecting ')'")
+  }
+
+  @Test
+  fun `long operator chains format without running out of stack`() {
+    val operands = (0 until 3_000).map { "a$it" }
+    val sources = mapOf(
+      "+" to "val s = ${operands.joinToString(" + ")}\n",
+      "&&" to "val b = ${operands.joinToString(" && ")}\n",
+      "?:" to "val e = ${operands.joinToString(" ?: ")}\n"
+    )
+
+    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+      mapOf(
+        "+" to "val s = ${operands.joinToString(" +\n    ")}\n",
+        "&&" to "val b = ${operands.joinToString(" &&\n    ")}\n",
+        "?:" to "val e = ${operands.joinToString("\n  ?: ")}\n"
+      )
+    )
+  }
+
+  @Test
   fun `disabled rules do not run`() {
     KotlinFormatter(FormatConfig(disabledRules = setOf("sortImports"))).use { unsorted ->
       assertThat(unsorted.format("import b.B\nimport a.A\n\nval x = A(B)\n"))

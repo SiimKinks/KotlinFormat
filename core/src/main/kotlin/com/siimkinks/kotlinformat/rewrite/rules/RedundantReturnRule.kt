@@ -1,12 +1,12 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtFile
@@ -16,8 +16,8 @@ import org.jetbrains.kotlin.psi.KtReturnExpression
 internal object RedundantReturnRule : Rule {
   override val id = "redundantReturn"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtDeclarationWithBody::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtDeclarationWithBody>()
     .filterNot { it is KtFunctionLiteral }
     .mapNotNull(::edit)
 

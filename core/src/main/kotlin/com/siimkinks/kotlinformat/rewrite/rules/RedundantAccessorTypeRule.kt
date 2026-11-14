@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
@@ -19,8 +20,8 @@ import org.jetbrains.kotlin.psi.KtTypeReference
 internal object RedundantAccessorTypeRule : Rule {
   override val id = "redundantAccessorType"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtPropertyAccessor::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtPropertyAccessor>()
     .filter { skipReason(it) == null }
     .mapNotNull(::removedRange)
     .map {

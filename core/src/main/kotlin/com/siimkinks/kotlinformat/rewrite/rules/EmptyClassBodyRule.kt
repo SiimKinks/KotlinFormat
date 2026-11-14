@@ -1,9 +1,9 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtClassBody
 import org.jetbrains.kotlin.psi.KtFile
@@ -13,8 +13,8 @@ import org.jetbrains.kotlin.psi.KtObjectDeclaration
 internal object EmptyClassBodyRule : Rule {
   override val id = "emptyClassBody"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtClassBody::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtClassBody>()
     .mapNotNull(::edit)
 
   private fun edit(body: KtClassBody): TextEdit? {

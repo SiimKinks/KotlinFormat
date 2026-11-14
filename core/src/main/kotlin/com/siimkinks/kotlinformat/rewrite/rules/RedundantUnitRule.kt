@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.shadows
@@ -14,14 +15,18 @@ import org.jetbrains.kotlin.psi.KtReturnExpression
 internal object RedundantUnitRule : Rule {
   override val id = "redundantUnit"
 
-  override fun edits(file: KtFile): List<TextEdit> = when {
-    file.shadows(
+  override fun edits(file: KtFile): List<TextEdit> {
+    val edits = file
+      .elementsOfType<KtNamedFunction>()
+      .mapNotNull(::edit)
+    val shadowed = edits.isNotEmpty() && file.shadows(
       name = "Unit",
       fqName = "kotlin.Unit"
-    ) -> emptyList()
-    else -> PsiTreeUtil
-      .collectElementsOfType(file, KtNamedFunction::class.java)
-      .mapNotNull(::edit)
+    )
+    return when {
+      shadowed -> emptyList()
+      else -> edits
+    }
   }
 
   private fun edit(function: KtNamedFunction): TextEdit? {

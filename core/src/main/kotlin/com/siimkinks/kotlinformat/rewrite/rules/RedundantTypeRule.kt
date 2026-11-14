@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.TypeInference
 import com.siimkinks.kotlinformat.collapseWhitespace
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import java.math.BigInteger
@@ -42,8 +43,8 @@ internal class RedundantTypeRule(
 
   override fun edits(file: KtFile): List<TextEdit> {
     val shadowed = shadowedNames(file)
-    return PsiTreeUtil
-      .collectElementsOfType(file, KtCallableDeclaration::class.java)
+    return file
+      .elementsOfType<KtCallableDeclaration>()
       .flatMap {
         edits(
           declaration = it,
@@ -142,7 +143,7 @@ internal class RedundantTypeRule(
   private fun shadowedNames(file: KtFile): Set<String>? {
     val imports = file.importDirectives
     if (imports.any(KtImportDirective::isAllUnder)) return null
-    val functions = PsiTreeUtil.collectElementsOfType(file, KtNamedFunction::class.java)
+    val functions = file.elementsOfType<KtNamedFunction>()
     val declaredFunctions = functions.mapNotNull(KtNamedFunction::getName)
     val invokable = functions
       .filter { it.name == "invoke" && it.hasModifier(KtTokens.OPERATOR_KEYWORD) }

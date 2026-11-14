@@ -1,9 +1,9 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
@@ -23,8 +23,8 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 internal object RedundantWhenBracesRule : Rule {
   override val id = "redundantWhenBraces"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtWhenEntry::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtWhenEntry>()
     .flatMap(::edits)
 
   private fun edits(entry: KtWhenEntry): List<TextEdit> {

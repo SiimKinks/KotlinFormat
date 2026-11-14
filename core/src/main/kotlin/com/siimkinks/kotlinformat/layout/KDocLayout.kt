@@ -170,8 +170,17 @@ private fun multiLineKDoc(blocks: List<KDocBlock>): Doc {
 }
 
 private fun fill(paragraph: KDocBlock.Paragraph): Doc {
-  val parts = mutableListOf(text(" * ${paragraph.prefix}${paragraph.words.first()}"))
-  paragraph.words
+  val units = paragraph.words
+    .drop(1)
+    .fold(mutableListOf(paragraph.words.first())) { units, word ->
+      when {
+        word.startsBlock() -> units[units.lastIndex] = "${units.last()} $word"
+        else -> units += word
+      }
+      units
+    }
+  val parts = mutableListOf(text(" * ${paragraph.prefix}${units.first()}"))
+  units
     .drop(1)
     .forEach { word ->
       parts += Doc.IfFits(
@@ -183,6 +192,10 @@ private fun fill(paragraph: KDocBlock.Paragraph): Doc {
     }
   return Doc.Concat(parts)
 }
+
+private fun String.startsBlock() = startsWith("```") || startsWith("~~~") || first() in preformattedStarts ||
+  heading.containsMatchIn(this) || horizontalRule.matches(this) || tag.containsMatchIn(this) ||
+  listMarker.containsMatchIn("$this ")
 
 private fun words(text: String): List<String>? {
   val words = mutableListOf<String>()

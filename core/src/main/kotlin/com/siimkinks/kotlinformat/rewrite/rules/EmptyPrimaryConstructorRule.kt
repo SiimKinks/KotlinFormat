@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
@@ -32,8 +33,8 @@ internal object EmptyPrimaryConstructorRule : Rule {
     .map(KtKeywordToken::getValue)
     .toSet() + "constructor" + "("
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtClass::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtClass>()
     .mapNotNull(::edit)
 
   private fun edit(klass: KtClass): TextEdit? {

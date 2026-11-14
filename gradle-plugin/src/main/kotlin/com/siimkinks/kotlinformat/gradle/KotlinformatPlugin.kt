@@ -3,6 +3,7 @@ package com.siimkinks.kotlinformat.gradle
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.provider.Provider
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 import java.io.File
 
 /**
@@ -14,6 +15,7 @@ import java.io.File
  */
 public abstract class KotlinformatPlugin : Plugin<Project> {
   override fun apply(project: Project) {
+    project.pluginManager.apply(LifecycleBasePlugin::class.java)
     val directory = project.projectDir
     val configFile = findConfigFile(directory)
     val version = project.formatterVersion(configFile)
@@ -54,16 +56,7 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
         if (configFile != null) task.configFiles.from(configFile)
         task.formatterClasspath.from(formatter)
       }
-    project.afterEvaluate {
-      when {
-        "check" in tasks.names -> tasks.named("check") { it.dependsOn(check) }
-        else -> tasks.register("check") { task ->
-          task.group = "verification"
-          task.description = "Runs all checks."
-          task.dependsOn(check)
-        }
-      }
-    }
+    tasks.named(LifecycleBasePlugin.CHECK_TASK_NAME) { it.dependsOn(check) }
   }
 }
 
@@ -74,23 +67,23 @@ internal val pluginVersion = checkNotNull(KotlinformatPlugin::class.java.getReso
 private const val CONFIG_FILE = ".kotlinformat"
 private const val FORMATTER = "com.siimkinks.kotlinformat:kotlinformat-cli"
 
-private val requiredVersion = Regex("""(?m)^\s*version\s*=\s*(.+?)\s*$""")
+private val versionLine = Regex("""(?m)^\s*version\s*=\s*(.+?)\s*$""")
 
 private fun Project.formatterVersion(configFile: File?): Provider<String> = when (configFile) {
   null -> providers.provider { pluginVersion }
   else -> providers
     .fileContents(layout.projectDirectory.file(configFile.absolutePath))
     .asText
-    .map { config ->
-      requiredVersion
-        .find(config)
-        ?.groupValues
-        ?.get(1)
-    }
+    .map(::requiredVersion)
     .orElse(pluginVersion)
 }
 
-private tailrec fun findConfigFile(directory: File?): File? = when {
+internal fun requiredVersion(config: String): String? = versionLine
+  .find(config)
+  ?.groupValues
+  ?.get(1)
+
+internal tailrec fun findConfigFile(directory: File?): File? = when {
   directory == null -> null
   File(directory, CONFIG_FILE).isFile -> File(directory, CONFIG_FILE)
   File(directory, ".git").exists() -> null

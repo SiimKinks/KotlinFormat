@@ -1,8 +1,8 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -11,8 +11,8 @@ import org.jetbrains.kotlin.psi.KtFile
 internal object ClarifyingParenthesesRule : Rule {
   override val id = "clarifyingParentheses"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtBinaryExpression::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtBinaryExpression>()
     .filter { it.operationToken == KtTokens.OROR }
     .flatMap { listOfNotNull(it.left, it.right) }
     .filter { (it as? KtBinaryExpression)?.operationToken == KtTokens.ANDAND }

@@ -10,9 +10,9 @@ import kotlin.random.Random
 
 /**
  * Each `fixtures/<name>.input.kt` must format to `fixtures/<name>.expected.kt`, and likewise each `.input.kts` as a
- * script, with the default configuration unless [configs] gives the fixture another one. The expected file must be a
- * fixed point of the formatter, and must still be the output after its whitespace is perturbed outside verbatim
- * fallbacks and the lines that start anchored comments.
+ * script, with the options in `fixtures/<name>.kotlinformat` when there is one and the defaults otherwise. The expected
+ * file must be a fixed point of the formatter, and must still be the output after its whitespace is perturbed outside
+ * verbatim fallbacks and the lines that start anchored comments.
  */
 class FixtureTest {
   @TestFactory
@@ -25,7 +25,7 @@ class FixtureTest {
       .map { input ->
         val name = input.nameWithoutExtension.removeSuffix(INPUT_SUFFIX)
         val isScript = input.extension == "kts"
-        val formatter = formatter(name)
+        val formatter = formatter(File(directory, "$name$CONFIG_SUFFIX"))
         val expected = File(directory, "$name$EXPECTED_SUFFIX.${input.extension}")
         DynamicContainer.dynamicContainer(
           name,
@@ -99,15 +99,14 @@ class FixtureTest {
     private const val INPUT_SUFFIX = ".input"
     private const val EXPECTED_SUFFIX = ".expected"
     private const val PERTURBATIONS = 10
-    private val configs = mapOf(
-      "redundant-public" to FormatConfig(explicitApi = false),
-      "redundant-public-script" to FormatConfig(explicitApi = false),
-      "when-semicolons" to FormatConfig(disabledRules = setOf("redundantSemicolons"))
-    )
+    private const val CONFIG_SUFFIX = ".kotlinformat"
     private val formatters = mutableMapOf<FormatConfig, KotlinFormatter>()
 
-    private fun formatter(name: String): KotlinFormatter {
-      val config = configs[name] ?: FormatConfig()
+    private fun formatter(configFile: File): KotlinFormatter {
+      val config = when {
+        configFile.isFile -> ConfigFile.parse(configFile.readText()).config
+        else -> FormatConfig()
+      }
       return formatters.getOrPut(config) { KotlinFormatter(config) }
     }
 

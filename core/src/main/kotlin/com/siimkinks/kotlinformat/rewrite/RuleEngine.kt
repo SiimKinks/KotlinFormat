@@ -7,6 +7,12 @@ import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KotlinLexer
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtFile
+
+internal class Rewritten(
+  val text: String,
+  val file: KtFile
+)
 
 /** Runs rules in their fixed order, repeating whole passes until no rule produces an edit. */
 internal class RuleEngine(
@@ -14,7 +20,7 @@ internal class RuleEngine(
   private val rules: List<Rule>,
   private val maxPasses: Int = 10
 ) {
-  fun rewrite(source: String, isScript: Boolean): String {
+  fun rewrite(source: String, isScript: Boolean): Rewritten {
     val history = mutableListOf(firstLineDedent(source))
     var text = source.applyEdits(history.single())
     var file = try {
@@ -89,7 +95,12 @@ internal class RuleEngine(
         text = edited
         changed = true
       }
-      if (!changed) return text
+      if (!changed) {
+        return Rewritten(
+          text = text,
+          file = file
+        )
+      }
       pass++
     }
   }

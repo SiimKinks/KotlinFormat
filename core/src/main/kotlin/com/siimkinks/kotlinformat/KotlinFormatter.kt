@@ -30,32 +30,36 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
 
   internal fun formatWithDiagnostics(source: String, isScript: Boolean = false): FormatResult {
     val rewritten = ruleEngine.rewrite(
-      source = normalizeLineEndings(source),
+      source = normalize(source),
       isScript = isScript
     )
-    val rewrittenFile = parser.parse(
-      source = rewritten,
-      isScript = isScript
-    )
-    val builder = DocBuilder(
-      config = config,
-      file = rewrittenFile
-    )
-    val output = DocPrinter(maxWidth = config.maxLineLength).print(builder.build())
-    val difference = SyntaxEquivalence.firstDifference(
-      expected = rewrittenFile,
-      actual = parseOutput(
-        output = output,
+    var laidOutFile = rewritten.file
+    while (true) {
+      val builder = DocBuilder(
+        config = config,
+        file = laidOutFile
+      )
+      val printed = DocPrinter(maxWidth = config.maxLineLength).layout(builder.build())
+      val outputFile = parseOutput(
+        output = printed.text,
         isScript = isScript
       )
-    )
-    if (difference != null) throw FormatException.NonEquivalentOutput(difference)
-    return FormatResult(
-      output = output,
-      rewritten = rewritten,
-      fallbacks = builder.fallbacks,
-      anchoredComments = builder.anchoredComments
-    )
+      if (builder.braceGroups.any(printed::broke)) {
+        laidOutFile = outputFile
+        continue
+      }
+      val difference = SyntaxEquivalence.firstDifference(
+        expected = rewritten.file,
+        actual = outputFile
+      )
+      if (difference != null) throw FormatException.NonEquivalentOutput(difference)
+      return FormatResult(
+        output = printed.text,
+        rewritten = rewritten.text,
+        fallbacks = builder.fallbacks,
+        anchoredComments = builder.anchoredComments
+      )
+    }
   }
 
   override fun close() {
@@ -78,7 +82,8 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     )
   }
 
-  private fun normalizeLineEndings(source: String) = source
+  private fun normalize(source: String) = source
+    .removePrefix("\uFEFF")
     .replace("\r\n", "\n")
     .replace('\r', '\n')
 
@@ -90,7 +95,10 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
   }
 }
 
-/** [fallbacks] are the nodes emitted verbatim, as ranges in [rewritten]. */
+/**
+ * [fallbacks] are the nodes emitted verbatim, as ranges in the text the last layout pass read: [rewritten], unless
+ * layout added braces and laid out its own output again.
+ */
 internal data class FormatResult(
   val output: String,
   val rewritten: String,

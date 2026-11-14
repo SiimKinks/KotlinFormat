@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
@@ -13,8 +14,8 @@ import org.jetbrains.kotlin.psi.KtPrimaryConstructor
 internal object RedundantConstructorKeywordRule : Rule {
   override val id = "redundantConstructorKeyword"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtPrimaryConstructor::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtPrimaryConstructor>()
     .mapNotNull(::edit)
 
   private fun edit(constructor: KtPrimaryConstructor): TextEdit? {

@@ -1,11 +1,11 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.codeLeafAfter
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtFile
@@ -24,8 +24,8 @@ internal object EmptyAnnotationParenthesesRule : Rule {
 
   override fun edits(file: KtFile): List<TextEdit> {
     val text = file.text
-    return PsiTreeUtil
-      .collectElementsOfType(file, KtAnnotationEntry::class.java)
+    return file
+      .elementsOfType<KtAnnotationEntry>()
       .mapNotNull {
         edit(
           entry = it,

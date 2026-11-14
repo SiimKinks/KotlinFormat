@@ -7,9 +7,9 @@ import java.io.File
 import kotlin.time.measureTimedValue
 
 /**
- * Formats every Kotlin file under the directories in the `kotlinformat.corpus` system property and checks that the
- * formatter neither fails nor changes program structure, and that its output is a fixed point. Run with
- * `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]`.
+ * Formats every Kotlin file under the directories in the `kotlinformat.corpus` system property, with the default
+ * options and again at a narrow width, and checks that the formatter neither fails nor changes program structure, and
+ * that its output is a fixed point. Run with `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]`.
  */
 @Tag("corpus")
 @EnabledIfSystemProperty(named = "kotlinformat.corpus", matches = ".+")
@@ -31,29 +31,34 @@ class CorpusTest {
     val fallbackCounts = mutableMapOf<String, Int>()
     var unparseable = 0
     var formattedBytes = 0L
-    val (_, duration) = measureTimedValue {
-      KotlinFormatter().use { formatter ->
-        for (file in files) {
-          val isScript = file.extension == "kts"
-          try {
-            val result = formatter.formatWithDiagnostics(
-              source = file.readText(),
-              isScript = isScript
-            )
-            formattedBytes += result.output.length
-            result.fallbacks.forEach { fallbackCounts.merge(it.elementType, 1, Int::plus) }
-            val second = formatter.format(
-              source = result.output,
-              isScript = isScript
-            )
-            if (second != result.output) failures += "${file.path}: not idempotent"
-          } catch (_: FormatException.SyntaxError) {
-            unparseable++
-          } catch (e: Exception) {
-            failures += "${file.path}: ${e.javaClass.simpleName}: ${e.message}"
+    val durations = configs.map { (label, config) ->
+      val (_, duration) = measureTimedValue {
+        KotlinFormatter(config).use { formatter ->
+          for (file in files) {
+            val isScript = file.extension == "kts"
+            try {
+              val result = formatter.formatWithDiagnostics(
+                source = file.readText(),
+                isScript = isScript
+              )
+              if (config == FormatConfig()) {
+                formattedBytes += result.output.length
+                result.fallbacks.forEach { fallbackCounts.merge(it.elementType, 1, Int::plus) }
+              }
+              val second = formatter.format(
+                source = result.output,
+                isScript = isScript
+              )
+              if (second != result.output) failures += "$label: ${file.path}: not idempotent"
+            } catch (_: FormatException.SyntaxError) {
+              if (config == FormatConfig()) unparseable++
+            } catch (e: Exception) {
+              failures += "$label: ${file.path}: ${e.javaClass.simpleName}: ${e.message}"
+            }
           }
         }
       }
+      "$label in $duration"
     }
     val topFallbacks = fallbackCounts.entries
       .sortedByDescending { it.value }
@@ -61,7 +66,8 @@ class CorpusTest {
       .joinToString("\n") { "  ${it.key}: ${it.value}" }
     println(
       """
-      |Corpus: ${files.size} files, ${formattedBytes / 1024} KiB in $duration (unparseable: $unparseable)
+      |Corpus: ${files.size} files, ${formattedBytes / 1024} KiB (unparseable: $unparseable)
+      |Passes: ${durations.joinToString()}
       |Failures: ${failures.size}
       |${failures.take(MAX_REPORTED_FAILURES).joinToString("\n")}
       |Most common verbatim fallbacks:
@@ -73,5 +79,9 @@ class CorpusTest {
 
   private companion object {
     const val MAX_REPORTED_FAILURES = 30
+    val configs = listOf(
+      "default options" to FormatConfig(),
+      "maxLineLength = 60" to FormatConfig(maxLineLength = 60)
+    )
   }
 }

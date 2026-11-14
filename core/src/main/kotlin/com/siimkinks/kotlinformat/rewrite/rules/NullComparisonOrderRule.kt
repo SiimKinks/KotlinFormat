@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.codeLeafAfter
@@ -12,7 +13,6 @@ import com.siimkinks.kotlinformat.rewrite.wordSeparator
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.tree.TokenSet
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtBinaryExpression
@@ -41,8 +41,8 @@ internal object NullComparisonOrderRule : Rule {
     KtTokens.TRY_KEYWORD
   )
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtBinaryExpression::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtBinaryExpression>()
     .flatMap { edits(comparison = it, text = file.text) }
 
   private fun edits(comparison: KtBinaryExpression, text: String): List<TextEdit> {

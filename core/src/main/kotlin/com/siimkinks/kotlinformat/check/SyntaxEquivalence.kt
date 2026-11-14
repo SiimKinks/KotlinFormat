@@ -33,50 +33,75 @@ internal object SyntaxEquivalence {
     val result = mutableListOf<String>()
     val annotationComments = mutableListOf<String>()
     val pooled = HashSet<ASTNode>()
-    fun visit(node: ASTNode) {
+    val pending = ArrayDeque<Any>()
+    pending.addLast(root)
+    while (pending.isNotEmpty()) {
+      val node = when (val next = pending.removeLast()) {
+        is String -> {
+          result += next
+          continue
+        }
+        else -> next as ASTNode
+      }
       val type = node.elementType
       val braced = node.bracedBranchStatement()
       val chainComments = node.ifChainComments()
       pooled += chainComments
-      when {
-        node in pooled && chainComments.isEmpty() -> Unit
-        braced != null -> {
-          generateSequence(node.firstChildNode, ASTNode::getTreeNext)
-            .filter(ASTNode::isCommentNextToAnnotation)
-            .forEach(::visit)
-          visit(braced)
+      chainComments
+        .map(ASTNode::commentKey)
+        .sortedDescending()
+        .forEach(pending::addLast)
+      val children = when {
+        node in pooled && chainComments.isEmpty() -> emptyList()
+        braced != null -> node
+          .childNodes()
+          .filter(ASTNode::isCommentNextToAnnotation)
+          .toList() + braced
+        type == TokenType.WHITE_SPACE || node.isTrailingComma() -> emptyList()
+        node.isCommentNextToAnnotation() -> {
+          annotationComments += node.text.trim().collapseWhitespace()
+          emptyList()
         }
-        type == TokenType.WHITE_SPACE || node.isTrailingComma() -> Unit
-        node.isCommentNextToAnnotation() -> annotationComments += node.text.trim().collapseWhitespace()
-        type in KtTokens.COMMENTS -> result += node.commentKey()
+        type in KtTokens.COMMENTS -> {
+          result += node.commentKey()
+          emptyList()
+        }
         node.rawStringTrim() != null -> {
           result += "$type(${node.trimmedValue()}"
-          generateSequence(node.firstChildNode, ASTNode::getTreeNext)
+          node
+            .childNodes()
             .filter { it.elementType != KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY }
-            .forEach(::visit)
-          result += ")"
+            .toList() + ")"
         }
-        node.firstChildNode == null -> result += "$type:${node.text}"
+        node.firstChildNode == null -> {
+          result += "$type:${node.text}"
+          emptyList()
+        }
         else -> {
           result += "$type("
           val deferred = mutableListOf<ASTNode>()
-          var child = node.firstChildNode
-          while (child != null) {
-            when {
-              child.isCommentBeforeLogicalOperator() -> deferred += child
-              else -> visit(child)
+          node
+            .childNodes()
+            .flatMap { child ->
+              val visited = when {
+                child.isCommentBeforeLogicalOperator() -> {
+                  deferred += child
+                  emptyList()
+                }
+                else -> listOf(child)
+              }
+              when (child.elementType) {
+                KtNodeTypes.OPERATION_REFERENCE -> visited + deferred
+                else -> visited
+              }
             }
-            if (child.elementType == KtNodeTypes.OPERATION_REFERENCE) deferred.forEach(::visit)
-            child = child.treeNext
-          }
-          result += ")"
+            .toList() + ")"
         }
       }
-      result += chainComments
-        .map(ASTNode::commentKey)
-        .sorted()
+      children
+        .asReversed()
+        .forEach(pending::addLast)
     }
-    visit(root)
     return result + annotationComments.sorted()
   }
 }

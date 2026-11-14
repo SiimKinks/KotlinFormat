@@ -1,5 +1,6 @@
 package com.siimkinks.kotlinformat.rewrite
 
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.parse.leaves
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
@@ -122,8 +123,8 @@ internal fun KtExpression.isClosedOnTheRight(): Boolean = when (this) {
 }
 
 internal fun KtFile.shadows(name: String, fqName: String): Boolean {
-  val declares = PsiTreeUtil
-    .collectElementsOfType(this, KtNamedDeclaration::class.java)
+  val declares = this
+    .elementsOfType<KtNamedDeclaration>()
     .any { it.name == name && (it is KtClassOrObject || it is KtTypeAlias || it is KtTypeParameter) }
   val imports = importDirectives.any {
     it.importedName?.asString() == name && it.importedFqName?.asString() != fqName

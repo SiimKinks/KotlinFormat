@@ -1,9 +1,9 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -18,8 +18,8 @@ import org.jetbrains.kotlin.psi.KtReturnExpression
 internal object ExpressionBodyRule : Rule {
   override val id = "expressionBody"
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtDeclarationWithBody::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtDeclarationWithBody>()
     .filter(::hasExplicitType)
     .mapNotNull(::edit)
 

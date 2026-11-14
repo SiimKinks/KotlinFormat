@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
@@ -46,8 +47,8 @@ internal object RedundantAccessorRule : Rule {
     KtTokens.MINUSMINUS
   )
 
-  override fun edits(file: KtFile): List<TextEdit> = PsiTreeUtil
-    .collectElementsOfType(file, KtProperty::class.java)
+  override fun edits(file: KtFile): List<TextEdit> = file
+    .elementsOfType<KtProperty>()
     .flatMap { property ->
       removalEdits(
         property = property,

@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.codeLeafAfter
@@ -10,7 +11,6 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtDeclaration
@@ -29,27 +29,30 @@ internal object RedundantAnyBoundRule : Rule {
   override val id = "redundantAnyBound"
 
   override fun edits(file: KtFile): List<TextEdit> {
-    val bounds = setOfNotNull(
-      "Any?".takeUnless {
-        file.shadows(
-          name = "Any",
-          fqName = "kotlin.Any"
-        )
-      },
-      "kotlin.Any?".takeUnless {
-        file.shadows(
-          name = "kotlin",
-          fqName = "kotlin"
-        )
-      }
-    )
-    if (bounds.isEmpty()) return emptyList()
-    return PsiTreeUtil
-      .collectElementsOfType(file, KtTypeParameterListOwner::class.java)
+    val anyShadowed by lazy {
+      file.shadows(
+        name = "Any",
+        fqName = "kotlin.Any"
+      )
+    }
+    val kotlinShadowed by lazy {
+      file.shadows(
+        name = "kotlin",
+        fqName = "kotlin"
+      )
+    }
+    return file
+      .elementsOfType<KtTypeParameterListOwner>()
       .flatMap { owner ->
         edits(
           owner = owner,
-          isNullableAny = { it.text.filterNot { c -> c.isWhitespace() || c == '(' || c == ')' } in bounds }
+          isNullableAny = {
+            when (it.text.filterNot { c -> c.isWhitespace() || c == '(' || c == ')' }) {
+              "Any?" -> !anyShadowed
+              "kotlin.Any?" -> !kotlinShadowed
+              else -> false
+            }
+          }
         )
       }
   }

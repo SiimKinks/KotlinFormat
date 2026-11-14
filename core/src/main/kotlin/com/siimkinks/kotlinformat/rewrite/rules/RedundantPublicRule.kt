@@ -1,5 +1,6 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
+import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
@@ -34,8 +35,8 @@ internal object RedundantPublicRule : Rule {
   )
 
   override fun edits(file: KtFile): List<TextEdit> {
-    val (emptied, keywords) = PsiTreeUtil
-      .collectElementsOfType(file, KtModifierList::class.java)
+    val (emptied, keywords) = file
+      .elementsOfType<KtModifierList>()
       .mapNotNull(::removableKeyword)
       .partition { it.emptiesAccessor() }
     val accessorEdits = emptied

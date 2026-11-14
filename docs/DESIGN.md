@@ -10,14 +10,17 @@ reference for what the formatter does and why. Change it in the same commit as a
   one) and comment placement, which has one exception: see [Comments](#comments). The indentation of a block
   comment's continuation lines relative to the line the comment starts on counts as comment content, not whitespace.
 - There are no hidden inputs: no locale-sensitive string operations, no hash-ordered iteration, no dependence on file
-  order or threads. Output uses `\n` line endings and ends with a single newline.
+  order or threads. Output uses `\n` line endings and ends with a single newline. A UTF-8 byte order mark at the
+  start of the input is dropped, like `\r\n` line endings: neither is code, and the Kotlin compiler reads the file the
+  same without them. Positions in error messages count columns without it.
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
   `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
   lambda changes meaning.
 - Layout changes only whitespace outside string literals, with one exception: an `if` that doesn't fit on one line gets
   braces around every branch. Braces already in the input stay, so a braced branch is laid out as a block even when it
-  would fit. Inside a raw string, layout changes only indentation that `.trimIndent()` or `.trimMargin()` removes, so
-  the string's value stays the same (see [Strings](#strings)).
+  would fit. Braces that layout adds count as if the input had them, so the output is a fixed point and is the same as
+  for the input with those braces. Inside a raw string, layout changes only indentation that `.trimIndent()` or
+  `.trimMargin()` removes, so the string's value stays the same (see [Strings](#strings)).
 
 ## Pipeline
 
@@ -30,7 +33,10 @@ reference for what the formatter does and why. Change it in the same commit as a
    passes repeat until no rule makes an edit. Rules see the tree, not whitespace, and make no edits on their own
    output.
 3. **Lay out** by converting the tree into a Wadler/Oppen-style document of text, groups, indents and possible line
-   breaks, then printing it within the line width. The original whitespace is ignored.
+   breaks, then printing it within the line width. The original whitespace is ignored. Whether an `if` gets braces is
+   only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a
+   property gets blank lines around it. So when printing adds braces, the output is laid out again, until a pass adds
+   none.
 4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace.
 
 ### Safety checks
@@ -874,30 +880,37 @@ fun retry(
 ) {}
 ```
 
-A function's parameters break before the call its expression body starts with. When that call's arguments or trailing
-lambda, laid out flat up to the lambda's first statement, wouldn't fit on the signature line, the parameter list breaks
-first, and the call then breaks only if it still doesn't fit after `)`. This only happens when the signature line up to
-and including the call's `(` or `{` is longer than 65 characters, not counting indentation, so short signatures stay
-whole. Arguments that break anyway, such as more than one named argument, don't count. When the expression body is a
-chain that puts every link on its own line, the parameters break whenever its first line, up to the end of the receiver,
-is longer than 65 characters. A chain body that breaks only because it doesn't fit on the signature line follows the
-same rule when its receiver fits on that line: the parameter list breaks first, and the chain then follows its own rules
-after `)`. A call or chain body wrapped in `as`, `as?` or a final `!!` follows the rule of the call or chain it wraps,
-so `= repository.loadProfile(identifier, forceRefresh) as T` breaks the parameters exactly where the call alone would. A
-parenthesized body, such as `(x.y() as T)!!`, is not unwrapped. A block body always breaks, so a function with one
-breaks its parameters whenever its first line, up to and including `{`, is longer than 65 characters, and so does a
-function with a `when` or `try` expression body. The same goes for a chain whose receiver always spans lines: a `when`
-or `try`, an `if` with block branches, an object literal, or a call whose trailing lambda always breaks, such as
-`flow {` with a body that does work. Only the first line up to and including the receiver's `{` counts, whatever links
-follow the `}`. Each of these counts the first line as it is printed with the parameters on it, including the `(` or `{`
-it ends with, so a block body, a `when` body, a call with arguments and a call with a trailing lambda all keep their
-parameters on a first line of 65 characters and break them on one of 66. An expression body that is an operator
-expression, such as `==`, `&&` or `?:`, breaks the parameters first when it doesn't fit flat after a signature longer
-than 65 characters up to and including `=`, even if it still breaks after `)`. One with an operand that always spans
-lines, such as `state.list ?: when (state) {`, never fits flat. An `&&` or `||` body then breaks after every `&&` and
-`||`. A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up to its `->`, because the
-function has no parameters to break or the line is too long even after `)`, moves to the next line at the continuation
-indent, like a [property initializer](#properties). Type parameters stay on one line when that makes it fit.
+A function's parameters break before the call its expression body starts with, and before other bodies that span
+lines:
+
+- **Call body.** When that call's arguments or trailing lambda, laid out flat up to the lambda's first statement,
+  wouldn't fit on the signature line, the parameter list breaks first, and the call then breaks only if it still
+  doesn't fit after `)`. This only happens when the signature line up to and including the call's `(` or `{` is longer
+  than 65 characters, not counting indentation, so short signatures stay whole. Arguments that break anyway, such as
+  more than one named argument, don't count.
+- **Chain body.** When the expression body is a chain that puts every link on its own line, the parameters break
+  whenever its first line, up to the end of the receiver, is longer than 65 characters. A chain body that breaks only
+  because it doesn't fit on the signature line follows the same rule when its receiver fits on that line: the
+  parameter list breaks first, and the chain then follows its own rules after `)`.
+- **Wrapped body.** A call or chain body wrapped in `as`, `as?` or a final `!!` follows the rule of the call or chain
+  it wraps, so `= repository.loadProfile(identifier, forceRefresh) as T` breaks the parameters exactly where the call
+  alone would. A parenthesized body, such as `(x.y() as T)!!`, is not unwrapped.
+- **Body that always breaks.** A block body always breaks, so a function with one breaks its parameters whenever its
+  first line, up to and including `{`, is longer than 65 characters, and so does a function with a `when` or `try`
+  expression body. The same goes for a chain whose receiver always spans lines: a `when` or `try`, an `if` with block
+  branches, an object literal, or a call whose trailing lambda always breaks, such as `flow {` with a body that does
+  work. Only the first line up to and including the receiver's `{` counts, whatever links follow the `}`.
+- **Measuring the first line.** Each of these counts the first line as it is printed with the parameters on it,
+  including the `(` or `{` it ends with, so a block body, a `when` body, a call with arguments and a call with a
+  trailing lambda all keep their parameters on a first line of 65 characters and break them on one of 66.
+- **Operator body.** An expression body that is an operator expression, such as `==`, `&&` or `?:`, breaks the
+  parameters first when it doesn't fit flat after a signature longer than 65 characters up to and including `=`, even
+  if it still breaks after `)`. One with an operand that always spans lines, such as `state.list ?: when (state) {`,
+  never fits flat. An `&&` or `||` body then breaks after every `&&` and `||`.
+- **Body that still doesn't fit.** A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up
+  to its `->`, because the function has no parameters to break or the line is too long even after `)`, moves to the
+  next line at the continuation indent, like a [property initializer](#properties).
+- **Type parameters** stay on one line when that makes it fit.
 
 ```kotlin
 public override fun matchesSafely(
@@ -1710,7 +1723,9 @@ val until = (0 ..< count).toList()
 An `if` stays on one line when it fits, braces included only if the input has them: `if (!iterator.hasNext()) return
 null`, `if (value == 1) expect(2) else expect(4)`. Otherwise every branch gets braces, the whole `else if` chain
 together, with `} else {` and `} else if (…) {` on the closing brace's line. An `if` used as a value keeps `if` on the
-line of `=` or `return`.
+line of `=` or `return`. Added braces count like braces in the input for every other layout rule: a property whose
+`if` gets braces always spans lines, and a chain link with such an `if` argument always breaks, so
+`verify(view).attach(` stays together when its `if` argument gets braces.
 
 A condition that doesn't fit breaks inside its parentheses, with `(` ending the `if` line and `) {` starting the line
 after the condition, and an `&&` or `||` condition puts every operand on its own line. A chain condition does the
@@ -2137,7 +2152,9 @@ A KDoc that starts its line is laid out from its Markdown content, so its line b
   with every line in between starting with ` * `. Text after `/**` moves to the next line, and lines without `*` get
   one, keeping indentation beyond their common indent.
 - Paragraphs are filled to the line width, with repeated spaces collapsed outside code spans. Code spans are never
-  split. A word longer than the width, such as a URL, gets a line of its own.
+  split. A word longer than the width, such as a URL, gets a line of its own. A word that would be read as the start
+  of another block if it started a line, such as `@Provides`, `-`, `1.`, `#`, `>`, `|` or a fence, stays on the line
+  of the word before it, so filling never turns text into a tag, list item, heading, quote, table or code block.
 - List items (`-`, `*`, `+`, `1.`, `1)`) start a new line and continue with a hanging indent under their text.
 - Each block tag (`@param`, `@return`, …) starts a new line and continues without indent. The first tag is preceded
   by a blank line. Tags are never reordered.
@@ -2276,15 +2293,37 @@ exclude = vendor, **/fixtures/*.input.kt
 - An unknown option, an invalid value, an unknown rule id or an option set twice is an error, reported with the
   file and line. Nothing is formatted until every config file involved is valid.
 
-`ConfigFile` in `core` parses and finds these files. The CLI applies them per file and reads stdin with the one for
-the current directory. The Gradle plugin runs the CLI on the root project's directory, so it applies them the same
+`ConfigFile` in `core` parses and finds these files. The CLI applies them per file, and to stdin as described below.
+The Gradle plugin runs the CLI on the root project's directory, so it applies them the same
 way. It resolves the formatter at the `version` of the file that applies to that directory, or at its own version
 when there is none, so changing `version` is all it takes to move a Gradle build to another formatter version.
+
+### Command line
+
+- `kotlinformat <path>...` formats files in place, and `--check` only lists those that need formatting. Directories
+  are searched recursively, skipping hidden and `build` directories.
+- `kotlinformat -` formats stdin to stdout as a `.kt` file with the config file for the current directory.
+  `--stdin-name <path>` formats it as the file at that path, which need not exist: a `.kts` path is formatted as a
+  script, the config file for that path applies, and errors name that path instead of `<stdin>`. When the config
+  file excludes the path, by `exclude` or `formatScripts = false`, stdin is printed unchanged and the exit status is
+  `0`, so an editor or hook can pass every buffer and get the project's choice.
+- Files are formatted in parallel, one formatter per worker thread, since a formatter is not thread-safe. Results are
+  reported in path order, so the output, the files written and the exit status are the same as formatting the files
+  one by one. Formatting, also of stdin, always runs on worker threads with a fixed 16 MiB stack, so whether a deeply
+  nested file formats doesn't depend on the number of workers or the JVM's default stack size.
+- A file the formatter fails on, with a `FormatException` or any other error such as a stack overflow, is reported
+  with its path and left unchanged, and the other files are still formatted. Exit status `0` means success, `1` means
+  that `--check` found files that need formatting and nothing failed, and `2` means a usage or config error or a
+  file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1` as
+  "needs formatting" can't mistake a crash for it.
 
 ## Testing
 
 - **Fixtures** in `core/src/test/resources/fixtures`: each `<name>.input.kt` must format to `<name>.expected.kt`, the
   expected file must be unchanged by formatting, and it must still format to itself after its whitespace is randomly
-  perturbed outside fallbacks and the indentation of lines that start block comments keeping their shape.
-- **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories
-  and fails on any error, structure change or non-idempotent output.
+  perturbed outside fallbacks and the indentation of lines that start block comments keeping their shape. A
+  `<name>.kotlinformat` file next to a fixture sets its options, in the format of a [config file](#config-file).
+- **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories,
+  with the default options and again with `maxLineLength = 60`, and fails on any error, structure change or
+  non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
+  layout decisions that don't survive a second pass.
