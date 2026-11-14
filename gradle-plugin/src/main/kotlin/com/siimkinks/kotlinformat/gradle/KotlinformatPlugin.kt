@@ -1,0 +1,98 @@
+package com.siimkinks.kotlinformat.gradle
+
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.provider.Provider
+import java.io.File
+
+/**
+ * Adds `kotlinformat`, which formats every Kotlin file under the project directory, and `kotlinformatCheck`, which
+ * fails when one of them is not formatted. `check` depends on `kotlinformatCheck`. Apply it to the root project.
+ *
+ * The formatter comes from the `kotlinformat` configuration. Unless the build declares a dependency there, it is the
+ * version the project's `.kotlinformat` file requires, or else the version of this plugin.
+ */
+public abstract class KotlinformatPlugin : Plugin<Project> {
+  override fun apply(project: Project) {
+    val directory = project.projectDir
+    val configFile = findConfigFile(directory)
+    val version = project.formatterVersion(configFile)
+    val formatter = project.configurations.create("kotlinformat") { configuration ->
+      configuration.description = "The formatter that the kotlinformat tasks run."
+      configuration.isCanBeConsumed = false
+      configuration.defaultDependencies { dependencies ->
+        dependencies.add(project.dependencies.create("$FORMATTER:${version.get()}"))
+      }
+    }
+    val sources = project.fileTree(directory) { tree ->
+      tree.include("**/*.kt", "**/*.kts")
+      tree.exclude("**/build/**", "**/.*/**/*")
+    }
+    val configFiles = project.fileTree(directory) { tree ->
+      tree.include("**/$CONFIG_FILE")
+      tree.exclude("**/build/**")
+    }
+
+    val tasks = project.tasks
+    val format = tasks.register("kotlinformat", KotlinformatTask::class.java) { task ->
+      task.group = "formatting"
+      task.description = "Formats every Kotlin file under the project directory."
+    }
+    val check = tasks.register("kotlinformatCheck", KotlinformatCheckTask::class.java) { task ->
+      task.group = "verification"
+      task.description = "Fails if a Kotlin file under the project directory is not formatted."
+      task.formatTask.set(project.absoluteProjectPath(format.name))
+      task.report.set(project.layout.buildDirectory.file("reports/kotlinformat/check.txt"))
+      task.mustRunAfter(format)
+    }
+    tasks
+      .withType(AbstractKotlinformatTask::class.java)
+      .configureEach { task ->
+        task.directory.set(directory)
+        task.sources.from(sources)
+        task.configFiles.from(configFiles)
+        if (configFile != null) task.configFiles.from(configFile)
+        task.formatterClasspath.from(formatter)
+      }
+    project.afterEvaluate {
+      when {
+        "check" in tasks.names -> tasks.named("check") { it.dependsOn(check) }
+        else -> tasks.register("check") { task ->
+          task.group = "verification"
+          task.description = "Runs all checks."
+          task.dependsOn(check)
+        }
+      }
+    }
+  }
+}
+
+internal val pluginVersion = checkNotNull(KotlinformatPlugin::class.java.getResource("version.txt"))
+  .readText()
+  .trim()
+
+private const val CONFIG_FILE = ".kotlinformat"
+private const val FORMATTER = "com.siimkinks.kotlinformat:kotlinformat-cli"
+
+private val requiredVersion = Regex("""(?m)^\s*version\s*=\s*(.+?)\s*$""")
+
+private fun Project.formatterVersion(configFile: File?): Provider<String> = when (configFile) {
+  null -> providers.provider { pluginVersion }
+  else -> providers
+    .fileContents(layout.projectDirectory.file(configFile.absolutePath))
+    .asText
+    .map { config ->
+      requiredVersion
+        .find(config)
+        ?.groupValues
+        ?.get(1)
+    }
+    .orElse(pluginVersion)
+}
+
+private tailrec fun findConfigFile(directory: File?): File? = when {
+  directory == null -> null
+  File(directory, CONFIG_FILE).isFile -> File(directory, CONFIG_FILE)
+  File(directory, ".git").exists() -> null
+  else -> findConfigFile(directory.parentFile)
+}

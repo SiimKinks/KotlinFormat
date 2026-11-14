@@ -113,12 +113,10 @@ internal class RedundantTypeRule(
     val typePath = type.text
       .substringBefore('<')
       .collapseWhitespace()
-    val createsDeclaredType = calledPath == typePath ||
-      expression !is KtDotQualifiedExpression && collectionFactories[name] == typePath
-    if (!createsDeclaredType) return null
+    val isFactory = expression !is KtDotQualifiedExpression && collectionFactories[name] == typePath
+    if (calledPath != typePath && !isFactory) return null
     val declaredArguments = type.typeArgumentList?.text?.collapseWhitespace()
     val callArguments = call.typeArgumentList?.text?.collapseWhitespace()
-    val isFactory = expression !is KtDotQualifiedExpression && collectionFactories[name] == typePath
     val elementsInferExactly = isFactory && callArguments == null && argumentsInfer(
       call = call,
       elementTypes = type.typeArguments.map { it.text.collapseWhitespace() },
@@ -144,11 +142,9 @@ internal class RedundantTypeRule(
   private fun shadowedNames(file: KtFile): Set<String>? {
     val imports = file.importDirectives
     if (imports.any(KtImportDirective::isAllUnder)) return null
-    val declaredFunctions = PsiTreeUtil
-      .collectElementsOfType(file, KtNamedFunction::class.java)
-      .mapNotNull(KtNamedFunction::getName)
-    val invokable = PsiTreeUtil
-      .collectElementsOfType(file, KtNamedFunction::class.java)
+    val functions = PsiTreeUtil.collectElementsOfType(file, KtNamedFunction::class.java)
+    val declaredFunctions = functions.mapNotNull(KtNamedFunction::getName)
+    val invokable = functions
       .filter { it.name == "invoke" && it.hasModifier(KtTokens.OPERATOR_KEYWORD) }
       .mapNotNull { PsiTreeUtil.getParentOfType(it, KtClass::class.java)?.name }
     val importedFunctions = imports
@@ -162,7 +158,7 @@ internal class RedundantTypeRule(
     is KtNamedFunction -> declaration.bodyExpression?.takeUnless { declaration.hasBlockBody() }
     is KtProperty -> when {
       declaration.hasDelegate() || declaration.fieldDeclaration != null -> null
-      declaration.getter?.returnTypeReference != null -> null
+      declaration.getter?.typeReference != null -> null
       declaration.initializer != null -> declaration.initializer
       declaration.isVar -> null
       else -> declaration.getter
@@ -191,8 +187,7 @@ internal class RedundantTypeRule(
     val refersToItself = PsiTreeUtil
       .collectElementsOfType(expression, KtNameReferenceExpression::class.java)
       .any { it.getReferencedName() == name }
-    if (refersToItself) return false
-    return isSelfTyped(expression)
+    return !refersToItself && isSelfTyped(expression)
   }
 
   /** Calls with arguments, chains ending in one, and references: expressions not typed by what they are assigned to. */

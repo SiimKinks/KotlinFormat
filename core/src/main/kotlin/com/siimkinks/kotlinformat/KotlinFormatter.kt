@@ -81,6 +81,13 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
   private fun normalizeLineEndings(source: String) = source
     .replace("\r\n", "\n")
     .replace('\r', '\n')
+
+  public companion object {
+    /** The formatter version. Output can differ between versions, so a `.kotlinformat` file can require one. */
+    public val VERSION: String = checkNotNull(KotlinFormatter::class.java.getResource("version.txt"))
+      .readText()
+      .trim()
+  }
 }
 
 /** [fallbacks] are the nodes emitted verbatim, as ranges in [rewritten]. */

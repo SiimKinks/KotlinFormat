@@ -140,8 +140,8 @@ internal object RedundantAccessorRule : Rule {
         "inline or external accessor"
       accessor.contractDescription != null -> "contract"
       accessor.isGetter && !property.isVar && !property.isOpenMember(owner) -> "val getter"
-      accessor.isGetter && accessor.returnTypeReference != null &&
-        !accessor.returnTypeReference.sameTypeAs(property.typeReference) -> "getter type"
+      accessor.isGetter && accessor.typeReference != null &&
+        !accessor.typeReference.sameTypeAs(property.typeReference) -> "getter type"
       accessor.isSetter && accessor.parameter?.modifierList != null -> "setter parameter modifiers"
       accessor.isSetter && property.initializer == null -> "setter without initializer"
       accessor.isSetter && !accessor.hasRedundantParameterType() -> "setter type may differ in annotations"
@@ -152,16 +152,11 @@ internal object RedundantAccessorRule : Rule {
   private fun tokenReason(accessor: KtPropertyAccessor, whole: Boolean): String? {
     val property = accessor.property
     val next = property.accessors.getOrNull(property.accessors.indexOf(accessor) + 1)
-    val checked = when {
-      !whole -> TextRange(
-        accessor.namePlaceholder.textRange.endOffset,
-        next?.textRange?.startOffset ?: accessor.textRange.endOffset
-      )
-      else -> TextRange(
-        accessor.codeBefore().textRange.endOffset,
-        next?.textRange?.startOffset ?: accessor.textRange.endOffset
-      )
+    val before = when {
+      whole -> accessor.codeBefore()
+      else -> accessor.namePlaceholder
     }
+    val checked = TextRange(before.textRange.endOffset, next?.textRange?.startOffset ?: accessor.textRange.endOffset)
     return when {
       property.node.comments().any { checked.intersects(it.textRange) } -> "comment"
       property.joinsNext() -> "next statement could join"
@@ -207,7 +202,7 @@ internal object RedundantAccessorRule : Rule {
 }
 
 internal fun KtPropertyAccessor.isBodyless() = bodyExpression == null && parameterList == null &&
-  returnTypeReference == null
+  typeReference == null
 
 private fun PsiElement.isCode() = this !is PsiWhiteSpace && textLength > 0 &&
   PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null

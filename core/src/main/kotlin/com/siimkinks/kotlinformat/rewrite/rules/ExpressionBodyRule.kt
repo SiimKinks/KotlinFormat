@@ -26,7 +26,7 @@ internal object ExpressionBodyRule : Rule {
   private fun hasExplicitType(declaration: KtDeclarationWithBody) = when (declaration) {
     is KtNamedFunction -> declaration.typeReference != null
     is KtPropertyAccessor -> declaration.isGetter &&
-      (declaration.returnTypeReference != null || (declaration.parent as? KtProperty)?.typeReference != null)
+      (declaration.typeReference != null || (declaration.parent as? KtProperty)?.typeReference != null)
     else -> false
   }
 

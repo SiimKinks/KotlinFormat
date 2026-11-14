@@ -1,5 +1,6 @@
 plugins {
   alias(libs.plugins.kotlin.jvm)
+  `maven-publish`
 }
 
 kotlin {
@@ -28,7 +29,7 @@ tasks.test {
   }
 }
 
-val corpusTest by tasks.registering(Test::class) {
+tasks.register<Test>("corpusTest") {
   description = "Formats an external corpus: ./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]"
   group = "verification"
   testClassesDirs = sourceSets.test.get().output.classesDirs

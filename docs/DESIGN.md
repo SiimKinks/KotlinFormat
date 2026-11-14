@@ -2240,7 +2240,46 @@ or fences left open, and KDoc after code on the same line.
 | `explicitApi` | `true` | Public and protected declarations keep their declared types, and `public` modifiers stay |
 | `disabledRules` | empty | Rule ids to skip |
 
-Every option changes the output in a fixed way. No option preserves the input's layout.
+Every option changes the output in a fixed way. No option preserves the input's layout, and no comment turns
+formatting off for part of a file.
+
+### Config file
+
+A project sets its options in a `.kotlinformat` file, which every way of running the formatter reads, so that the
+command line, the build and the editor produce the same output. Without a file the defaults apply.
+
+```
+# .kotlinformat
+version = 1.0.0
+maxLineLength = 100
+typeInference = EXPRESSIONS
+disabledRules = sortImports, expressionBody
+formatScripts = false
+exclude = vendor, **/fixtures/*.input.kt
+```
+
+- Each line is `option = value`, with the option names and values of the table above and the three options below.
+  `disabledRules` and `exclude` take values separated by commas. Blank lines and lines that start with `#` are
+  ignored.
+- `version` is the formatter version the project requires. Output can differ between versions, so a formatter of
+  another version refuses to run instead of formatting differently. Without it, any version formats the project.
+- `formatScripts` says whether `.kts` files are formatted. It is `true` by default.
+- `exclude` lists files and directories that are not formatted, as paths relative to the config file's directory,
+  written with `/`. `*` and `?` match within a name and `**` matches across directories, so `*.kts` matches only
+  scripts next to the config file and `**/*.kts` matches all of them. A pattern that matches a directory excludes
+  everything in it.
+- `formatScripts` and `exclude` decide which files are formatted, not how. They apply to every file the formatter
+  is given, also one named directly, so an editor or a hook can pass any file and get the project's choice.
+- A file is formatted with the nearest `.kotlinformat` in its directory or its parents, looking no further up than
+  the root of the Git repository (the directory that holds `.git`). Files are not merged: a nested file replaces
+  the outer one for everything below it, and options it doesn't set take their defaults.
+- An unknown option, an invalid value, an unknown rule id or an option set twice is an error, reported with the
+  file and line. Nothing is formatted until every config file involved is valid.
+
+`ConfigFile` in `core` parses and finds these files. The CLI applies them per file and reads stdin with the one for
+the current directory. The Gradle plugin runs the CLI on the root project's directory, so it applies them the same
+way. It resolves the formatter at the `version` of the file that applies to that directory, or at its own version
+when there is none, so changing `version` is all it takes to move a Gradle build to another formatter version.
 
 ## Testing
 

@@ -9,7 +9,6 @@ import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionType
-import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtTypeReference
 
@@ -39,7 +38,7 @@ internal object RedundantAccessorTypeRule : Rule {
       accessor.isSetter && accessor.parameter?.defaultValue != null -> "default value"
       accessor.isSetter && !accessor.hasRedundantParameterType() -> "setter type may differ in annotations"
       accessor.isGetter && accessor.property.typeReference == null -> "getter type defines the property type"
-      accessor.isGetter && !accessor.returnTypeReference.sameTypeAs(accessor.property.typeReference) ->
+      accessor.isGetter && !accessor.typeReference.sameTypeAs(accessor.property.typeReference) ->
         "getter type written differently"
       accessor.isGetter && !accessor.hasBody() -> "getter without body"
       else -> null
@@ -49,7 +48,7 @@ internal object RedundantAccessorTypeRule : Rule {
   private fun removedRange(accessor: KtPropertyAccessor): TextRange? {
     val (before, type) = when {
       accessor.isSetter -> accessor.parameter?.let { it.nameIdentifier to it.typeReference }
-      else -> accessor.rightParenthesis to accessor.returnTypeReference
+      else -> accessor.parameterList?.rightParenthesis to accessor.typeReference
     } ?: return null
     if (before == null || type == null) return null
     return TextRange(before.textRange.endOffset, type.textRange.endOffset)
@@ -58,7 +57,7 @@ internal object RedundantAccessorTypeRule : Rule {
 
 internal fun KtPropertyAccessor.hasRedundantParameterType(): Boolean {
   val type = parameter?.typeReference ?: return true
-  val propertyType = property.typeReference ?: property.getter?.returnTypeReference
+  val propertyType = property.typeReference ?: property.getter?.typeReference
   return type.sameTypeAs(propertyType) || !type.mayCarryAnnotations() && propertyType?.mayCarryAnnotations() != true
 }
 

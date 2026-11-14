@@ -46,7 +46,7 @@ internal object EmptyAnnotationParenthesesRule : Rule {
     if (hasComments) return null
     val next = entry.codeLeafAfter()
     val nextType = next?.node?.elementType
-    if (nextType in continuingTokens || nextType == KtTokens.LPAR && next?.startsFunctionType() != true) return null
+    if (nextType in continuingTokens || nextType == KtTokens.LPAR && !next.startsFunctionType()) return null
     return TextEdit(
       start = start,
       end = end,
