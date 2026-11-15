@@ -2,7 +2,10 @@ package com.siimkinks.kotlinformat.rewrite
 
 import com.siimkinks.kotlinformat.FormatException
 import com.siimkinks.kotlinformat.collapseWhitespace
+import com.siimkinks.kotlinformat.columnAt
+import com.siimkinks.kotlinformat.lineAt
 import com.siimkinks.kotlinformat.parse.KotlinParser
+import com.siimkinks.kotlinformat.parse.ParseError
 import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KotlinLexer
@@ -28,13 +31,8 @@ internal class RuleEngine(
         source = text,
         isScript = isScript
       )
-    } catch (e: FormatException.SyntaxError) {
-      val offset = history.inputOffset(
-        text.offsetOf(
-          line = e.line,
-          column = e.column
-        )
-      )
+    } catch (e: ParseError) {
+      val offset = history.inputOffset(e.offset)
       throw FormatException.SyntaxError(
         line = source.lineAt(offset),
         column = source.columnAt(offset),
@@ -61,16 +59,11 @@ internal class RuleEngine(
             source = edited,
             isScript = isScript
           )
-        } catch (e: FormatException.SyntaxError) {
+        } catch (e: ParseError) {
           throw failure(
             source = source,
             ruleId = rule.id,
-            offset = (history + listOf(edits)).inputOffset(
-              edited.offsetOf(
-                line = e.line,
-                column = e.column
-              )
-            ),
+            offset = (history + listOf(edits)).inputOffset(e.offset),
             description = "produced code that does not parse (${e.description})"
           )
         }
@@ -151,13 +144,6 @@ private fun String.indentAt(start: Int): Int {
   while (end < length && (this[end] == ' ' || this[end] == '\t')) end++
   return end - start
 }
-
-private fun String.lineAt(offset: Int) = substring(0, offset).count { it == '\n' } + 1
-
-private fun String.columnAt(offset: Int) = offset - lastIndexOf('\n', startIndex = offset - 1)
-
-private fun String.offsetOf(line: Int, column: Int): Int =
-  (1 until line).fold(0) { lineStart, _ -> indexOf('\n', startIndex = lineStart) + 1 } + column - 1
 
 private fun List<List<TextEdit>>.inputOffset(offset: Int): Int = foldRight(offset) { edits, position ->
   edits.offsetBefore(position)

@@ -137,7 +137,7 @@ private fun ASTNode.hasIfComments(): Boolean = generateSequence(psi as KtIfExpre
   .any { branch -> branch.node.significantChildren().any(ASTNode::isComment) }
 
 internal fun DocBuilder.ifBodyMeasured(node: ASTNode, doc: Doc): Doc {
-  val id = bodyParameters?.node?.let(parameterGroups::get) ?: return doc
+  val id = bodyParameterGroup ?: return doc
   val expression = node.psi as KtIfExpression
   val firstLine = concat(
     text(" if "),
@@ -146,7 +146,7 @@ internal fun DocBuilder.ifBodyMeasured(node: ASTNode, doc: Doc): Doc {
     Doc.IfShortLine(
       maxWidth = SHORT_SIGNATURE,
       shortDoc = Doc.HardLine,
-      longDoc = text(" ".repeat(config.maxLineLength + 1)),
+      longDoc = tooWide,
       measureExactly = true
     )
   )
@@ -278,26 +278,16 @@ private fun DocBuilder.whenGuard(guard: KtWhenEntryGuard): Doc {
   }
   return supportedOr(fallback) {
     if (!expression.isLogical()) throw Unsupported()
-    val id = GroupId()
-    val operands = logical(
-      node = expression,
-      breakWith = id,
-      nested = true,
-      operandsBreakOnTheirOwn = true
-    )
-    Doc.Group(
-      doc = concat(
+    logicalWhenGroup(expression) { operands ->
+      concat(
         text(" if"),
         indent(
           config.continuationIndent,
           line,
           operands
         )
-      ),
-      forceBreak = expression.logicalOperandCount() > 2 &&
-        (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
-      id = id
-    )
+      )
+    }
   }
 }
 
@@ -392,6 +382,15 @@ private fun DocBuilder.loopBody(node: ASTNode): Doc {
 }
 
 private fun DocBuilder.logicalWhenCondition(node: ASTNode): Doc = supportedOr({ element(node) }) {
+  logicalWhenGroup(node) { operands ->
+    indent(
+      config.continuationIndent,
+      operands
+    )
+  }
+}
+
+private fun DocBuilder.logicalWhenGroup(node: ASTNode, wrap: (Doc) -> Doc): Doc {
   val id = GroupId()
   val operands = logical(
     node = node,
@@ -399,11 +398,8 @@ private fun DocBuilder.logicalWhenCondition(node: ASTNode): Doc = supportedOr({ 
     nested = true,
     operandsBreakOnTheirOwn = true
   )
-  Doc.Group(
-    doc = indent(
-      config.continuationIndent,
-      operands
-    ),
+  return Doc.Group(
+    doc = wrap(operands),
     forceBreak = node.logicalOperandCount() > 2 &&
       (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
     id = id

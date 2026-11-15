@@ -49,11 +49,7 @@ internal fun ASTNode.leftmostOperand(): ASTNode = when (psi) {
 
 internal fun ASTNode.startsInitializer(): Boolean = when (treeParent.psi) {
   is KtBinaryExpression -> treeParent.significantChildren().first() == this && treeParent.startsInitializer()
-  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField, is KtDestructuringDeclaration ->
-    generateSequence(treePrev, ASTNode::getTreePrev)
-      .firstOrNull { !it.isWhitespace && !it.isComment }
-      ?.elementType == KtTokens.EQ
-  else -> false
+  else -> followsEquals()
 }
 
 internal fun List<ASTNode>.operatorIndex(): Int {
@@ -66,7 +62,7 @@ internal fun List<ASTNode>.operatorIndex(): Int {
   }
 }
 
-internal fun ASTNode.childList(): List<ASTNode> = generateSequence(firstChildNode, ASTNode::getTreeNext).toList()
+internal fun ASTNode.childList(): List<ASTNode> = getChildren(null).asList()
 
 internal val ASTNode.isWhitespace get() = elementType == TokenType.WHITE_SPACE
 
@@ -90,12 +86,12 @@ internal val ASTNode.isComment get() = psi is PsiComment
 
 internal fun ASTNode.precedesAccessor() = nextCode()?.psi.let { it is KtPropertyAccessor || it is KtBackingField }
 
-internal fun ASTNode.followsEquals(): Boolean {
-  val owner = treeParent.psi
-  val declaration = owner is KtNamedFunction || owner is KtProperty || owner is KtPropertyAccessor ||
-    owner is KtBackingField || owner is KtDestructuringDeclaration
-  val previous = generateSequence(treePrev, ASTNode::getTreePrev).firstOrNull { !it.isWhitespace && !it.isComment }
-  return declaration && previous?.elementType == KtTokens.EQ
+internal fun ASTNode.followsEquals(): Boolean = when (treeParent.psi) {
+  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField, is KtDestructuringDeclaration ->
+    generateSequence(treePrev, ASTNode::getTreePrev)
+      .firstOrNull { !it.isWhitespace && !it.isComment }
+      ?.elementType == KtTokens.EQ
+  else -> false
 }
 
 internal fun ASTNode.hasWhitespaceInside(): Boolean = childList().any { it.isWhitespace || it.isComment || it.hasWhitespaceInside() }

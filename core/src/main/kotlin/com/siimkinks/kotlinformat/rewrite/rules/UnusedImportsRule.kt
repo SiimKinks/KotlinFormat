@@ -75,11 +75,12 @@ internal object UnusedImportsRule : Rule {
         node.psi is PsiComment -> Unit
         node.elementType == KtTokens.IDENTIFIER -> if (!header) names += KtPsiUtil.unquoteIdentifier(node.text)
         else -> {
+          val inHeader = header || node.psi is KtImportList || node.psi is KtPackageDirective
           var child = node.firstChildNode
           while (child != null) {
             visit(
               node = child,
-              header = header || node.psi is KtImportList || node.psi is KtPackageDirective
+              header = inHeader
             )
             child = child.treeNext
           }

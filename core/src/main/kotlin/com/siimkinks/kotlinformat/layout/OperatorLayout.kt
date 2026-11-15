@@ -18,19 +18,17 @@ import org.jetbrains.kotlin.psi.KtTypeReference
  * after a `}` on its own line, at the column of that `}`.
  */
 internal fun DocBuilder.elvis(node: ASTNode): Doc {
-  val operands = mutableListOf<ASTNode>()
-  val before = mutableListOf<List<ASTNode>>()
-  val after = mutableListOf<List<ASTNode>>()
+  val operands = ArrayDeque<ASTNode>()
+  val before = ArrayDeque<List<ASTNode>>()
+  val after = ArrayDeque<List<ASTNode>>()
   var first = node
   while (first.isElvis()) {
     val children = first.significantChildren()
-    val operatorIndex = children.indexOfFirst { it.elementType == KtNodeTypes.OPERATION_REFERENCE }
-    val supported = operatorIndex >= 1 && !children.first().isComment && !children.last().isComment &&
-      children.subList(1, children.size - 1).all { it.isComment || it == children[operatorIndex] }
-    if (!supported) throw Unsupported()
-    operands.add(0, children.last())
-    before.add(0, children.subList(1, operatorIndex))
-    after.add(0, children.subList(operatorIndex + 1, children.size - 1))
+    val operatorIndex = children.operatorIndex()
+    if (operatorIndex < 0) throw Unsupported()
+    operands.addFirst(children.last())
+    before.addFirst(children.subList(1, operatorIndex))
+    after.addFirst(children.subList(operatorIndex + 1, children.size - 1))
     first = children.first()
   }
   val id = GroupId()
@@ -43,18 +41,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     }
     else -> head(first).let { it.doc to (it.arguments ?: it.brace) }
   }
-  val leading = operands.map { mutableListOf<Doc>() }
-  val trailing = (0..operands.size).map { mutableListOf<Doc>() }
-  before.forEachIndexed { index, comments ->
-    var ownLine = false
-    comments.forEach { comment ->
-      if (comment.hasLineBreakBefore) ownLine = true
-      when {
-        ownLine -> leading[index] += concat(comment(comment), Doc.HardLine)
-        else -> trailing[index] += concat(text(" "), comment(comment))
-      }
-    }
-  }
+  val (leading, trailing) = placedComments(before)
   val rest = operands.mapIndexed { index, operand ->
     val operator = when {
       after[index].isEmpty() -> text("?: ")

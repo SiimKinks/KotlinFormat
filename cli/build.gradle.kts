@@ -16,4 +16,5 @@ dependencies {
 application {
   applicationName = "kotlinformat"
   mainClass = "com.siimkinks.kotlinformat.cli.MainKt"
+  applicationDefaultJvmArgs = listOf("-XX:TieredStopAtLevel=1")
 }

@@ -245,20 +245,26 @@ private class UnusableConfig(message: String) : RuntimeException(message)
 
 private class Configs {
   private val files = HashMap<File, ConfigFile>()
+  private val found = HashMap<File, File?>()
 
-  fun configIn(directory: File): FormatConfig = when (val file = ConfigFile.find(directory)) {
+  fun configIn(directory: File): FormatConfig = when (val file = find(directory)) {
     null -> FormatConfig()
     else -> load(file).config
   }
 
   fun configFor(source: File): FormatConfig? {
     val location = source.absoluteFile.normalize()
-    val file = ConfigFile.find(location.parentFile) ?: return FormatConfig()
+    val file = find(location.parentFile) ?: return FormatConfig()
     val config = load(file)
     val path = location
       .relativeTo(file.parentFile)
       .invariantSeparatorsPath
     return config.config.takeIf { config.formats(path) }
+  }
+
+  private fun find(directory: File): File? = when (directory) {
+    in found -> found[directory]
+    else -> ConfigFile.find(directory).also { found[directory] = it }
   }
 
   private fun load(file: File): ConfigFile = files.getOrPut(file) {
@@ -336,8 +342,10 @@ private fun collectFiles(paths: List<String>): List<File> = paths
     root
       .walkTopDown()
       .onEnter { it == root || !it.name.startsWith(".") && it.name != "build" }
-      .filter { it.isFile && it.extension in setOf("kt", "kts") }
+      .filter { it.extension in kotlinExtensions && it.isFile }
       .toList()
   }
   .distinct()
   .sortedBy(File::getPath)
+
+private val kotlinExtensions = setOf("kt", "kts")

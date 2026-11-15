@@ -378,6 +378,22 @@ class KotlinFormatterTest {
       .inOrder()
   }
 
+  @Test
+  fun `a source larger than the platform's limit for parsed files is formatted`() {
+    val comment = "// ${"x".repeat(3_000_000)}\n"
+
+    assertThat(formatter.format("${comment}val  a = 1\n")).isEqualTo("${comment}val a = 1\n")
+  }
+
+  @Test
+  fun `closing a formatter twice leaves the other formatters working`() {
+    val closed = KotlinFormatter()
+    closed.close()
+    closed.close()
+
+    assertThat(formatter.format("val  a = 1\n")).isEqualTo("val a = 1\n")
+  }
+
   companion object {
     private val formatter = KotlinFormatter()
 

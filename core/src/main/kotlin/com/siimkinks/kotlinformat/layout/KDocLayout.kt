@@ -193,9 +193,15 @@ private fun fill(paragraph: KDocBlock.Paragraph): Doc {
   return Doc.Concat(parts)
 }
 
-private fun String.startsBlock() = startsWith("```") || startsWith("~~~") || first() in preformattedStarts ||
-  heading.containsMatchIn(this) || horizontalRule.matches(this) || tag.containsMatchIn(this) ||
-  listMarker.containsMatchIn("$this ")
+private fun String.startsBlock() = when (first()) {
+  in preformattedStarts -> true
+  '`' -> startsWith("```")
+  '~' -> startsWith("~~~")
+  '#' -> heading.containsMatchIn(this)
+  '@' -> tag.containsMatchIn(this)
+  '-', '*', '_' -> horizontalRule.matches(this) || listMarker.containsMatchIn("$this ")
+  else -> (first() == '+' || first().isDigit()) && listMarker.containsMatchIn("$this ")
+}
 
 private fun words(text: String): List<String>? {
   val words = mutableListOf<String>()

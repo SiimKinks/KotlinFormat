@@ -44,7 +44,7 @@ internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambda
   val parts = mutableListOf<Doc>()
   for (child in children) {
     parts += when (child.psi) {
-      is KtTypeArgumentList -> typeArguments(child)
+      is KtTypeArgumentList -> typeList(child)
       is KtValueArgumentList -> bodyMeasured(
         doc = arguments(
           node = child,
@@ -93,7 +93,7 @@ internal fun DocBuilder.arguments(node: ASTNode, id: GroupId? = null, lastResort
 private fun DocBuilder.bodyMeasured(
   doc: Doc,
   parameters: KtParameterList?,
-  longDoc: Doc = doc.flat(),
+  longDoc: () -> Doc = doc::flat,
   opening: String = ""
 ): Doc {
   val id = parameters?.node?.let(parameterGroups::get) ?: return doc
@@ -104,7 +104,7 @@ private fun DocBuilder.bodyMeasured(
     undecidedDoc = Doc.IfShortLine(
       maxWidth = SHORT_SIGNATURE - opening.length,
       shortDoc = doc,
-      longDoc = longDoc,
+      longDoc = longDoc(),
       measureExactly = true
     )
   )
@@ -113,9 +113,11 @@ private fun DocBuilder.bodyMeasured(
 internal fun DocBuilder.operatorBodyMeasured(doc: Doc): Doc = bodyMeasured(
   doc = doc,
   parameters = bodyParameters,
-  longDoc = when {
-    doc.containsHardBreak() -> text(" ".repeat(config.maxLineLength + 1))
-    else -> doc.flat()
+  longDoc = {
+    when {
+      doc.containsHardBreak() -> tooWide
+      else -> doc.flat()
+    }
   }
 )
 
@@ -130,7 +132,7 @@ internal fun DocBuilder.firstLineMeasured(firstLine: Doc, parameters: KtParamete
       Doc.IfShortLine(
         maxWidth = SHORT_SIGNATURE,
         shortDoc = Doc.HardLine,
-        longDoc = text(" ".repeat(config.maxLineLength + 1)),
+        longDoc = tooWide,
         measureExactly = true
       )
     )
@@ -199,6 +201,7 @@ internal fun DocBuilder.commaList(
   var needsNewline = false
   var breaks = forceBreak
   var lastItemEnd = 0
+  val lastItem = inner.indexOfLast(isItem)
   fun lineBreak() {
     parts += pendingBreak ?: when {
       needsNewline -> Doc.HardLine
@@ -219,13 +222,13 @@ internal fun DocBuilder.commaList(
         }
       }
       child.elementType == KtTokens.COMMA -> {
-        if (inner.drop(index + 1).none(isItem)) return@forEachIndexed
+        if (index > lastItem) return@forEachIndexed
         if (needsNewline) parts += Doc.HardLine
         parts += text(",")
         pendingBreak = line
         needsNewline = false
       }
-      child.leadsItem && inner.drop(index + 1).firstOrNull { !it.leadsItem }?.let(isItem) == true -> {
+      child.leadsItem && inner.subList(index + 1, inner.size).firstOrNull { !it.leadsItem }?.let(isItem) == true -> {
         lineBreak()
         parts += concat(comment(child), text(" "))
       }
@@ -307,10 +310,10 @@ private fun DocBuilder.argument(node: ASTNode): Doc = supportedOr({ verbatim(nod
  * line, at the column of that `}`. Also returns the id of that argument list or of the group that decides the `}`.
  */
 internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId?> {
-  val links = mutableListOf<Doc>()
-  val heads = mutableListOf<Doc>()
-  val selectors = mutableListOf<ASTNode>()
-  val linkComments = mutableListOf<List<ASTNode>>()
+  val links = ArrayDeque<Doc>()
+  val heads = ArrayDeque<Doc>()
+  val selectors = ArrayDeque<ASTNode>()
+  val linkComments = ArrayDeque<List<ASTNode>>()
   var safeCalls = 0
   var receiver = node
   var suffix = ""
@@ -332,11 +335,10 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
     val nested = children.first()
     val operator = children[operatorIndex]
     val selector = children.last()
-    linkComments.add(0, children.subList(1, operatorIndex))
+    linkComments.addFirst(children.subList(1, operatorIndex))
     val selectorDoc = element(selector)
-    links.add(0, concat(text(operator.text), selectorDoc, text(suffix)))
-    heads.add(
-      0,
+    links.addFirst(concat(text(operator.text), selectorDoc, text(suffix)))
+    heads.addFirst(
       concat(
         text(operator.text),
         when (selector.psi) {
@@ -346,24 +348,13 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
       )
     )
     suffix = ""
-    selectors.add(0, selector)
+    selectors.addFirst(selector)
     if (operator.elementType == KtTokens.SAFE_ACCESS) safeCalls++
     receiver = nested
   }
   val (plainReceiver, receiverArguments, receiverBrace) = head(receiver)
   val hasComments = linkComments.any(List<ASTNode>::isNotEmpty)
-  val leading = linkComments.map { mutableListOf<Doc>() }
-  val trailing = (0..links.size).map { mutableListOf<Doc>() }
-  linkComments.forEachIndexed { index, comments ->
-    var ownLine = false
-    comments.forEach { comment ->
-      if (comment.hasLineBreakBefore) ownLine = true
-      when {
-        ownLine -> leading[index] += concat(comment(comment), Doc.HardLine)
-        else -> trailing[index] += concat(text(" "), comment(comment))
-      }
-    }
-  }
+  val (leading, trailing) = placedComments(linkComments)
   val receiverDoc = Doc.Concat(listOf(plainReceiver) + trailing[0])
   val commentedLinks = links.mapIndexed { index, link ->
     Doc.Concat(leading[index] + link + trailing[index + 1])
@@ -411,7 +402,7 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
       Doc.IfShortLine(
         maxWidth = SHORT_SIGNATURE,
         shortDoc = emptyDoc,
-        longDoc = text(" ".repeat(config.maxLineLength + 1)),
+        longDoc = tooWide,
         measureExactly = true
       )
     )
@@ -460,8 +451,24 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
   ) to (receiverArguments ?: receiverBrace.takeIf { alwaysBreaks || breakWith != null })
 }
 
+internal fun DocBuilder.placedComments(groups: List<List<ASTNode>>): Pair<List<List<Doc>>, List<List<Doc>>> {
+  val leading = groups.map { mutableListOf<Doc>() }
+  val trailing = (0..groups.size).map { mutableListOf<Doc>() }
+  groups.forEachIndexed { index, comments ->
+    var ownLine = false
+    comments.forEach { comment ->
+      if (comment.hasLineBreakBefore) ownLine = true
+      when {
+        ownLine -> leading[index] += concat(comment(comment), Doc.HardLine)
+        else -> trailing[index] += concat(text(" "), comment(comment))
+      }
+    }
+  }
+  return leading to trailing
+}
+
 private fun DocBuilder.braceLineMeasured(receiver: Doc): Doc {
-  val id = bodyParameters?.node?.let(parameterGroups::get) ?: return emptyDoc
+  val id = bodyParameterGroup ?: return emptyDoc
   return Doc.IfGroupBreaks(
     id = id,
     breakDoc = emptyDoc,
@@ -474,7 +481,7 @@ private fun DocBuilder.braceLineMeasured(receiver: Doc): Doc {
 }
 
 private fun DocBuilder.chainBodyMeasured(node: ASTNode, receiver: Doc, measure: Doc): Doc {
-  val id = bodyParameters?.node?.let(parameterGroups::get)
+  val id = bodyParameterGroup
   if (id == null || node.bodyOwner()?.psi !is KtNamedFunction) return emptyDoc
   return Doc.IfGroupBreaks(
     id = id,
@@ -493,7 +500,7 @@ private fun DocBuilder.chainBodyMeasured(node: ASTNode, receiver: Doc, measure: 
       flatDoc = emptyDoc,
       breakDoc = Doc.IfFits(
         measure = receiver,
-        flatDoc = text(" ".repeat(config.maxLineLength + 1)),
+        flatDoc = tooWide,
         breakDoc = emptyDoc
       )
     )
@@ -514,7 +521,7 @@ private fun DocBuilder.chainFirstLine(links: List<Doc>, lastSelector: ASTNode): 
     .takeWhile { it.psi !is KtLambdaArgument }
     .map { child ->
       when (child.psi) {
-        is KtTypeArgumentList -> typeArguments(child)
+        is KtTypeArgumentList -> typeList(child)
         is KtValueArgumentList -> when {
           child.forcesBreak() -> text("(")
           else -> arguments(child)
@@ -692,7 +699,7 @@ internal fun DocBuilder.callHead(node: ASTNode): Doc {
     .takeWhile { it.psi !is KtValueArgumentList && it.psi !is KtLambdaArgument }
     .map { child ->
       when (child.psi) {
-        is KtTypeArgumentList -> typeArguments(child).flat()
+        is KtTypeArgumentList -> typeList(child).flat()
         else -> element(child).flat()
       }
     }

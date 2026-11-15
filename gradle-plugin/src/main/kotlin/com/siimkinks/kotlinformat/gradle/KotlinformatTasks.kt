@@ -56,7 +56,12 @@ public abstract class AbstractKotlinformatTask : DefaultTask() {
       spec.classpath(formatterClasspath)
       spec.mainClass.set("com.siimkinks.kotlinformat.cli.MainKt")
       spec.workingDir = directory.get().asFile
-      spec.jvmArgs("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+      spec.jvmArgs(
+        "-XX:TieredStopAtLevel=1",
+        "-Dfile.encoding=UTF-8",
+        "-Dstdout.encoding=UTF-8",
+        "-Dstderr.encoding=UTF-8"
+      )
       spec.args(*options, ".")
       spec.standardOutput = out
       spec.errorOutput = err
@@ -94,12 +99,12 @@ public abstract class KotlinformatCheckTask : AbstractKotlinformatTask() {
   @TaskAction
   public fun check() {
     val result = runFormatter("--check")
-    if (result.exitCode > 1) throw result.failure()
     val files = result
       .out
       .lines()
       .filter(String::isNotEmpty)
       .map { File(it).normalize().invariantSeparatorsPath }
+    if (result.exitCode > 1 || result.exitCode == 1 && files.isEmpty()) throw result.failure()
     report
       .get()
       .asFile

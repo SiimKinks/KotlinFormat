@@ -37,7 +37,9 @@ reference for what the formatter does and why. Change it in the same commit as a
    only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a
    property gets blank lines around it. So when printing adds braces, the output is laid out again, until a pass adds
    none.
-4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace.
+4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace. When
+   layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
+   compare and the check is skipped.
 
 ### Safety checks
 
@@ -2315,7 +2317,14 @@ when there is none, so changing `version` is all it takes to move a Gradle build
   with its path and left unchanged, and the other files are still formatted. Exit status `0` means success, `1` means
   that `--check` found files that need formatting and nothing failed, and `2` means a usage or config error or a
   file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1` as
-  "needs formatting" can't mistake a crash for it.
+  "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
+  plugin reads `1` as "needs formatting" only when files are listed and reports an error otherwise.
+- The launcher script and the Gradle plugin start the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short,
+  and the optimizing compiler costs more than it gains until a run covers about a million lines: without it,
+  checking a formatted codebase of 290,000 lines takes a quarter less time and formatting one file up to a fifth
+  less, while formatting four times as much unformatted code takes a third longer. For a codebase that large,
+  `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the optimizing compiler back on for the script. They select no
+  garbage collector, because the JVM refuses to start when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS` selects another one.
 
 ## Testing
 
@@ -2326,4 +2335,5 @@ when there is none, so changing `version` is all it takes to move a Gradle build
 - **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories,
   with the default options and again with `maxLineLength = 60`, and fails on any error, structure change or
   non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
-  layout decisions that don't survive a second pass.
+  layout decisions that don't survive a second pass. Files are formatted in parallel, one formatter per thread, and
+  reported in path order.

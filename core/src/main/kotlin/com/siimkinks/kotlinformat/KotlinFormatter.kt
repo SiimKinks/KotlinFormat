@@ -5,6 +5,7 @@ import com.siimkinks.kotlinformat.layout.DocBuilder
 import com.siimkinks.kotlinformat.layout.DocPrinter
 import com.siimkinks.kotlinformat.layout.Fallback
 import com.siimkinks.kotlinformat.parse.KotlinParser
+import com.siimkinks.kotlinformat.parse.ParseError
 import com.siimkinks.kotlinformat.rewrite.RuleEngine
 import com.siimkinks.kotlinformat.rewrite.defaultRules
 import org.jetbrains.kotlin.psi.KtFile
@@ -13,7 +14,7 @@ import org.jetbrains.kotlin.psi.KtFile
  * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning,
  * then a layout pass that rebuilds all whitespace from the syntax tree.
  *
- * Instances hold a compiler environment, are not thread-safe and must be closed.
+ * Instances hold a parser environment, are not thread-safe and must be closed.
  */
 public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) : AutoCloseable {
   private val parser = KotlinParser()
@@ -40,6 +41,14 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
         file = laidOutFile
       )
       val printed = DocPrinter(maxWidth = config.maxLineLength).layout(builder.build())
+      if (laidOutFile === rewritten.file && printed.text == rewritten.text) {
+        return FormatResult(
+          output = printed.text,
+          rewritten = rewritten.text,
+          fallbacks = builder.fallbacks,
+          anchoredComments = builder.anchoredComments
+        )
+      }
       val outputFile = parseOutput(
         output = printed.text,
         isScript = isScript
@@ -71,14 +80,15 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
       source = output,
       isScript = isScript
     )
-  } catch (e: FormatException.SyntaxError) {
+  } catch (e: ParseError) {
+    val line = output.lineAt(e.offset)
     throw FormatException.InvalidOutput(
-      line = e.line,
-      column = e.column,
+      line = line,
+      column = output.columnAt(e.offset),
       description = e.description,
       outputLine = output
         .lines()
-        .getOrElse(e.line - 1) { "" }
+        .getOrElse(line - 1) { "" }
     )
   }
 

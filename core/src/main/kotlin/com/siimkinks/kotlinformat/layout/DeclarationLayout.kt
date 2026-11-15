@@ -113,10 +113,8 @@ internal fun DocBuilder.declaration(
   }
   val parts = mutableListOf<Doc>()
   leading.forEach { comment ->
-    val inline = comment.elementType == KtTokens.BLOCK_COMMENT && '\n' !in comment.text &&
-      !comment.hasLineBreakAfter
     val separator = when {
-      inline && !annotationsOnOwnLine -> text(" ")
+      comment.leadsItem && !annotationsOnOwnLine -> text(" ")
       else -> Doc.HardLine
     }
     parts += concat(comment(comment), separator)
@@ -168,8 +166,8 @@ private fun DocBuilder.emit(
       )
     )
     is KtTypeParameterList -> when (previous?.elementType) {
-      KtTokens.IDENTIFIER -> attach(typeParameters(node), node)
-      else -> word(typeParameters(node), node)
+      KtTokens.IDENTIFIER -> attach(typeList(node), node)
+      else -> word(typeList(node), node)
     }
     is KtParameterList -> attach(parameters(node), node)
     is KtInitializerList -> attach(enumEntryArguments(node), node)
@@ -306,7 +304,7 @@ private fun DocBuilder.emit(
                         text(" "),
                         logical(
                           node = node,
-                          breaksWith = bodyParameters?.node?.let(parameterGroups::get)
+                          breaksWith = bodyParameterGroup
                         )
                       )
                     }
@@ -585,7 +583,7 @@ private fun DocBuilder.wrappedBody(node: ASTNode): Doc {
       )
     )
   }
-  val id = bodyParameters?.node?.let(parameterGroups::get) ?: return wrapped
+  val id = bodyParameterGroup ?: return wrapped
   val body = node.unwrappedBody()
   val unwrapped = when (body?.psi) {
     is KtCallExpression -> Doc.IfFits(
@@ -669,9 +667,7 @@ private fun DocBuilder.superTypes(node: ASTNode): Doc {
   if (literal) items += line
   entries.forEachIndexed { index, entry ->
     if (index > 0) {
-      val inline = comments[index].all {
-        it.elementType == KtTokens.BLOCK_COMMENT && '\n' !in it.text && !it.hasLineBreakAfter
-      }
+      val inline = comments[index].all(ASTNode::leadsItem)
       val endOfLine = comments[index].takeWhile { !inline && !it.hasLineBreakBefore }
       items += text(",")
       items += Doc.Concat(endOfLine.map { concat(text(" "), comment(it)) })
@@ -742,7 +738,7 @@ private fun DocBuilder.typeElement(node: ASTNode): Doc {
       )
       child.psi is KtTypeReference -> typeReference(child)
       child.psi is KtTypeElement || child.psi is KtFunctionTypeReceiver -> typeElement(child)
-      child.psi is KtTypeArgumentList -> typeArguments(child)
+      child.psi is KtTypeArgumentList -> typeList(child)
       child.psi is KtContextReceiverList -> concat(
         contextParameters(
           node = child,
@@ -769,21 +765,10 @@ private fun DocBuilder.typeElement(node: ASTNode): Doc {
   return Doc.Concat(parts)
 }
 
-internal fun DocBuilder.typeArguments(node: ASTNode): Doc = commaList(
+internal fun DocBuilder.typeList(node: ASTNode): Doc = commaList(
   node = node,
-  isItem = { it.psi is KtTypeProjection },
-  item = { projection -> typePart(projection) },
-  forceBreak = false,
-  id = null,
-  open = KtTokens.LT,
-  close = KtTokens.GT,
-  lastResort = true
-)
-
-private fun DocBuilder.typeParameters(node: ASTNode): Doc = commaList(
-  node = node,
-  isItem = { it.psi is KtTypeParameter },
-  item = { parameter -> typePart(parameter) },
+  isItem = { it.psi is KtTypeProjection || it.psi is KtTypeParameter },
+  item = ::typePart,
   forceBreak = false,
   id = null,
   open = KtTokens.LT,

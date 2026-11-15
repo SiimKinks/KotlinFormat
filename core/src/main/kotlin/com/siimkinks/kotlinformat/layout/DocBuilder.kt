@@ -70,7 +70,6 @@ internal data class Fallback(
  * Nodes without a layout yet are emitted verbatim, re-indented relative to their original line, with multi-line
  * string literals kept exactly. Each such node is recorded in [fallbacks].
  */
-
 internal class DocBuilder(
   val config: FormatConfig,
   val file: KtFile
@@ -81,12 +80,18 @@ internal class DocBuilder(
   val headerMarks = HashMap<ASTNode, MarkId>()
   val shortScriptChains = HashSet<ASTNode>()
   val claimedComments = HashSet<ASTNode>()
+  val tooWide = text(" ".repeat(config.maxLineLength + 1))
 
   var measuredWith: GroupId? = null
     private set
 
   var bodyParameters: KtParameterList? = null
     private set
+
+  val bodyParameterGroup: GroupId?
+    get() = bodyParameters
+      ?.node
+      ?.let(parameterGroups::get)
 
   var inTemplate = false
     private set

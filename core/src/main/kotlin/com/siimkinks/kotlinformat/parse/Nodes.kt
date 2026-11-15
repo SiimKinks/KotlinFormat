@@ -27,10 +27,14 @@ internal fun ASTNode.comments(): List<ASTNode> {
   return result
 }
 
-internal fun ASTNode.leaves(): Sequence<ASTNode> = when (firstChildNode) {
-  null -> sequenceOf(this)
-  else -> generateSequence(firstChildNode) { it.treeNext }.flatMap { it.leaves() }
+internal fun ASTNode.leaves(): Sequence<ASTNode> = generateSequence(firstLeaf()) { leaf ->
+  generateSequence(leaf, ASTNode::getTreeParent)
+    .takeWhile { it != this }
+    .firstNotNullOfOrNull(ASTNode::getTreeNext)
+    ?.firstLeaf()
 }
+
+private fun ASTNode.firstLeaf() = generateSequence(this, ASTNode::getFirstChildNode).last()
 
 internal fun ASTNode.compactText(): String {
   val text = StringBuilder()

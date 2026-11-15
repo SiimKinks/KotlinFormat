@@ -46,13 +46,15 @@ internal object SyntaxEquivalence {
       val type = node.elementType
       val braced = node.bracedBranchStatement()
       val chainComments = node.ifChainComments()
-      pooled += chainComments
-      chainComments
-        .map(ASTNode::commentKey)
-        .sortedDescending()
-        .forEach(pending::addLast)
+      if (chainComments.isNotEmpty()) {
+        pooled += chainComments
+        chainComments
+          .map(ASTNode::commentKey)
+          .sortedDescending()
+          .forEach(pending::addLast)
+      }
       val children = when {
-        node in pooled && chainComments.isEmpty() -> emptyList()
+        pooled.isNotEmpty() && chainComments.isEmpty() && node in pooled -> emptyList()
         braced != null -> node
           .childNodes()
           .filter(ASTNode::isCommentNextToAnnotation)
@@ -79,28 +81,20 @@ internal object SyntaxEquivalence {
         }
         else -> {
           result += "$type("
+          val visited = mutableListOf<Any>()
           val deferred = mutableListOf<ASTNode>()
-          node
-            .childNodes()
-            .flatMap { child ->
-              val visited = when {
-                child.isCommentBeforeLogicalOperator() -> {
-                  deferred += child
-                  emptyList()
-                }
-                else -> listOf(child)
-              }
-              when (child.elementType) {
-                KtNodeTypes.OPERATION_REFERENCE -> visited + deferred
-                else -> visited
-              }
+          for (child in node.childNodes()) {
+            when {
+              child.isCommentBeforeLogicalOperator() -> deferred += child
+              else -> visited += child
             }
-            .toList() + ")"
+            if (child.elementType == KtNodeTypes.OPERATION_REFERENCE) visited.addAll(deferred)
+          }
+          visited += ")"
+          visited
         }
       }
-      children
-        .asReversed()
-        .forEach(pending::addLast)
+      for (index in children.lastIndex downTo 0) pending.addLast(children[index])
     }
     return result + annotationComments.sorted()
   }
