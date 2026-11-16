@@ -503,7 +503,7 @@ private fun DocBuilder.contextReceiver(node: ASTNode): Doc = supportedOr({ verba
   Doc.Concat(parts)
 }
 
-private fun DocBuilder.trailingAnnotationComment(annotation: Doc, comment: Doc): Doc {
+private fun trailingAnnotationComment(annotation: Doc, comment: Doc): Doc {
   val onSameLine = concat(
     annotation,
     text(" "),

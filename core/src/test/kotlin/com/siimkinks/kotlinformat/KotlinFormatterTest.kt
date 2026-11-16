@@ -37,7 +37,7 @@ class KotlinFormatterTest {
       "expression body lambda" to "class A {\n  fun g() = listOf(1).map { x -> if (x) }\n}\n",
       "unclosed block" to "fun f() {\n  if (a) {\n",
       "before a later declaration" to "fun f() { g(; }\nfun h() {}\n",
-      "string template" to "fun f() {\n  val s = \"\${ { a + } }\"\n}\n",
+      "string template" to $$"fun f() {\n  val s = \"${ { a + } }\"\n}\n",
       "lambda in lambda" to "val x = { a -> { b -> c( } }\n",
       "extra brace" to "fun f() { } }\n",
       "when entry" to "fun f() { when (x) { 1 -> } }\n",

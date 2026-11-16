@@ -54,10 +54,7 @@ internal object RedundantPublicRule : Rule {
 
   private fun removableKeyword(list: KtModifierList): PsiElement? {
     val keywords = list.node.getChildren(KtTokens.MODIFIER_KEYWORDS)
-    val public = keywords
-      .filter { it.elementType == KtTokens.PUBLIC_KEYWORD }
-      .singleOrNull()
-      ?: return null
+    val public = keywords.singleOrNull { it.elementType == KtTokens.PUBLIC_KEYWORD } ?: return null
     val owner = list.parent as? KtModifierListOwner ?: return null
     val conflicting = keywords.any {
       it.elementType in otherVisibilities || it.elementType == KtTokens.OVERRIDE_KEYWORD

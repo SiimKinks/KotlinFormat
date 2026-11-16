@@ -57,9 +57,9 @@ internal object EmptyPrimaryConstructorRule : Rule {
       .all(PsiElement::isTrivia)
     val next = siblings(withItself = false).firstOrNull { !it.isTrivia() }
     val leaf = generateSequence(PsiTreeUtil.nextLeaf(this), PsiTreeUtil::nextLeaf).firstOrNull { !it.isTrivia() }
-    return endsHeader && when {
-      next is KtSecondaryConstructor -> true
-      next is KtDeclaration && next !is KtScriptInitializer -> false
+    return endsHeader && when (next) {
+      is KtSecondaryConstructor -> true
+      is KtDeclaration if next !is KtScriptInitializer -> false
       else -> leaf != null && (leaf.text in headerStarts || leaf.text.startsWith("@"))
     }
   }

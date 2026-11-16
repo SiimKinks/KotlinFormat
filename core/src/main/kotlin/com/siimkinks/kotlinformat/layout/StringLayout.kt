@@ -92,7 +92,7 @@ private fun DocBuilder.plainString(node: ASTNode): Doc = when {
   else -> stringPart(node.text)
 }
 
-private fun DocBuilder.stringPart(text: String): Doc = when {
+private fun stringPart(text: String): Doc = when {
   '\n' in text -> Doc.Verbatim(text)
   else -> text(text)
 }

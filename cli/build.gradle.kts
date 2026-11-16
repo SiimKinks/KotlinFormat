@@ -34,6 +34,7 @@ tasks.test {
 // native executable can only call the ones listed in its reflection metadata, so this lists every such class in the
 // compiler, for `nativeImage` only. The rest of the metadata is in src/main/resources/META-INF/native-image.
 val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
+  description = "Lists the compiler's syntax element constructors in the native executable's reflection metadata."
   val classpath = files(configurations.runtimeClasspath)
   val output = layout.buildDirectory.dir("generated/syntaxElementMetadata")
   inputs.files(classpath)
@@ -50,6 +51,7 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
     ).use { loader ->
       val treeNode = loader.loadClass(treeNodeName)
       jars
+        .asSequence()
         .flatMap { jar ->
           ZipFile(jar).use { zip ->
             zip
@@ -71,6 +73,7 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
             type.constructors.any { it.parameterTypes.contentEquals(arrayOf(treeNode)) }
         }
         .sorted()
+        .toList()
     }
     val constructor = """{"name": "<init>", "parameterTypes": ["$treeNodeName"]}"""
     val entries = names.flatMap { name ->

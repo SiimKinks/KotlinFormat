@@ -68,8 +68,7 @@ internal object UnusedImportsRule : Rule {
   }
 
   private fun KtImportDirective.namesToFind(): List<String>? {
-    val reference = importedReference
-    val segment = when (reference) {
+    val segment = when (val reference = importedReference) {
       is KtDotQualifiedExpression -> reference.selectorExpression
       else -> reference
     }

@@ -51,10 +51,8 @@ internal fun PsiElement.codeLeafAfter(): PsiElement? = generateSequence(PsiTreeU
 private fun PsiElement.isCode() = this !is PsiWhiteSpace && textLength > 0 &&
   PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
 
-private fun PsiElement.isBranchBrace(): Boolean {
-  if (node.elementType != KtTokens.LBRACE && node.elementType != KtTokens.RBRACE) return false
-  return (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
-}
+private fun PsiElement.isBranchBrace() = (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
+  (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
 
 internal fun KtBlockExpression.isSingleStatementBranch(): Boolean =
   parent is KtContainerNodeForControlStructureBody && parent.parent is KtIfExpression && statements.size == 1

@@ -36,7 +36,7 @@ internal fun DocBuilder.comment(node: ASTNode): Doc {
   if (!starred) {
     addAnchoredComment(maxOf(source.lastIndexOf('\n', startIndex = start - 1), 0) until start + text.length)
   }
-  val parts = mutableListOf<Doc>(text(lines.first().trimEnd()))
+  val parts = mutableListOf(text(lines.first().trimEnd()))
   lines
     .drop(1)
     .forEach { line ->
@@ -86,7 +86,7 @@ internal fun DocBuilder.verbatim(node: ASTNode): Doc {
   return Doc.AtLineIndent(Doc.Concat(parts))
 }
 
-private fun DocBuilder.reindented(code: String, baseIndent: Int): List<Doc> {
+private fun reindented(code: String, baseIndent: Int): List<Doc> {
   val lines = code.split('\n')
   val parts = mutableListOf<Doc>()
   lines.forEachIndexed { index, line ->
@@ -102,7 +102,7 @@ private fun DocBuilder.reindented(code: String, baseIndent: Int): List<Doc> {
   return parts
 }
 
-private fun DocBuilder.multilineStrings(node: ASTNode): List<IntRange> {
+private fun multilineStrings(node: ASTNode): List<IntRange> {
   val start = node.startOffset
   val ranges = PsiTreeUtil
     .collectElementsOfType(node.psi, KtStringTemplateExpression::class.java)

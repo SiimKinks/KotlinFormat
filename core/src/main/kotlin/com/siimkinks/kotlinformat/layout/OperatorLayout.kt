@@ -1,6 +1,5 @@
 package com.siimkinks.kotlinformat.layout
 
-import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -277,7 +276,7 @@ internal fun DocBuilder.logical(
     )
   }
   val id = GroupId()
-  val docs = operands.mapIndexed { index, operand ->
+  val docs = operands.map { operand ->
     when {
       operand.isParenthesizedLogical() -> parenthesizedLogical(
         node = operand,

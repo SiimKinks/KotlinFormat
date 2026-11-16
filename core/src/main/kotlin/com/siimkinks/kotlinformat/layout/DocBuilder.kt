@@ -1,7 +1,6 @@
 package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.FormatConfig
-import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
@@ -74,7 +73,7 @@ internal class DocBuilder(
   val config: FormatConfig,
   val file: KtFile
 ) {
-  val source = file.text
+  val source: String = file.text
   val parameterGroups = HashMap<ASTNode, GroupId>()
   val brokenSuperTypes = HashMap<ASTNode, GroupId>()
   val headerMarks = HashMap<ASTNode, MarkId>()

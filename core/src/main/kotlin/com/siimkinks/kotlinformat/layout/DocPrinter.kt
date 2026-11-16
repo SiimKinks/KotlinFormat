@@ -339,7 +339,7 @@ internal class DocPrinter(private val maxWidth: Int) {
               width = remaining
             ) -> current.flatDoc.pushPending(isBroken)
             !isBroken -> return false
-            else -> current.breakDoc.pushPending(isBroken)
+            else -> current.breakDoc.pushPending(true)
           }
           is Doc.IfBreak -> if (isBroken) current.doc.pushPending(true)
           is Doc.Verbatim -> {

@@ -5,7 +5,6 @@ import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.psi.KtFile
@@ -22,7 +21,7 @@ internal object RedundantConstructorKeywordRule : Rule {
     constructor.getConstructorKeyword() ?: return null
     val parameters = constructor.valueParameterList ?: return null
     if (constructor.modifierList != null) return null
-    val hasComments = generateSequence<PsiElement>(constructor.firstChild) { it.nextSibling }
+    val hasComments = generateSequence(constructor.firstChild) { it.nextSibling }
       .takeWhile { it != parameters }
       .any { it.node.comments().isNotEmpty() }
     if (hasComments) return null

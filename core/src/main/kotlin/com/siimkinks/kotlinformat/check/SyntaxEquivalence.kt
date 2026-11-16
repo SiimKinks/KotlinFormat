@@ -130,16 +130,14 @@ private fun ASTNode.isCommentBeforeLogicalOperator(): Boolean {
 }
 
 /** Layout may move a `//` comment from the end of an annotation's line to the line above it. */
-private fun ASTNode.isCommentNextToAnnotation(): Boolean {
-  if (elementType != KtTokens.EOL_COMMENT) return false
-  return sequenceOf(
+private fun ASTNode.isCommentNextToAnnotation(): Boolean = elementType == KtTokens.EOL_COMMENT &&
+  sequenceOf(
     generateSequence(TreeUtil.prevLeaf(this), TreeUtil::prevLeaf),
     generateSequence(TreeUtil.nextLeaf(this), TreeUtil::nextLeaf)
   ).any { leaves ->
     val code = leaves.firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS }
     PsiTreeUtil.getParentOfType(code?.psi, KtAnnotationEntry::class.java) != null
   }
-}
 
 /** The statement of a single-statement `{ … }` `if` branch, which layout may add braces around. */
 private fun ASTNode.bracedBranchStatement(): ASTNode? {

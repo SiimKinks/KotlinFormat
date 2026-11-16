@@ -60,9 +60,9 @@ internal object LoopBracesRule : Rule {
 
   private fun PsiElement.trailingLineComment(): PsiElement? {
     val next = TreeUtil.nextLeaf(node) ?: return null
-    val candidate = when {
-      next.psi is PsiWhiteSpace && '\n' in next.text -> return null
-      next.psi is PsiWhiteSpace -> TreeUtil.nextLeaf(next)
+    val candidate = when (next.psi) {
+      is PsiWhiteSpace if '\n' in next.text -> return null
+      is PsiWhiteSpace -> TreeUtil.nextLeaf(next)
       else -> next
     }
     return candidate?.takeIf { it.elementType == KtTokens.EOL_COMMENT }?.psi

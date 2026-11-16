@@ -18,10 +18,10 @@ internal fun String.applyEdits(edits: List<TextEdit>): String {
   }
   return buildString {
     var position = 0
-    for (edit in sorted) {
-      append(this@applyEdits, position, edit.start)
-      append(edit.replacement)
-      position = edit.end
+    for ((start, end, replacement) in sorted) {
+      append(this@applyEdits, position, start)
+      append(replacement)
+      position = end
     }
     append(this@applyEdits, position, this@applyEdits.length)
   }

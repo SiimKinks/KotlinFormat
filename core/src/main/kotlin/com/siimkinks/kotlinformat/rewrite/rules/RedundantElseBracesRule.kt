@@ -86,9 +86,9 @@ internal object RedundantElseBracesRule : Rule {
     leaf.node.elementType == KtTokens.RBRACE && (leaf.parent as? KtBlockExpression)?.unwrappableIf() != null
   }
 
-  private fun PsiElement.dangles(): Boolean = when {
-    this is KtIfExpression && `else` == null -> true
-    this is KtBlockExpression -> unwrappableIf()?.dangles() == true
+  private fun PsiElement.dangles(): Boolean = when (this) {
+    is KtIfExpression if `else` == null -> true
+    is KtBlockExpression -> unwrappableIf()?.dangles() == true
     else -> lastCodeChild()?.dangles() == true
   }
 

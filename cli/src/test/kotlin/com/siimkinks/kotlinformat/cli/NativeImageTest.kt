@@ -23,7 +23,7 @@ class NativeImageTest {
   @Test
   fun `the native executable reports and writes what the command line on the JVM does`() {
     val executable = System.getProperty("kotlinformat.native")
-    val runs = mapOf<String, (List<String>) -> Result>(
+    val runs = mapOf(
       "jvm" to ::runOnJvm,
       "native" to { args -> runProcess(listOf(executable) + args) }
     ).mapValues { (_, run) ->

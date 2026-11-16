@@ -1,6 +1,5 @@
 package com.siimkinks.kotlinformat.layout
 
-import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtKeywordToken
@@ -172,7 +171,7 @@ internal fun DocBuilder.whenExpression(node: ASTNode): Doc {
   val children = node.childList()
   val open = children.indexOfFirst { it.elementType == KtTokens.LBRACE }
   val close = children.indexOfLast { it.elementType == KtTokens.RBRACE }
-  if (open < 0 || close < open || children.subList(0, open).any(ASTNode::isComment)) throw Unsupported()
+  if (open !in 0..close || children.subList(0, open).any(ASTNode::isComment)) throw Unsupported()
   val inner = children.subList(open + 1, close)
   val opening = openingComment(inner)
   val nodes = inner.drop(opening.size)

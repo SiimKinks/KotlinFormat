@@ -554,7 +554,7 @@ private fun DocBuilder.chainFirstLine(links: List<Doc>, lastSelector: ASTNode): 
 }
 
 /** [aligned], each on its own line at the column of `)`, when the argument list [arguments] breaks. */
-internal fun DocBuilder.alignedAfter(arguments: GroupId?, aligned: List<Doc>, otherwise: Doc): Doc = when (arguments) {
+internal fun alignedAfter(arguments: GroupId?, aligned: List<Doc>, otherwise: Doc): Doc = when (arguments) {
   null -> otherwise
   else -> Doc.IfGroupBreaks(
     id = arguments,
@@ -649,11 +649,10 @@ internal fun DocBuilder.head(node: ASTNode): Head {
 private fun DocBuilder.suffixedHead(node: ASTNode): Head? {
   val children = node.significantChildren()
   if (children.any(ASTNode::isComment)) return null
-  val inner = when {
-    node.psi is KtPostfixExpression && children.size == 2 && children[1].text == "!!" -> children[0]
-    node.psi is KtArrayAccessExpression && children.size == 2 && children[1].elementType == KtNodeTypes.INDICES ->
-      children[0]
-    node.psi is KtParenthesizedExpression && children.size == 3 && !children[1].isLogical() -> children[1]
+  val inner = when (node.psi) {
+    is KtPostfixExpression if children.size == 2 && children[1].text == "!!" -> children[0]
+    is KtArrayAccessExpression if children.size == 2 && children[1].elementType == KtNodeTypes.INDICES -> children[0]
+    is KtParenthesizedExpression if children.size == 3 && !children[1].isLogical() -> children[1]
     else -> return null
   }
   if (inner.psi !is KtExpression) return null
@@ -815,16 +814,16 @@ internal fun DocBuilder.labeled(
   )
 }
 
-/**
- * With [breakWith], the body also goes on its own lines when that group, the call's arguments, breaks. A body that
- * is a single `&&` or `||` expression breaks after every operator when the lambda breaks. A body that does work
- * rather than compute a value from the parameters always goes on its own lines, see [isAction].
- */
 internal fun DocBuilder.lambdaHead(node: ASTNode): Doc {
   val parameters = (node.psi as KtLambdaExpression).functionLiteral.valueParameterList ?: return text("{")
   return concat(text("{ "), lambdaParameters(parameters.node), text(" ->"))
 }
 
+/**
+ * With [breakWith], the body also goes on its own lines when that group, the call's arguments, breaks. A body that
+ * is a single `&&` or `||` expression breaks after every operator when the lambda breaks. A body that does work
+ * rather than compute a value from the parameters always goes on its own lines, see [isAction].
+ */
 internal fun DocBuilder.lambda(
   node: ASTNode,
   breakWith: GroupId? = null,
@@ -836,7 +835,7 @@ internal fun DocBuilder.lambda(
   if (children.first().elementType != KtTokens.LBRACE || children.last().elementType != KtTokens.RBRACE) {
     throw Unsupported()
   }
-  val header = mutableListOf<Doc>(text("{"))
+  val header = mutableListOf(text("{"))
   var body: ASTNode? = null
   for (child in children.subList(1, children.size - 1)) {
     when {
@@ -930,7 +929,7 @@ internal fun DocBuilder.lambda(
 }
 
 /** A `//` comment on the same line as an opening brace, returned with any whitespace before it. */
-internal fun DocBuilder.openingComment(inner: List<ASTNode>): List<ASTNode> {
+internal fun openingComment(inner: List<ASTNode>): List<ASTNode> {
   val first = inner.indexOfFirst { !it.isWhitespace }
   val leading = inner.take(first.coerceAtLeast(0))
   return when {

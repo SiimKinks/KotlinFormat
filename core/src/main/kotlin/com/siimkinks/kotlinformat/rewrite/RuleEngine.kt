@@ -162,13 +162,13 @@ private fun List<List<TextEdit>>.inputOffset(offset: Int): Int = foldRight(offse
 
 private fun List<TextEdit>.offsetBefore(offset: Int): Int {
   var shift = 0
-  for (edit in sortedWith(compareBy(TextEdit::start, TextEdit::end))) {
-    val start = edit.start + shift
+  for ((start, end, replacement) in sortedWith(compareBy(TextEdit::start, TextEdit::end))) {
+    val shifted = start + shift
     when {
-      offset < start -> break
-      offset < start + edit.replacement.length -> return edit.start
+      offset < shifted -> break
+      offset < shifted + replacement.length -> return start
     }
-    shift += edit.replacement.length - (edit.end - edit.start)
+    shift += replacement.length - (end - start)
   }
   return offset - shift
 }
