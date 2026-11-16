@@ -74,11 +74,21 @@ subprojects {
     }
   }
 
-  tasks.withType<ProcessResources>().configureEach {
-    val version = project.version.toString()
-    inputs.property("version", version)
-    filesMatching("**/version.txt") {
-      expand(mapOf("version" to version))
+  pluginManager.withPlugin("java") {
+    val templates = layout.projectDirectory.dir("src/main/templates")
+    if (templates.asFile.isDirectory) {
+      val version = project.version.toString()
+      val expandTemplates = tasks.register<Copy>("expandTemplates") {
+        inputs.property("version", version)
+        from(templates)
+        expand(mapOf("version" to version))
+        into(layout.buildDirectory.dir("generated/templates"))
+      }
+      extensions.configure<SourceSetContainer> {
+        named("main") {
+          resources.srcDir(expandTemplates)
+        }
+      }
     }
   }
 
