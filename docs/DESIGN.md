@@ -2345,12 +2345,15 @@ build to another formatter version.
   about the same. For a first format of a larger codebase, `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the
   optimizing compiler back on for the script. They select no garbage collector, because the JVM refuses to start
   when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS` selects another one.
-- `./gradlew :cli:nativeImage` builds the CLI as a native executable with GraalVM, for one operating system and
-  processor architecture per build. It takes the same arguments and gives the same output, messages and exit
-  status, starts in about 20 ms instead of 0.6 s, and checks a codebase about three times as fast. No JVM option
-  applies to it. Its stack frames are smaller, so the 16 MiB stack holds about three times as many levels of
-  nesting: a file nested that deeply formats with the executable and fails with a stack overflow on the JVM. The
-  Gradle plugin always runs the formatter on the JVM.
+- `./gradlew :cli:nativeImage` builds the CLI as a native executable with Oracle GraalVM, for one operating system and
+  processor architecture per build. The task asks Gradle for that toolchain, so an installed one is used and otherwise
+  Gradle downloads it. Gradle's own download plugin offers only GraalVM Community Edition, whose executable needs about
+  a fifth more processor time, so a resolver in `settings.gradle.kts` gives Gradle the address on Oracle's download
+  site. The executable takes the same arguments and gives the same output, messages and exit status, starts in about 20
+  ms instead of 0.6 s, and checks a codebase about three times as fast. No JVM option applies to it. Its stack frames
+  are smaller, so the 16 MiB stack holds about three times as many levels of nesting: a file nested that deeply formats
+  with the executable and fails with a stack overflow on the JVM. The Gradle plugin always runs the formatter on the
+  JVM.
 
 ## Testing
 
@@ -2363,9 +2366,9 @@ build to another formatter version.
   non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
   layout decisions that don't survive a second pass. Files are formatted in parallel, one formatter per thread, and
   reported in path order.
-- **Native executable**: `./gradlew :cli:nativeImageTest`, with `GRAALVM_HOME` set, builds the executable and runs
-  it on every fixture input and on a file of rarely used syntax. What it prints, returns and writes must equal what
-  the CLI does on the JVM. The parser creates syntax elements by reflection, which an executable can only do for
-  the classes listed in its metadata: `nativeImage` lists every syntax element class of the compiler, and
-  `cli/src/main/resources/META-INF/native-image` lists what setting up the parser needs. Run the test after
-  upgrading `kotlin-compiler-embeddable`. A missing entry fails the file or the start, never changes output.
+- **Native executable**: `./gradlew :cli:nativeImageTest` builds the executable and runs it on every fixture input and
+  on a file of rarely used syntax. What it prints, returns and writes must equal what the CLI does on the JVM. The
+  parser creates syntax elements by reflection, which an executable can only do for the classes listed in its metadata:
+  `nativeImage` lists every syntax element class of the compiler, and `cli/src/main/resources/META-INF/native-image`
+  lists what setting up the parser needs. Run the test after upgrading `kotlin-compiler-embeddable`. A missing entry
+  fails the file or the start, never changes output.

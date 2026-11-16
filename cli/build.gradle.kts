@@ -88,19 +88,22 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
   }
 }
 
-// Optional and not part of `build`: needs GraalVM, found through GRAALVM_HOME.
+// Optional and not part of `build`: Gradle downloads Oracle GraalVM for it unless a matching one is installed.
+// `bin/native-image` is a link to the launcher used here, and Gradle unpacks links as empty files.
 val nativeImage = tasks.register<Exec>("nativeImage") {
-  description = "Builds the CLI as a native executable with GraalVM native-image from GRAALVM_HOME."
+  description = "Builds the CLI as a native executable with Oracle GraalVM's native-image."
   group = "distribution"
   val classpath = files(tasks.jar, configurations.runtimeClasspath, syntaxElementMetadata)
   val output = layout.buildDirectory.file("native/kotlinformat")
   val mainClass = application.mainClass
+  val graalVm = javaToolchains.launcherFor {
+    languageVersion = libs.versions.graalvm.map(JavaLanguageVersion::of)
+    vendor = JvmVendorSpec.ORACLE
+    nativeImageCapable = true
+  }
   inputs.files(classpath)
+  inputs.property("graalVm", graalVm.map { it.metadata.javaRuntimeVersion })
   outputs.file(output)
-  executable = providers
-    .environmentVariable("GRAALVM_HOME")
-    .map { "$it/bin/native-image" }
-    .getOrElse("native-image")
   argumentProviders += CommandLineArgumentProvider {
     listOf(
       "-cp",
@@ -112,6 +115,11 @@ val nativeImage = tasks.register<Exec>("nativeImage") {
     )
   }
   doFirst {
+    executable = graalVm
+      .get()
+      .metadata.installationPath
+      .file("lib/svm/bin/native-image")
+      .asFile.path
     output
       .get()
       .asFile.parentFile

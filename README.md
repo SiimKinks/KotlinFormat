@@ -101,16 +101,17 @@ the cache elsewhere, and `--no-cache` turns it off. The cache never changes what
 
 #### Native executable
 
-With [GraalVM](https://www.graalvm.org/downloads/) installed, the command also builds as a native executable that
-needs no JDK to run. It starts in about 20 ms instead of 0.6 s and checks a codebase about three times as fast, with
-the same output:
+The command also builds as a native executable that needs no JDK to run. It starts in about 20 ms instead of 0.6 s
+and checks a codebase about three times as fast, with the same output:
 
 ```sh
-GRAALVM_HOME=<path to GraalVM> ./gradlew :cli:nativeImage
+./gradlew :cli:nativeImage
 cli/build/native/kotlinformat --check src/
 ```
 
-The executable runs only on the operating system and processor architecture it was built on.
+The build uses [Oracle GraalVM](https://www.graalvm.org/downloads/) for JDK 25. Gradle uses an installed one when it
+finds it and otherwise downloads it once, about 350 MB, into its own JDK directory. The executable runs only on the
+operating system and processor architecture it was built on.
 
 ### Configuration
 
@@ -153,5 +154,5 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
 - `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories, with the
   default options and at `maxLineLength = 60`, and checks that formatting never fails, never changes program
   structure and is idempotent. It also reports which node types are most often still copied through.
-- `./gradlew :cli:nativeImageTest`, with `GRAALVM_HOME` set, builds the native executable and checks that it formats
-  every fixture exactly like the command on the JVM. Run it after upgrading the Kotlin compiler dependency.
+- `./gradlew :cli:nativeImageTest` builds the native executable and checks that it formats every fixture exactly
+  like the command on the JVM. Run it after upgrading the Kotlin compiler dependency.
