@@ -44,5 +44,9 @@ tasks.test {
   inputs
     .files(classpath)
     .withNormalizer(ClasspathNormalizer::class)
-  jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dkotlinformat.classpath=${classpath.asPath}") })
+  jvmArgumentProviders.add(
+    CommandLineArgumentProvider {
+      listOf("-Dkotlinformat.classpath=${classpath.asPath}")
+    }
+  )
 }

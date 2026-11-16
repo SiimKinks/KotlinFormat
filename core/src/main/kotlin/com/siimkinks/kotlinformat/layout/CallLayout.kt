@@ -310,11 +310,12 @@ private fun DocBuilder.argument(node: ASTNode): Doc = supportedOr({ verbatim(nod
  * link on its own line. A call receiver counts as a call unless a link always breaks, such as a block lambda, and no
  * link is a call with a trailing lambda whose name is longer than [SHORT_LAMBDA_CALL_NAME]. Any other chain does so
  * only when its receiver and selectors, up to each call's `(`, don't fit or when the group [breakWith] breaks. In a
- * script, a chain with two or more calls instead stays on one line when the line up to the chain's end, or up to the
- * `{` of a last lambda that breaks, holds at most [SHORT_SIGNATURE] columns. The first link may stay on a plain name
- * or `this` receiver when the line so far is no wider than the continuation indent. When the receiver is a call whose
- * arguments break, every link starts its own line at the column of its `)`, and when it ends in a `}` on its own
- * line, at the column of that `}`. Also returns the id of that argument list or of the group that decides the `}`.
+ * script, a chain whose links make at most two calls instead stays on one line when the line up to the chain's end,
+ * or up to the `{` of a last lambda that breaks, holds at most [SHORT_SIGNATURE] columns. The first link may stay on a
+ * plain name or `this` receiver when the line so far is no wider than the continuation indent. When the receiver is a
+ * call whose arguments break, every link starts its own line at the column of its `)`, and when it ends in a `}` on
+ * its own line, at the column of that `}`. Also returns the id of that argument list or of the group that decides the
+ * `}`.
  */
 internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId?> {
   val links = ArrayDeque<Doc>()
@@ -395,12 +396,13 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
   }
   val receiverCalls = when {
     receiver.psi !is KtCallExpression -> 0
-    links.none(Doc::containsHardBreak) || selectors.any(ASTNode::isLongLambdaCall) -> 1
+    links.none(Doc::containsHardBreak) && selectors.none(::holdsShortScriptChain) ||
+      selectors.any(ASTNode::isLongLambdaCall) -> 1
     else -> 0
   }
-  val calls = selectors.count { it.psi is KtCallExpression } + receiverCalls
-  val breaksByCount = calls >= 2 || safeCalls >= 2
-  val shortInScript = breaksByCount && !hasComments && file.isScript() &&
+  val linkCalls = selectors.count { it.psi is KtCallExpression }
+  val breaksByCount = linkCalls + receiverCalls >= 2 || safeCalls >= 2
+  val shortInScript = breaksByCount && linkCalls <= 2 && !hasComments && file.isScript() &&
     links.dropLast(1).none(Doc::containsHardBreak)
   if (shortInScript) shortScriptChains += node
   val alwaysBreaks = breaksByCount && !shortInScript && !inTemplate || hasComments
@@ -526,6 +528,10 @@ private fun ASTNode.bodyOwner(): ASTNode? = generateSequence(this) { current ->
 }
   .last()
   .treeParent
+
+private fun DocBuilder.holdsShortScriptChain(selector: ASTNode) = shortScriptChains.any {
+  selector.textRange.contains(it.textRange)
+}
 
 private fun DocBuilder.chainFirstLine(links: List<Doc>, lastSelector: ASTNode): Doc {
   val last = links.last()

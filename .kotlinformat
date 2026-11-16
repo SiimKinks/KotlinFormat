@@ -1,0 +1,2 @@
+# Fixture inputs are unformatted on purpose, and expected files are formatted with their own options.
+exclude = **/fixtures

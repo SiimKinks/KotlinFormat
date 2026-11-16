@@ -48,8 +48,11 @@ internal fun isAction(expression: KtExpression?, parameters: Set<String>): Boole
     val fromParameter = (root as? KtNameReferenceExpression)?.getReferencedName() in parameters
     !fromParameter && (calls || root is KtCallExpression)
   }
-  is KtBinaryExpression -> expression.operationToken in KtTokens.ALL_ASSIGNMENTS ||
-    isAction(expression.left, parameters) && isAction(expression.right, parameters)
+  is KtBinaryExpression -> when (expression.operationToken) {
+    in KtTokens.ALL_ASSIGNMENTS -> true
+    KtTokens.IDENTIFIER -> isAction(expression.left, parameters)
+    else -> isAction(expression.left, parameters) && isAction(expression.right, parameters)
+  }
   is KtUnaryExpression -> expression.operationToken == KtTokens.PLUSPLUS ||
     expression.operationToken == KtTokens.MINUSMINUS || isAction(expression.baseExpression, parameters)
   is KtParenthesizedExpression -> isAction(expression.expression, parameters)

@@ -27,7 +27,10 @@ tasks.register<Test>("corpusTest") {
   useJUnitPlatform {
     includeTags("corpus")
   }
-  systemProperty("kotlinformat.corpus", providers.gradleProperty("corpus").getOrElse(""))
+  systemProperty(
+    "kotlinformat.corpus",
+    providers.gradleProperty("corpus").getOrElse("")
+  )
   maxHeapSize = "2g"
   outputs.upToDateWhen { false }
   testLogging {

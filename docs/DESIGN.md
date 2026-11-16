@@ -1479,10 +1479,15 @@ A `super` receiver follows the same rules. At five columns it is wider than the 
 breaks starts on the next line. Its qualifiers print without spaces, as in `super<First>.a()` and `super@Outer.b()`,
 and a type argument inside one is laid out like any other type.
 
-In `.kts` files a chain with two or more calls, or two or more `?.` links, stays on one line when the line holds at most
-65 columns after its indentation, measured to the end of the chain or through the `{` of a last lambda that breaks.
-Build scripts are mostly configuration, so `tasks.withType<Test>().configureEach {` reads best as one step. Past 65
-columns, or when a link before the last spans lines, it breaks like any other chain. Nothing else differs in scripts:
+In `.kts` files a chain with two or more calls, or two or more `?.` links, stays on one line when its links make at
+most two calls and the line holds at most 65 columns after its indentation, measured to the end of the chain or through
+the `{` of a last lambda that breaks. A call receiver doesn't count toward those two. Build scripts are mostly
+configuration, so `tasks.withType<Test>().configureEach {` reads best as one step. Links that make three or more calls
+are a pipeline rather than a step, so they break as they do outside scripts, as does a chain past 65 columns or one
+where a link before the last spans lines. A link that holds such a short
+chain still counts as a link that always breaks when deciding whether a call receiver counts as a call, as it would
+outside a script, so `ZipFile(jar).use { zip ->` stays together whether its body's chain breaks or not. Nothing else
+differs in scripts:
 every other layout rule applies, including inside their functions and classes.
 
 ```kotlin
@@ -1950,7 +1955,10 @@ do {
 
 A lambda stays on one line when it fits and its single statement computes a value from the lambda's parameters. A body
 that does work always goes on its own lines: one that calls something not reached through a parameter
-(`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). Bodies with more than one
+(`database.load(key)`, `log(item)`), assigns, or is control flow (`if`, `when`, `return`). An operator expression does
+work only when every operand does. An infix call is a call on its left operand, so it does work when that operand does:
+`on { version } doReturn 1` and `alias(libs.plugins.kotlin.jvm) apply false` break, while `key to lookup(key)` stays.
+Bodies with more than one
 statement, or that don't fit, also break. This holds for a short lambda in an operand too, as in
 `uniqueInsertCases.map { modelCase ->` before a `+`. A lambda that does work but is passed inside the parentheses rather
 than trailing stays on one line when it fits, and instead its argument list breaks when it has other arguments. An empty

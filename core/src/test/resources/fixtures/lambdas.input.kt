@@ -53,3 +53,10 @@ fun valueBodiesBreakBeforeArguments() {
   check(tooLongToFitBecauseItsArgumentGoesOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOn(first, second)) { "Not ready" }
   transform(first, second) { "Two arguments, so they break with the body, however short they are and however long this is" }
 }
+
+fun infixCalls() {
+  val database = mock<Database> { on { version } doReturn 1 }
+  contract { returns() implies value }
+  val pairs = keys.map { key -> key to lookup(key) }
+  val labels = keys.map { "label" to it }
+}

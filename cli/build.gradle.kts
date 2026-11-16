@@ -44,43 +44,33 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
     val treeNodeName = "org.jetbrains.kotlin.com.intellij.lang.ASTNode"
     val syntaxElement = Regex("org/jetbrains/kotlin/(psi|kdoc/psi/impl)/[^/$]+\\.class")
     val names = URLClassLoader(
-      jars
-        .map { it.toURI().toURL() }
-        .toTypedArray(),
+      jars.map { it.toURI().toURL() }.toTypedArray(),
       ClassLoader.getPlatformClassLoader()
-    ).use { loader ->
+    )
+    .use { loader ->
       val treeNode = loader.loadClass(treeNodeName)
-      jars
-        .asSequence()
+      jars.asSequence()
         .flatMap { jar ->
           ZipFile(jar).use { zip ->
-            zip
-              .entries()
+            zip.entries()
               .asSequence()
               .map(ZipEntry::getName)
               .toList()
           }
         }
         .filter(syntaxElement::matches)
-        .map {
-          it
-            .removeSuffix(".class")
-            .replace('/', '.')
-        }
+        .map { it.removeSuffix(".class").replace('/', '.') }
         .filter { name ->
           val type = loader.loadClass(name)
           !Modifier.isAbstract(type.modifiers) &&
-            type.constructors.any { it.parameterTypes.contentEquals(arrayOf(treeNode)) }
+              type.constructors.any { it.parameterTypes.contentEquals(arrayOf(treeNode)) }
         }
         .sorted()
         .toList()
     }
     val constructor = """{"name": "<init>", "parameterTypes": ["$treeNodeName"]}"""
     val entries = names.flatMap { name ->
-      listOf(
-        """{"type": "$name", "methods": [$constructor]}""",
-        """{"type": "$name[]"}"""
-      )
+      listOf("""{"type": "$name", "methods": [$constructor]}""", """{"type": "$name[]"}""")
     }
     val file = output
       .get()
@@ -108,25 +98,17 @@ val nativeImage = tasks.register<Exec>("nativeImage") {
   inputs.property("graalVm", graalVm.map { it.metadata.javaRuntimeVersion })
   outputs.file(output)
   argumentProviders += CommandLineArgumentProvider {
-    listOf(
-      "-cp",
-      classpath.asPath,
-      "--no-fallback",
-      "-o",
-      output.get().asFile.path,
-      mainClass.get()
-    )
+    listOf("-cp", classpath.asPath, "--no-fallback", "-o", output.get().asFile.path, mainClass.get())
   }
   doFirst {
     executable = graalVm
       .get()
-      .metadata.installationPath
+      .metadata
+      .installationPath
       .file("lib/svm/bin/native-image")
-      .asFile.path
-    output
-      .get()
-      .asFile.parentFile
-      .mkdirs()
+      .asFile
+      .path
+    output.get().asFile.parentFile.mkdirs()
   }
 }
 
@@ -139,13 +121,13 @@ tasks.register<Test>("nativeImageTest") {
     includeTags("native")
   }
   val executable = nativeImage.map { it.outputs.files.singleFile }
-  val fixtures = project(":core").layout.projectDirectory.dir("src/test/resources/fixtures")
+  val fixtures = project(":core")
+    .layout
+    .projectDirectory
+    .dir("src/test/resources/fixtures")
   inputs.file(executable)
   inputs.dir(fixtures)
   jvmArgumentProviders += CommandLineArgumentProvider {
-    listOf(
-      "-Dkotlinformat.native=${executable.get().path}",
-      "-Dkotlinformat.fixtures=${fixtures.asFile.path}"
-    )
+    listOf("-Dkotlinformat.native=${executable.get().path}", "-Dkotlinformat.fixtures=${fixtures.asFile.path}")
   }
 }

@@ -2,7 +2,10 @@ import java.io.File
 
 val root = File(".")
 
-fun list(): List<String> = root.list().orEmpty().toList()
+fun list(): List<String> = root
+  .list()
+  .orEmpty()
+  .toList()
 
 class Task(val name: String)
 

@@ -60,3 +60,10 @@ fun Project.names() = subprojects.map { it.name }.sorted()
 class Example {
     val first = items.map { it.name }.first()
 }
+
+plugins { alias(libs.plugins.kotlin.jvm) apply false }
+
+val entries = jars.flatMap { jar ->
+    ZipFile(jar).use { zip -> zip.entries().asSequence().map(ZipEntry::getName).toList() }
+}
+val names = jars.flatMap { jar -> ZipFile(jar).use { zip -> zip.entries().toList() } }
