@@ -166,3 +166,34 @@ internal val softLine: Doc = Doc.Line(flat = "")
 internal val blankLine: Doc = Doc.Concat(listOf(Doc.HardLine, Doc.HardLine))
 
 internal val emptyDoc: Doc = Doc.Concat(emptyList())
+
+internal fun Doc.withBrokenGroup(id: GroupId): Doc = when (this) {
+  is Doc.Group -> when (this.id) {
+    id -> copy(forceBreak = true)
+    else -> copy(doc = doc.withBrokenGroup(id))
+  }
+  is Doc.Concat -> Doc.Concat(parts.map { it.withBrokenGroup(id) })
+  is Doc.IfBreak -> copy(doc = doc.withBrokenGroup(id))
+  is Doc.Indent -> copy(doc = doc.withBrokenGroup(id))
+  is Doc.AtLineIndent -> copy(doc = doc.withBrokenGroup(id))
+  is Doc.AtColumn -> copy(doc = doc.withBrokenGroup(id))
+  is Doc.IfBrokenSince -> copy(
+    breakDoc = breakDoc.withBrokenGroup(id),
+    flatDoc = flatDoc.withBrokenGroup(id)
+  )
+  is Doc.IfShortLine -> copy(
+    shortDoc = shortDoc.withBrokenGroup(id),
+    longDoc = longDoc.withBrokenGroup(id)
+  )
+  is Doc.ShortFirstLine -> copy(doc = doc.withBrokenGroup(id))
+  is Doc.IfFits -> copy(
+    flatDoc = flatDoc.withBrokenGroup(id),
+    breakDoc = breakDoc.withBrokenGroup(id)
+  )
+  is Doc.IfGroupBreaks -> copy(
+    breakDoc = breakDoc.withBrokenGroup(id),
+    flatDoc = flatDoc.withBrokenGroup(id),
+    undecidedDoc = undecidedDoc?.withBrokenGroup(id)
+  )
+  is Doc.Text, is Doc.Verbatim, is Doc.Line, is Doc.HardLine, is Doc.Mark -> this
+}

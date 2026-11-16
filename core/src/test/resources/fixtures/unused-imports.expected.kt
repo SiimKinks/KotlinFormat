@@ -6,13 +6,13 @@ import b.Seen
 import d.component1
 import d.getValue
 import d.plus
-import e.Kept as Renamed
-import e.Original as Other
 import f.label
 import f.name
 import h.`Ticked`
 import i.Same
 import j.Same
+import e.Kept as Renamed
+import e.Original as Other
 
 /**
  * Links to [Linked].

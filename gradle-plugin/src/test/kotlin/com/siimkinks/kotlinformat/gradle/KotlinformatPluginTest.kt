@@ -20,7 +20,8 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
   @BeforeEach
   fun `create a project in its own repository`() {
-    File(root, ".git").mkdir()
+    File(root, ".git")
+      .mkdir()
     write(
       path = "settings.gradle",
       text = "rootProject.name = 'sample'\n"
@@ -57,7 +58,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         sources.map(::read)
       )
     )
-      .isEqualTo(listOf("app/src/A.kt\nbuild.gradle.kts\n", true, true, sources.map { UNFORMATTED }))
+    .isEqualTo(listOf("app/src/A.kt\nbuild.gradle.kts\n", true, true, sources.map { UNFORMATTED }))
   }
 
   @Test
@@ -85,32 +86,33 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     steps["config file added"] = runner("check")
       .buildAndFail()
       .outcomes()
-    steps["format with config file"] = runner("kotlinformat", "check")
-      .build()
-      .outcomes()
+    steps["format with config file"] = runner(
+      "kotlinformat",
+      "check"
+    )
+    .build()
+    .outcomes()
     steps["formatted with config file"] = sources.map(::read)
 
-    assertThat(steps).isEqualTo(
-      mapOf(
-        "format and check" to mapOf(
-          ":kotlinformat" to "SUCCESS",
-          ":kotlinformatCheck" to "SUCCESS",
-          ":check" to "SUCCESS"
-        ),
-        "formatted" to listOf(FORMATTED, FORMATTED, FORMATTED, UNFORMATTED),
-        "unchanged" to mapOf(
-          ":kotlinformatCheck" to "UP_TO_DATE",
-          ":check" to "UP_TO_DATE"
-        ),
-        "config file added" to mapOf(":kotlinformatCheck" to "FAILED"),
-        "format with config file" to mapOf(
-          ":kotlinformat" to "SUCCESS",
-          ":kotlinformatCheck" to "SUCCESS",
-          ":check" to "SUCCESS"
-        ),
-        "formatted with config file" to listOf(TIGHT_RANGES, FORMATTED, FORMATTED, UNFORMATTED)
+    assertThat(steps)
+      .isEqualTo(
+        mapOf(
+          "format and check" to mapOf(
+            ":kotlinformat" to "SUCCESS",
+            ":kotlinformatCheck" to "SUCCESS",
+            ":check" to "SUCCESS"
+          ),
+          "formatted" to listOf(FORMATTED, FORMATTED, FORMATTED, UNFORMATTED),
+          "unchanged" to mapOf(":kotlinformatCheck" to "UP_TO_DATE", ":check" to "UP_TO_DATE"),
+          "config file added" to mapOf(":kotlinformatCheck" to "FAILED"),
+          "format with config file" to mapOf(
+            ":kotlinformat" to "SUCCESS",
+            ":kotlinformatCheck" to "SUCCESS",
+            ":check" to "SUCCESS"
+          ),
+          "formatted with config file" to listOf(TIGHT_RANGES, FORMATTED, FORMATTED, UNFORMATTED)
+        )
       )
-    )
   }
 
   @Test
@@ -128,17 +130,14 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       .build()
       .outcomes()
 
-    assertThat(outcomes).isEqualTo(
-      mapOf(
-        ":kotlinformatCheck" to "SUCCESS",
-        ":check" to "SUCCESS"
-      )
-    )
+    assertThat(outcomes)
+      .isEqualTo(mapOf(":kotlinformatCheck" to "SUCCESS", ":check" to "SUCCESS"))
   }
 
   @Test
   fun `a Kotlin build script configures the tasks by their types`() {
-    File(root, "build.gradle").delete()
+    File(root, "build.gradle")
+      .delete()
     write(
       path = "build.gradle.kts",
       text = """
@@ -162,9 +161,11 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       text = UNFORMATTED
     )
 
-    runner("kotlinformatCheck").buildAndFail()
+    runner("kotlinformatCheck")
+      .buildAndFail()
 
-    assertThat(read("build/formatting.txt")).isEqualTo("A.kt\n")
+    assertThat(read("build/formatting.txt"))
+      .isEqualTo("A.kt\n")
   }
 
   @Test
@@ -197,13 +198,14 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         .substringBefore(".\n")
     }
 
-    assertThat(requested).isEqualTo(
-      mapOf(
-        "no config file" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-        "no required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-        "required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:9.9.9"
+    assertThat(requested)
+      .isEqualTo(
+        mapOf(
+          "no config file" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
+          "no required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
+          "required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:9.9.9"
+        )
       )
-    )
   }
 
   @Test
@@ -230,12 +232,13 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         .substringBefore("\n")
     }
 
-    assertThat(errors.mapValues { (_, error) -> error.substringAfterLast('/') }).isEqualTo(
-      mapOf(
-        "syntax error" to "A.kt:1:7: Expecting ')'",
-        "invalid config file" to ".kotlinformat:1: `indent` must be a positive number, not `none`"
+    assertThat(errors.mapValues { (_, error) -> error.substringAfterLast('/') })
+      .isEqualTo(
+        mapOf(
+          "syntax error" to "A.kt:1:7: Expecting ')'",
+          "invalid config file" to ".kotlinformat:1: `indent` must be a positive number, not `none`"
+        )
       )
-    )
   }
 
   @Test
@@ -245,13 +248,15 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       text = FORMATTED
     )
 
-    runner("kotlinformatCheck").build()
+    runner("kotlinformatCheck")
+      .build()
 
     val cached = File(root, "build/kotlinformat/cache")
       .list()
       .orEmpty()
       .map { it.substringAfterLast('.') }
-    assertThat(cached).isEqualTo(listOf("cache"))
+    assertThat(cached)
+      .isEqualTo(listOf("cache"))
   }
 
   @Test
@@ -265,21 +270,21 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       path = "A.kt",
       text = FORMATTED
     )
-    runner("kotlinformatCheck", "--configuration-cache").build()
-    val cached = runner("kotlinformatCheck", "--configuration-cache").build()
+    runner("kotlinformatCheck", "--configuration-cache")
+      .build()
+    val cached = runner("kotlinformatCheck", "--configuration-cache")
+      .build()
     steps["configuration cache"] = "Reusing configuration cache." in cached.output
     steps["cached"] = cached.outcomes()
 
-    assertThat(steps).isEqualTo(
-      mapOf(
-        "no sources" to mapOf(
-          ":kotlinformat" to "NO_SOURCE",
-          ":kotlinformatCheck" to "NO_SOURCE"
-        ),
-        "configuration cache" to true,
-        "cached" to mapOf(":kotlinformatCheck" to "UP_TO_DATE")
+    assertThat(steps)
+      .isEqualTo(
+        mapOf(
+          "no sources" to mapOf(":kotlinformat" to "NO_SOURCE", ":kotlinformatCheck" to "NO_SOURCE"),
+          "configuration cache" to true,
+          "cached" to mapOf(":kotlinformatCheck" to "UP_TO_DATE")
+        )
       )
-    )
   }
 
   private fun runner(vararg arguments: String): GradleRunner {
@@ -302,17 +307,20 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     file.writeText(text)
   }
 
-  private fun read(path: String): String = File(root, path).readText()
+  private fun read(path: String): String = File(root, path)
+    .readText()
 
   private companion object {
     const val UNFORMATTED = "val   range = 0..9\n"
     const val FORMATTED = "val range = 0 .. 9\n"
     const val TIGHT_RANGES = "val range = 0..9\n"
     const val PLUGIN = "plugins { id 'com.siimkinks.kotlinformat' }\n"
+
     val FORMATTER_FILES = System
       .getProperty("kotlinformat.classpath")
       .split(File.pathSeparator)
       .joinToString { "\"${it.replace("\\", "\\\\")}\"" }
+
     val FORMATTER = "dependencies { kotlinformat files($FORMATTER_FILES) }\n"
   }
 }

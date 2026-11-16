@@ -26,17 +26,27 @@ class ConfigFileAgreementTest {
       "empty" to ""
     )
 
-    assertThat(configs.mapValues { requiredVersion(it.value) })
-      .isEqualTo(configs.mapValues { ConfigFile.parse(it.value).version })
+    assertThat(
+      configs.mapValues {
+        requiredVersion(it.value)
+      }
+    )
+    .isEqualTo(
+      configs.mapValues {
+        ConfigFile.parse(it.value).version
+      }
+    )
   }
 
   @Test
   fun `the config file is the one ConfigFile finds`() {
     listOf("outer/.git", "outer/inner/.git", "outer/inner/deep/src", "outer/plain/src", "nested/a/b").forEach {
-      File(root, it).mkdirs()
+      File(root, it)
+        .mkdirs()
     }
     listOf("outer", "outer/inner/deep", "nested", "nested/a").forEach {
-      File(root, "$it/${ConfigFile.NAME}").writeText("\n")
+      File(root, "$it/${ConfigFile.NAME}")
+        .writeText("\n")
     }
     val directories = listOf(
       "outer",
@@ -45,9 +55,20 @@ class ConfigFileAgreementTest {
       "outer/inner/deep/src",
       "nested/a/b",
       "nested"
-    ).associateWith { File(root, it) }
+    )
+    .associateWith {
+      File(root, it)
+    }
 
-    assertThat(directories.mapValues { findConfigFile(it.value) })
-      .isEqualTo(directories.mapValues { ConfigFile.find(it.value) })
+    assertThat(
+      directories.mapValues {
+        findConfigFile(it.value)
+      }
+    )
+    .isEqualTo(
+      directories.mapValues {
+        ConfigFile.find(it.value)
+      }
+    )
   }
 }

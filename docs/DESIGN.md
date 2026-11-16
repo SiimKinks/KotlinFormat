@@ -265,7 +265,10 @@ Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`
 
 ### `sortImports`
 
-Sorts imports lexicographically and removes duplicates. Package and import lines are written without spaces around `.`
+Sorts imports in IntelliJ's default Kotlin layout and removes duplicates: all other imports first, then `java`, `javax`
+and `kotlin` imports, then alias imports, each group sorted lexicographically and with no blank lines between groups.
+`javafx` and `kotlinx` imports are in the first group. Following IntelliJ means its Optimize Imports and the formatter
+agree on the order. Package and import lines are written without spaces around `.`
 regardless of the input, so imports that differ only in spacing sort the same and count as duplicates. Import lists
 containing comments are left alone.
 
@@ -1463,7 +1466,10 @@ hold when a link is a call with a trailing lambda whose name is longer than 10 c
 arguments or backticks. A long name reads as a step of its own, so `flowOf(1, 2, 3).collectLatest {` breaks before
 `.collectLatest`, while `getInputStream(entry).use {` and `flowOf(1).mapIndexed {` stay together. A link that always
 breaks because of its arguments, such as one with more than one named argument, keeps the exception whatever its
-name: `verify(downgrader).onDowngrade(` stays together. An operand of a broken
+name: `verify(downgrader).onDowngrade(` stays together. A call receiver doesn't count in an `if`, `while` or `when`
+condition or `when` subject, also as an operand of `&&`, `||`, `!` or another operator there: a condition reads as one
+test, so `if (File(directory, ".git").exists()) return` and `File(directory, ".git").exists() -> null` stay on one
+line. An operand of a broken
 `+`, `-`, `*`, `/` or `%` whose chain starts with a call breaks every link, block lambdas included, so its links line
 up with those of the other operands.
 Any other chain stays on one line unless its receiver and selectors, measured up to each call's `(`, don't fit;
@@ -1508,7 +1514,12 @@ val jarFile: File = project
 
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
 starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
-whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do.
+whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do. They do
+break when the chain breaks, the receiver is a call with two or more arguments, and the line up to the receiver's `)`
+holds more than 65 columns after its indentation, the same measure that decides when parameters break. A wide
+`listOf(…)` then puts each element on its own line instead of leaving one wide line above its links, while
+`verify(it.presenter, never())` and `walkRefs(root, false)` keep theirs. The measure doesn't depend on the line limit,
+so a project with a narrow limit never sees short receivers break for this reason.
 
 The same goes for a receiver that ends in a `}` on its own line: a call whose trailing lambda breaks, a lambda, an
 object literal, or an `if`, `when` or `try` expression. Every link starts its own line at the column of the `}`.

@@ -2,7 +2,6 @@ package com.siimkinks.kotlinformat.gradle
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.provider.Provider
 import org.gradle.language.base.plugins.LifecycleBasePlugin
 import java.io.File
 
@@ -70,7 +69,9 @@ private const val FORMATTER = "com.siimkinks.kotlinformat:kotlinformat-cli"
 
 private val versionLine = Regex("""(?m)^\s*version\s*=\s*(.+?)\s*$""")
 
-private fun Project.formatterVersion(configFile: File?): Provider<String> = when (configFile) {
+private fun Project.formatterVersion(
+  configFile: File?
+) = when (configFile) {
   null -> providers.provider { pluginVersion }
   else -> providers
     .fileContents(layout.projectDirectory.file(configFile.absolutePath))
@@ -79,12 +80,14 @@ private fun Project.formatterVersion(configFile: File?): Provider<String> = when
     .orElse(pluginVersion)
 }
 
-internal fun requiredVersion(config: String): String? = versionLine
+internal fun requiredVersion(config: String) = versionLine
   .find(config)
   ?.groupValues
   ?.get(1)
 
-internal tailrec fun findConfigFile(directory: File?): File? = when {
+internal tailrec fun findConfigFile(
+  directory: File?
+): File? = when {
   directory == null -> null
   File(directory, CONFIG_FILE).isFile -> File(directory, CONFIG_FILE)
   File(directory, ".git").exists() -> null

@@ -1,6 +1,3 @@
-import java.net.URI
-import java.util.Optional
-import javax.inject.Inject
 import org.gradle.jvm.toolchain.JavaToolchainDownload
 import org.gradle.jvm.toolchain.JavaToolchainRequest
 import org.gradle.jvm.toolchain.JavaToolchainResolver
@@ -8,6 +5,9 @@ import org.gradle.jvm.toolchain.JavaToolchainResolverRegistry
 import org.gradle.jvm.toolchain.JvmVendorSpec
 import org.gradle.platform.Architecture
 import org.gradle.platform.OperatingSystem
+import java.net.URI
+import java.util.Optional
+import javax.inject.Inject
 
 rootProject.name = "kotlinformat"
 

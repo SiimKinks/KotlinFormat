@@ -54,7 +54,9 @@ public abstract class AbstractKotlinformatTask : DefaultTask() {
   @get:Inject
   protected abstract val execOperations: ExecOperations
 
-  internal fun runFormatter(vararg options: String): FormatterResult {
+  internal fun runFormatter(
+    vararg options: String
+  ): FormatterResult {
     val out = ByteArrayOutputStream()
     val err = ByteArrayOutputStream()
     val result = execOperations.javaexec { spec ->
@@ -108,14 +110,18 @@ public abstract class KotlinformatCheckTask : AbstractKotlinformatTask() {
       .out
       .lines()
       .filter(String::isNotEmpty)
-      .map { File(it).normalize().invariantSeparatorsPath }
-    if (result.exitCode > 1 || result.exitCode == 1 && files.isEmpty()) throw result.failure()
+      .map {
+        File(it)
+          .normalize()
+          .invariantSeparatorsPath
+      }
+    if (result.exitCode > 1 || (result.exitCode == 1 && files.isEmpty())) throw result.failure()
     report
       .get()
       .asFile
       .writeText(files.joinToString("") { "$it\n" })
     if (result.exitCode == 0) return
-    files.forEach { logger.error(it) }
+    files.forEach(logger::error)
     val count = when (files.size) {
       1 -> "1 file needs"
       else -> "${files.size} files need"
@@ -129,5 +135,8 @@ internal class FormatterResult(
   val out: String,
   private val err: String
 ) {
-  fun failure(): GradleException = GradleException(err.trim().ifEmpty { "kotlinformat exited with code $exitCode" })
+  fun failure(): GradleException = GradleException(
+    err.trim()
+      .ifEmpty { "kotlinformat exited with code $exitCode" }
+  )
 }

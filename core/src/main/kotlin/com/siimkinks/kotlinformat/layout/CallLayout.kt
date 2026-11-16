@@ -4,17 +4,21 @@ import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.comments
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtSingleValueToken
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotatedExpression
 import org.jetbrains.kotlin.psi.KtArrayAccessExpression
+import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtContainerNode
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtIfExpression
+import org.jetbrains.kotlin.psi.KtIsExpression
 import org.jetbrains.kotlin.psi.KtLabeledExpression
 import org.jetbrains.kotlin.psi.KtLambdaArgument
 import org.jetbrains.kotlin.psi.KtLambdaExpression
@@ -26,6 +30,7 @@ import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParameterList
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPostfixExpression
+import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
@@ -34,6 +39,7 @@ import org.jetbrains.kotlin.psi.KtTypeReference
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtValueArgumentName
+import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambdaId: GroupId? = null): Doc {
@@ -396,6 +402,7 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
   }
   val receiverCalls = when {
     receiver.psi !is KtCallExpression -> 0
+    node.isCondition() -> 0
     links.none(Doc::containsHardBreak) && selectors.none(::holdsShortScriptChain) ||
       selectors.any(ASTNode::isLongLambdaCall) -> 1
     else -> 0
@@ -456,9 +463,37 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
       measure = measure
     )
   }
+  val receiverArgumentCount = (receiver.psi as? KtCallExpression)?.valueArguments?.size ?: 0
+  val fittedReceiver = when {
+    receiverArguments == null || receiverArgumentCount < 2 -> receiverDoc
+    else -> {
+      val wideReceiver = Doc.IfFits(
+        measure = concat(
+          receiverDoc,
+          Doc.IfShortLine(
+            maxWidth = SHORT_SIGNATURE,
+            shortDoc = emptyDoc,
+            longDoc = tooWide,
+            measureExactly = true
+          )
+        ),
+        flatDoc = receiverDoc,
+        breakDoc = receiverDoc.withBrokenGroup(receiverArguments)
+      )
+      when {
+        alwaysBreaks -> wideReceiver
+        else -> Doc.IfFits(
+          measure = concat(receiverDoc, measure),
+          flatDoc = receiverDoc,
+          breakDoc = wideReceiver,
+          breakWith = listOfNotNull(breakWith)
+        )
+      }
+    }
+  }
   return concat(
     measured,
-    receiverDoc,
+    fittedReceiver,
     alignedAfter(
       arguments = receiverArguments,
       aligned = commentedLinks,
@@ -994,3 +1029,18 @@ internal fun DocBuilder.superExpression(node: ASTNode): Doc = Doc.Concat(
     }
   }
 )
+
+private fun ASTNode.isCondition(): Boolean {
+  var current = this
+  var parent = treeParent
+  while (parent.psi.let { it.isOperatorExpression() || it is KtParenthesizedExpression }) {
+    current = parent
+    parent = parent.treeParent
+  }
+  return parent.elementType == KtNodeTypes.CONDITION || parent.psi is KtWhenConditionWithExpression ||
+    (parent.psi as? KtWhenExpression)?.subjectExpression?.node == current
+}
+
+private fun PsiElement.isOperatorExpression() = this is KtBinaryExpression &&
+  operationToken !in KtTokens.ALL_ASSIGNMENTS || this is KtPrefixExpression || this is KtIsExpression ||
+  this is KtBinaryExpressionWithTypeRHS

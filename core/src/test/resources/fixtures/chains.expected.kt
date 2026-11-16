@@ -152,3 +152,59 @@ fun callReceivers() {
     testBody(it)
   }
 }
+
+fun callReceiversInConditions(directory: File) = when {
+  File(directory, ".git").exists() -> null
+  isIgnored(directory) && !File(directory, ".git").isFile -> null
+  else -> {
+    if (File(directory, "build").exists()) clean()
+    while (queue(name).isNotEmpty()) {
+      step()
+    }
+    val found = File(directory, ".git")
+      .exists()
+    found
+  }
+}
+
+fun wideCallReceivers() {
+  val frozen = listOf(
+    previous,
+    shared,
+    staged,
+    stagedVersion,
+    oldScript
+  )
+  .associateWith(File::readText)
+  verify(it.presenter, never())
+    .internalUnbindActions()
+  fun walk(root: Any?): Set<Any> = walkRefs(root, false).keys
+
+  val directories = listOf(
+    "outer",
+    "outer/plain/src",
+    "outer/inner",
+    "outer/inner/deep/src",
+    "nested/a/b",
+    "nested"
+  )
+  .associateWith {
+    File(root, it)
+  }
+  val short = listOf("outer", "nested")
+    .associateWith {
+      File(root, it)
+    }
+  eventsForSelector(
+    selectClass(CoroutinesTimeoutInheritanceTest.InheritedWithNoTimeout::class.java),
+    capturedOut
+  )
+  .testTimedOut("usesBaseClassTimeout", 100)
+  singleArgumentReceiverThatIsLong(selectClass(CoroutinesTimeoutInheritanceTest.InheritedWithNoTimeout::class.java))
+    .testTimedOut("usesBaseClassTimeout", 100)
+  val other = first +
+      listOf("id", "key", "token")
+        .flatMap { selected ->
+          listOf(selected)
+        }
+}
