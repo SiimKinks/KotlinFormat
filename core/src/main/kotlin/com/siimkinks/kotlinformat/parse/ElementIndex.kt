@@ -1,54 +1,57 @@
 package com.siimkinks.kotlinformat.parse
 
+import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.openapi.util.Key
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.com.intellij.psi.PsiErrorElement
 import org.jetbrains.kotlin.psi.KtElement
 import org.jetbrains.kotlin.psi.KtFile
 
 internal inline fun <reified T : KtElement> KtFile.elementsOfType(): List<T> = elementsOfType(T::class.java)
 
 internal fun <T : KtElement> KtFile.elementsOfType(type: Class<T>): List<T> {
-  val index = getUserData(indexKey) ?: ElementIndex(this).also { putUserData(indexKey, it) }
+  val index = getUserData(indexKey) ?: ElementIndex(node).also { putUserData(indexKey, it) }
   return index.ofType(type)
+}
+
+internal fun KtFile.firstError(): PsiErrorElement? {
+  node.forEachInPreOrder { if (it is PsiErrorElement) return it }
+  return null
+}
+
+internal fun KtFile.indexOrFirstError(): PsiErrorElement? {
+  val index = ElementIndex()
+  node.forEachInPreOrder { node ->
+    if (node is PsiErrorElement) return node
+    index.add(node)
+  }
+  putUserData(indexKey, index)
+  return null
 }
 
 private val indexKey = Key.create<ElementIndex>("kotlinformat.elementIndex")
 
-private class ElementIndex(root: PsiElement) {
+private class ElementIndex() {
   private val elements = ArrayList<KtElement>()
-  private val positionsByClass = HashMap<Class<*>, MutableList<Int>>()
+  private val byClass = HashMap<Class<*>, MutableList<KtElement>>()
   private val byType = HashMap<Class<*>, List<KtElement>>()
 
-  init {
-    var element: PsiElement? = root
-    while (element != null) {
-      if (element is KtElement) {
-        positionsByClass.getOrPut(element.javaClass, ::mutableListOf) += elements.size
-        elements += element
-      }
-      element = element.firstChild ?: element.nextInPreOrder(root)
-    }
+  constructor(root: ASTNode) : this() {
+    root.forEachInPreOrder(::add)
+  }
+
+  fun add(node: ASTNode) {
+    val element = node.psi as? KtElement ?: return
+    elements += element
+    byClass.getOrPut(element.javaClass, ::ArrayList) += element
   }
 
   @Suppress("UNCHECKED_CAST")
   fun <T : KtElement> ofType(type: Class<T>): List<T> = byType.getOrPut(type) {
-    val positions = positionsByClass.filterKeys(type::isAssignableFrom).values
-    when (positions.size) {
+    val classes = byClass.keys.filter(type::isAssignableFrom)
+    when (classes.size) {
       0 -> emptyList()
-      1 -> positions.single().map(elements::get)
-      else -> positions
-        .flatten()
-        .sorted()
-        .map(elements::get)
+      1 -> byClass.getValue(classes.single())
+      else -> elements.filter(type::isInstance)
     }
   } as List<T>
-}
-
-private fun PsiElement.nextInPreOrder(root: PsiElement): PsiElement? {
-  var current = this
-  while (current != root) {
-    current.nextSibling?.let { return it }
-    current = current.parent ?: return null
-  }
-  return null
 }

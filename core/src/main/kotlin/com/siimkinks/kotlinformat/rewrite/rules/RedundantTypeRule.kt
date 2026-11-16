@@ -42,7 +42,7 @@ internal class RedundantTypeRule(
   override val id = "redundantType"
 
   override fun edits(file: KtFile): List<TextEdit> {
-    val shadowed = shadowedNames(file)
+    val shadowed = lazy(LazyThreadSafetyMode.NONE) { shadowedNames(file) }
     return file
       .elementsOfType<KtCallableDeclaration>()
       .flatMap {
@@ -53,7 +53,7 @@ internal class RedundantTypeRule(
       }
   }
 
-  private fun edits(declaration: KtCallableDeclaration, shadowed: Set<String>?): List<TextEdit> {
+  private fun edits(declaration: KtCallableDeclaration, shadowed: Lazy<Set<String>?>): List<TextEdit> {
     val typeReference = declaration.typeReference ?: return emptyList()
     val expression = typedExpression(declaration) ?: return emptyList()
     if (explicitApi && !declaration.isLocal() && !declaration.isNonPublic()) return emptyList()
@@ -66,7 +66,7 @@ internal class RedundantTypeRule(
     val declaredType = typeReference.text.collapseWhitespace()
     return when {
       declaredType == literalType(expression) -> listOf(removeType)
-      typeInference >= TypeInference.NAMED_CALLS && shadowed != null -> namedCall(
+      typeInference >= TypeInference.NAMED_CALLS -> namedCall(
         typeReference = typeReference,
         expression = expression,
         shadowed = shadowed,
@@ -96,7 +96,7 @@ internal class RedundantTypeRule(
   private fun namedCall(
     typeReference: KtTypeReference,
     expression: KtExpression,
-    shadowed: Set<String>,
+    shadowed: Lazy<Set<String>?>,
     trustExpressions: Boolean
   ): NamedCall? {
     val type = typeReference.typeElement as? KtUserType ?: return null
@@ -106,7 +106,7 @@ internal class RedundantTypeRule(
     } as? KtCallExpression ?: return null
     val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
     val name = callee.getReferencedName()
-    if (name in shadowed) return null
+    if (name in (shadowed.value ?: return null)) return null
     val calledPath = when (expression) {
       is KtDotQualifiedExpression -> "${expression.receiverExpression.text}.$name"
       else -> name

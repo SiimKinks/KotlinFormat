@@ -11,6 +11,7 @@ import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.LocalState
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -46,6 +47,10 @@ public abstract class AbstractKotlinformatTask : DefaultTask() {
   @get:Internal
   public abstract val directory: DirectoryProperty
 
+  /** Where the formatter remembers the files it found formatted, so that later runs do not format them again. */
+  @get:LocalState
+  public abstract val cacheDirectory: DirectoryProperty
+
   @get:Inject
   protected abstract val execOperations: ExecOperations
 
@@ -62,7 +67,7 @@ public abstract class AbstractKotlinformatTask : DefaultTask() {
         "-Dstdout.encoding=UTF-8",
         "-Dstderr.encoding=UTF-8"
       )
-      spec.args(*options, ".")
+      spec.args("--cache-dir", cacheDirectory.get().asFile.path, *options, ".")
       spec.standardOutput = out
       spec.errorOutput = err
       spec.isIgnoreExitValue = true

@@ -151,22 +151,31 @@ class ConfigFileTest {
     val moduleConfig = File(module, ConfigFile.NAME)
     listOf(outside, moduleConfig).forEach { it.writeText("indent = 4\n") }
 
-    val found = mapOf(
+    val directories = mapOf(
       "in the directory" to module,
       "in a parent" to sources,
       "outside the repository only" to plain,
       "above the repository" to root
     )
-      .mapValues { (_, directory) -> ConfigFile.find(directory) }
+    val remembered = HashMap<File, File?>()
 
-    assertThat(found).isEqualTo(
-      mapOf(
-        "in the directory" to moduleConfig,
-        "in a parent" to moduleConfig,
-        "outside the repository only" to null,
-        "above the repository" to outside
-      )
+    val found = listOf(
+      directories.mapValues { (_, directory) -> ConfigFile.find(directory) },
+      directories.mapValues { (_, directory) ->
+        ConfigFile.find(
+          directory = directory,
+          found = remembered
+        )
+      }
     )
+
+    val expected = mapOf(
+      "in the directory" to moduleConfig,
+      "in a parent" to moduleConfig,
+      "outside the repository only" to null,
+      "above the repository" to outside
+    )
+    assertThat(found).isEqualTo(listOf(expected, expected))
   }
 
   @Test

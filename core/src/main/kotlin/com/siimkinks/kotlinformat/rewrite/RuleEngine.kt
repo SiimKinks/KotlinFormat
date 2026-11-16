@@ -17,7 +17,7 @@ internal class Rewritten(
   val file: KtFile
 )
 
-/** Runs rules in their fixed order, repeating whole passes until no rule produces an edit. */
+/** Runs rules in their fixed order, again and again, until every rule has seen the final text without editing it. */
 internal class RuleEngine(
   private val parser: KotlinParser,
   private val rules: List<Rule>,
@@ -29,7 +29,8 @@ internal class RuleEngine(
     var file = try {
       parser.parse(
         source = text,
-        isScript = isScript
+        isScript = isScript,
+        indexed = true
       )
     } catch (e: ParseError) {
       val offset = history.inputOffset(e.offset)
@@ -39,13 +40,18 @@ internal class RuleEngine(
         description = e.description
       )
     }
+    var comments: Comments? = null
     var pass = 1
-    while (true) {
-      var changed = false
+    var unchangedRuns = 0
+    while (unchangedRuns < rules.size) {
       for (rule in rules) {
+        if (unchangedRuns == rules.size) break
         val edits = rule.edits(file)
         val edited = text.applyEdits(edits)
-        if (edited == text) continue
+        if (edited == text) {
+          unchangedRuns++
+          continue
+        }
         if (pass == maxPasses) {
           throw failure(
             source = source,
@@ -57,7 +63,8 @@ internal class RuleEngine(
         val editedFile = try {
           parser.parse(
             source = edited,
-            isScript = isScript
+            isScript = isScript,
+            indexed = true
           )
         } catch (e: ParseError) {
           throw failure(
@@ -67,18 +74,18 @@ internal class RuleEngine(
             description = "produced code that does not parse (${e.description})"
           )
         }
-        val comments = file.node.comments()
-        val editedComments = editedFile.node.comments()
-        val changedComment = (0 until maxOf(comments.size, editedComments.size)).firstOrNull {
-          comments.getOrNull(it)?.commentKey() != editedComments.getOrNull(it)?.commentKey()
+        val before = comments ?: Comments(file.node.comments())
+        val after = Comments(editedFile.node.comments())
+        val changedComment = (0 until maxOf(before.keys.size, after.keys.size)).firstOrNull {
+          before.keys.getOrNull(it) != after.keys.getOrNull(it)
         }
         if (changedComment != null) {
           throw failure(
             source = source,
             ruleId = rule.id,
             offset = when {
-              changedComment < comments.size -> history.inputOffset(comments[changedComment].startOffset)
-              else -> (history + listOf(edits)).inputOffset(editedComments[changedComment].startOffset)
+              changedComment < before.keys.size -> history.inputOffset(before.offsets[changedComment])
+              else -> (history + listOf(edits)).inputOffset(after.offsets[changedComment])
             },
             description = "removed or changed a comment"
           )
@@ -86,17 +93,21 @@ internal class RuleEngine(
         history += edits
         file = editedFile
         text = edited
-        changed = true
-      }
-      if (!changed) {
-        return Rewritten(
-          text = text,
-          file = file
-        )
+        comments = after
+        unchangedRuns = 0
       }
       pass++
     }
+    return Rewritten(
+      text = text,
+      file = file
+    )
   }
+}
+
+private class Comments(nodes: List<ASTNode>) {
+  val keys = nodes.map { it.commentKey() }
+  val offsets = nodes.map(ASTNode::getStartOffset)
 }
 
 private fun ASTNode.commentKey() = text

@@ -99,23 +99,23 @@ internal sealed interface Doc {
 }
 
 internal fun Doc.containsHardBreak(): Boolean = when (this) {
+  is Doc.Concat -> parts.any(Doc::containsHardBreak)
+  is Doc.Group -> hasHardBreak
   is Doc.Text, is Doc.Line, is Doc.IfBreak, is Doc.Mark -> false
+  is Doc.HardLine -> true
   is Doc.IfGroupBreaks -> flatDoc.containsHardBreak()
   is Doc.IfBrokenSince -> flatDoc.containsHardBreak()
   is Doc.Verbatim -> '\n' in text
-  Doc.HardLine -> true
   is Doc.Indent -> doc.containsHardBreak()
   is Doc.AtLineIndent -> doc.containsHardBreak()
   is Doc.AtColumn -> doc.containsHardBreak()
-  is Doc.Concat -> parts.any(Doc::containsHardBreak)
   is Doc.IfShortLine -> shortDoc.containsHardBreak() || longDoc.containsHardBreak()
   is Doc.ShortFirstLine -> doc.containsHardBreak()
   is Doc.IfFits -> flatDoc.containsHardBreak()
-  is Doc.Group -> hasHardBreak
 }
 
 internal fun Doc.flat(): Doc = when (this) {
-  is Doc.Text, is Doc.Verbatim, Doc.HardLine, is Doc.Mark -> this
+  is Doc.Text, is Doc.Verbatim, is Doc.HardLine, is Doc.Mark -> this
   is Doc.Line -> Doc.Text(flat)
   is Doc.IfBreak -> emptyDoc
   is Doc.Indent -> copy(doc = doc.flat())
@@ -145,18 +145,18 @@ internal class GroupId
 
 internal class MarkId
 
-internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.toList())
+internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.asList())
 
 internal fun text(text: String): Doc = Doc.Text(text)
 
 internal fun group(vararg parts: Doc, forceBreak: Boolean = false): Doc = Doc.Group(
-  doc = Doc.Concat(parts.toList()),
+  doc = Doc.Concat(parts.asList()),
   forceBreak = forceBreak
 )
 
 internal fun indent(amount: Int, vararg parts: Doc): Doc = Doc.Indent(
   amount = amount,
-  doc = Doc.Concat(parts.toList())
+  doc = Doc.Concat(parts.asList())
 )
 
 internal val line: Doc = Doc.Line()

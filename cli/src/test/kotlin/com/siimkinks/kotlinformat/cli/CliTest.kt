@@ -1,6 +1,7 @@
 package com.siimkinks.kotlinformat.cli
 
 import com.google.common.truth.Truth.assertThat
+import com.siimkinks.kotlinformat.FormatConfig
 import com.siimkinks.kotlinformat.KotlinFormatter
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -8,10 +9,16 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
+import java.nio.file.Files
 
 class CliTest {
   @TempDir
   lateinit var root: File
+
+  @TempDir
+  lateinit var cacheDirectory: File
+
+  private var defaultCacheDirectory: File? = null
 
   @BeforeEach
   fun `make the directory a repository so that no config file above it applies`() {
@@ -195,6 +202,97 @@ class CliTest {
   }
 
   @Test
+  fun `a config file found after formatting has started still stops the run before any file is written`() {
+    val files = (0 until 64).map { index ->
+      write(
+        path = "a/F$index.kt",
+        text = UNFORMATTED
+      )
+    }
+    write(
+      path = "b/.kotlinformat",
+      text = "indent = none\n"
+    )
+    write(
+      path = "b/B.kt",
+      text = UNFORMATTED
+    )
+
+    val result = run(File(root, "a").path, File(root, "b").path)
+
+    assertThat(listOf(result) + files.map(File::readText).distinct()).isEqualTo(
+      listOf(
+        Result(
+          exitCode = 2,
+          out = "",
+          err = "${File(root, "b/.kotlinformat").path}:1: `indent` must be a positive number, not `none`\n"
+        ),
+        UNFORMATTED
+      )
+    )
+  }
+
+  @Test
+  fun `of several config files that cannot be used, the one for the first file in path order is reported`() {
+    listOf("a", "b").forEach {
+      write(
+        path = "$it/.kotlinformat",
+        text = "version = 0.0.1\n"
+      )
+      write(
+        path = "$it/A.kt",
+        text = UNFORMATTED
+      )
+    }
+
+    val result = run(File(root, "b").path, File(root, "a").path)
+
+    assertThat(result).isEqualTo(
+      Result(
+        exitCode = 2,
+        out = "",
+        err = "${File(root, "a/.kotlinformat").path}: requires kotlinformat 0.0.1, " +
+          "but this is kotlinformat ${KotlinFormatter.VERSION}\n"
+      )
+    )
+  }
+
+  @Test
+  fun `a config file that cannot be read is reported like one that cannot be used`() {
+    write(
+      path = "a/.kotlinformat",
+      text = "version = 0.0.1\n"
+    )
+    write(
+      path = "b/.kotlinformat",
+      text = ""
+    )
+    listOf("a", "b").forEach {
+      write(
+        path = "$it/A.kt",
+        text = UNFORMATTED
+      )
+    }
+    val unreadable = File(root, "b/.kotlinformat")
+    unreadable.setReadable(false)
+
+    val results = listOf(listOf("b", "a"), listOf("b")).map { directories ->
+      val result = run(*directories.map { File(root, it).path }.toTypedArray())
+      result.copy(err = result.err.substringBefore(": "))
+    }
+
+    assertThat(results).isEqualTo(
+      listOf("a", "b").map {
+        Result(
+          exitCode = 2,
+          out = "",
+          err = File(root, "$it/.kotlinformat").path
+        )
+      }
+    )
+  }
+
+  @Test
   fun `the required version is accepted when it is this version`() {
     write(
       path = ".kotlinformat",
@@ -299,6 +397,78 @@ class CliTest {
   }
 
   @Test
+  fun `each file is reported once, in path order, whatever order the paths name it in`() {
+    val files = listOf("a/A.kt", "b/B.kt").map {
+      write(
+        path = it,
+        text = UNFORMATTED
+      )
+    }
+
+    val result = run(
+      "--check",
+      File(root, "b").path,
+      files[1].path,
+      root.path,
+      files[0].path
+    )
+
+    assertThat(result.out).isEqualTo(
+      listOf(
+        files[0],
+        files[1]
+      )
+        .joinToString("") { "${it.path}\n" }
+    )
+  }
+
+  @Test
+  fun `directories are searched for Kotlin files, skipping hidden and build directories unless a path names them`() {
+    val files = listOf(
+      "src/A.kt",
+      "src/B.kts",
+      "src/C.java",
+      "src/d.kt/E.kt",
+      "src/build/F.kt",
+      "src/.hidden/G.kt",
+      ".github/H.kt",
+      "build.gradle.kts",
+      ".I.kt"
+    )
+      .associateWith {
+        write(
+          path = it,
+          text = UNFORMATTED
+        )
+      }
+
+    val result = run(
+      "--check",
+      root.path,
+      File(root, "src/build").path
+    )
+
+    assertThat(result.out).isEqualTo(
+      listOf(".I.kt", "build.gradle.kts", "src/A.kt", "src/B.kts", "src/build/F.kt", "src/d.kt/E.kt")
+        .joinToString("") { "${files.getValue(it).path}\n" }
+    )
+  }
+
+  @Test
+  fun `linked directories are searched, except a link back to a directory being searched`() {
+    val file = write(
+      path = "src/A.kt",
+      text = UNFORMATTED
+    )
+    Files.createSymbolicLink(File(root, "linked").toPath(), File(root, "src").toPath())
+    Files.createSymbolicLink(File(root, "src/loop").toPath(), root.toPath())
+
+    val result = run("--check", root.path)
+
+    assertThat(result.out).isEqualTo("${File(root, "linked/A.kt").path}\n${file.path}\n")
+  }
+
+  @Test
   fun `stdin with a name is formatted as that file`() {
     write(
       path = "sub/.kotlinformat",
@@ -382,6 +552,138 @@ class CliTest {
   }
 
   @Test
+  fun `a cached run reports and writes what an uncached run does, cold and warm`() {
+    val inputs = mapOf(
+      ".kotlinformat" to "exclude = vendor\n",
+      "src/A.kt" to UNFORMATTED,
+      "src/B.kt" to FORMATTED,
+      "src/C.kt" to "fun f( {\n}\n",
+      "vendor/D.kt" to UNFORMATTED,
+      "build.gradle.kts" to "val   range = 0..9\nprintln(range)\n"
+    )
+
+    fun results(vararg options: String): List<Any> {
+      inputs.forEach { (path, text) ->
+        write(
+          path = path,
+          text = text
+        )
+      }
+      val check = run(*options, "--check", root.path)
+      val format = run(*options, root.path)
+      return listOf(check, format) + inputs.keys.map { File(root, it).readText() }
+    }
+
+    val uncached = results()
+    val cached = List(2) { results("--cache-dir", cacheDirectory.path) }
+
+    assertThat(cached).isEqualTo(List(2) { uncached })
+  }
+
+  @Test
+  fun `a cached run remembers the files that are formatted, and only those`() {
+    write(
+      path = "A.kt",
+      text = FORMATTED
+    )
+    write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+    write(
+      path = "C.kt",
+      text = DEEPLY_NESTED
+    )
+
+    run("--cache-dir", cacheDirectory.path, "--check", root.path)
+
+    val cache = checkNotNull(ResultCache.open(cacheDirectory))
+    assertThat(listOf(FORMATTED, UNFORMATTED, DEEPLY_NESTED).map { cache.isFormatted(it) })
+      .isEqualTo(listOf(true, false, false))
+  }
+
+  @Test
+  fun `a file the cache knows as formatted is not formatted again`() {
+    write(
+      path = "A.kt",
+      text = UNFORMATTED
+    )
+    val cache = checkNotNull(ResultCache.open(cacheDirectory))
+    cache
+      .lookup(
+        bytes = UNFORMATTED.toByteArray(),
+        config = FormatConfig(),
+        isScript = false
+      )
+      .recordFormatted()
+    cache.save()
+
+    assertThat(run("--cache-dir", cacheDirectory.path, "--check", root.path)).isEqualTo(
+      Result(
+        exitCode = 0,
+        out = "",
+        err = ""
+      )
+    )
+  }
+
+  @Test
+  fun `stdin with a cache prints what it prints without one, cold and warm`() {
+    val inputs = listOf(FORMATTED, UNFORMATTED, "fun f( {\n}\n")
+
+    fun results(vararg options: String): List<Result> = inputs.map {
+      run(
+        *options,
+        "-",
+        stdin = it
+      )
+    }
+
+    val uncached = results()
+    val cached = List(2) { results("--cache-dir", cacheDirectory.path) }
+
+    assertThat(cached to checkNotNull(ResultCache.open(cacheDirectory)).isFormatted(FORMATTED))
+      .isEqualTo(List(2) { uncached } to true)
+  }
+
+  @Test
+  fun `a cache directory that cannot be used does not change the result`() {
+    val blocked = File(cacheDirectory, "file")
+    blocked.writeText("")
+    write(
+      path = "A.kt",
+      text = FORMATTED
+    )
+    write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+
+    val cached = run("--cache-dir", blocked.path, "--check", root.path)
+
+    assertThat(cached).isEqualTo(run("--check", root.path))
+  }
+
+  @Test
+  fun `the user's cache directory is used unless the cache is turned off`() {
+    defaultCacheDirectory = cacheDirectory
+    write(
+      path = "A.kt",
+      text = FORMATTED
+    )
+
+    run("--no-cache", "--check", root.path)
+    val withoutCache = cacheDirectory
+      .list()
+      .orEmpty()
+      .toList()
+    run("--check", root.path)
+
+    assertThat(withoutCache to checkNotNull(ResultCache.open(cacheDirectory)).isFormatted(FORMATTED))
+      .isEqualTo(emptyList<String>() to true)
+  }
+
+  @Test
   fun `arguments that cannot be run print why`() {
     val results = mapOf(
       "version" to run("--version"),
@@ -393,7 +695,8 @@ class CliTest {
         "A.kt",
         root.path
       ),
-      "stdin name without a name" to run("-", "--stdin-name")
+      "stdin name without a name" to run("-", "--stdin-name"),
+      "cache directory without a directory" to run(root.path, "--cache-dir")
     )
       .mapValues { (_, result) -> result.copy(err = result.err.lineSequence().first()) }
 
@@ -428,6 +731,11 @@ class CliTest {
           exitCode = 2,
           out = "",
           err = "Usage: kotlinformat [--check] <path>..."
+        ),
+        "cache directory without a directory" to Result(
+          exitCode = 2,
+          out = "",
+          err = "Usage: kotlinformat [--check] <path>..."
         )
       )
     )
@@ -445,6 +753,7 @@ class CliTest {
     val err = ByteArrayOutputStream()
     val cli = Cli(
       workingDirectory = root,
+      cacheDirectory = defaultCacheDirectory,
       input = stdin.byteInputStream(),
       out = PrintStream(out),
       err = PrintStream(err)
@@ -455,6 +764,12 @@ class CliTest {
       err = err.toString()
     )
   }
+
+  private fun ResultCache.isFormatted(text: String): Boolean = lookup(
+    bytes = text.toByteArray(),
+    config = FormatConfig(),
+    isScript = false
+  ).isFormatted
 
   private data class Result(
     val exitCode: Int,

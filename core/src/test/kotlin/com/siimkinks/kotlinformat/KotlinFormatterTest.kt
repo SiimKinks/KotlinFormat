@@ -29,6 +29,41 @@ class KotlinFormatterTest {
   }
 
   @Test
+  fun `syntax errors inside bodies and lambdas are reported where the parser finds them`() {
+    val messages = mapOf(
+      "function body" to "fun f() {\n  val x = \n}\n",
+      "lambda" to "fun f() {\n  list.map { it + }\n}\n",
+      "nested lambdas" to "fun f() {\n  run {\n    run { a(, ) }\n  }\n}\n",
+      "expression body lambda" to "class A {\n  fun g() = listOf(1).map { x -> if (x) }\n}\n",
+      "unclosed block" to "fun f() {\n  if (a) {\n",
+      "before a later declaration" to "fun f() { g(; }\nfun h() {}\n",
+      "string template" to "fun f() {\n  val s = \"\${ { a + } }\"\n}\n",
+      "lambda in lambda" to "val x = { a -> { b -> c( } }\n",
+      "extra brace" to "fun f() { } }\n",
+      "when entry" to "fun f() { when (x) { 1 -> } }\n",
+      "truncated argument list" to "fun f() {\n  g(\n    ",
+      "truncated after an argument" to "fun f() {\n  g(a,\n  "
+    ).mapValues { (_, source) -> assertThrows<FormatException.SyntaxError> { formatter.format(source) }.message }
+
+    assertThat(messages).isEqualTo(
+      mapOf(
+        "function body" to "2:10: Expecting an expression",
+        "lambda" to "2:18: Expecting an element",
+        "nested lambdas" to "3:13: Expecting an argument",
+        "expression body lambda" to "2:41: Expecting an expression",
+        "unclosed block" to "2:11: Expecting '}'",
+        "before a later declaration" to "1:13: Expecting an argument",
+        "string template" to "2:20: Expecting an element",
+        "lambda in lambda" to "1:26: Expecting an argument",
+        "extra brace" to "1:13: Expecting a top level declaration",
+        "when entry" to "1:26: Expecting an element",
+        "truncated argument list" to "2:5: Expecting an argument",
+        "truncated after an argument" to "2:7: Expecting an argument"
+      )
+    )
+  }
+
+  @Test
   fun `re-indenting the whole input does not change the output`() {
     val source = "/* file\n   start */\nfun f() {\n  /* first\n     second */\n  call(\n    a, /* after\n" +
       "      code */\n    b\n  )\n}\n"

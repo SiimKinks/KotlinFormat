@@ -9,9 +9,12 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 
 internal fun DocBuilder.string(node: ASTNode): Doc = when {
-  node.rawStringTrim() != null -> trimmedRawString(node) ?: plainString(node)
+  node.isRawString() && node.rawStringTrim() != null -> trimmedRawString(node) ?: plainString(node)
   else -> plainString(node)
 }
+
+private fun ASTNode.isRawString() = firstChildNode
+  ?.let { it.elementType == KtTokens.OPEN_QUOTE && it.textLength == 3 } == true
 
 private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
   val margin = node.rawStringTrim() == "trimMargin"

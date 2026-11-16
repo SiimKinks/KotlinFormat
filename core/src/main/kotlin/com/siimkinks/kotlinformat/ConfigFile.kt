@@ -58,7 +58,19 @@ public data class ConfigFile(
      * Finds the config file for sources in [directory]: the nearest one in the directory or its parents, looking no
      * further up than the root of the Git repository.
      */
-    public fun find(directory: File): File? = findFrom(directory.absoluteFile)
+    public fun find(directory: File): File? = find(
+      directory = directory,
+      found = HashMap()
+    )
+
+    /**
+     * Like [find], but remembers the answer for each directory it looks in [found], so that finding the config files
+     * for many directories of one tree looks in each directory once.
+     */
+    public fun find(directory: File, found: MutableMap<File, File?>): File? = findFrom(
+      directory = directory.absoluteFile,
+      found = found
+    )
   }
 }
 
@@ -112,7 +124,7 @@ private class Setting(
     .filter(String::isNotEmpty)
 }
 
-private val ruleIds = defaultRules(FormatConfig()).map(Rule::id)
+private val ruleIds by lazy { defaultRules(FormatConfig()).map(Rule::id) }
 
 private val globToken = Regex("""\*\*/|\*\*|\*|\?|[^*?]+""")
 
@@ -150,11 +162,20 @@ private fun ConfigFile.with(setting: Setting): ConfigFile = when (setting.option
   else -> setting.fail("Unknown option `${setting.option}`")
 }
 
-private tailrec fun findFrom(directory: File?): File? = when {
-  directory == null -> null
-  File(directory, ConfigFile.NAME).isFile -> File(directory, ConfigFile.NAME)
-  File(directory, ".git").exists() -> null
-  else -> findFrom(directory.parentFile)
+private fun findFrom(directory: File?, found: MutableMap<File, File?>): File? = when (directory) {
+  null -> null
+  in found -> found[directory]
+  else -> {
+    val file = File(directory, ConfigFile.NAME)
+    when {
+      file.isFile -> file
+      File(directory, ".git").exists() -> null
+      else -> findFrom(
+        directory = directory.parentFile,
+        found = found
+      )
+    }.also { found[directory] = it }
+  }
 }
 
 private fun String.pathAndParents(): Sequence<String> = generateSequence(this) { path ->

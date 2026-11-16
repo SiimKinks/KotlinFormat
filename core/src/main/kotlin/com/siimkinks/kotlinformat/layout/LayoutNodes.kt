@@ -27,11 +27,12 @@ internal fun ASTNode.isTrailingLambdaOfCallWithOneArgument(): Boolean {
 }
 
 internal fun ASTNode.wrappedOperand(): ASTNode? {
+  val psi = psi
+  if (psi !is KtBinaryExpressionWithTypeRHS && psi !is KtPostfixExpression) return null
   val children = significantChildren()
   val wraps = when (psi) {
-    is KtBinaryExpressionWithTypeRHS -> children.size == 3 && children[1].text in setOf("as", "as?")
-    is KtPostfixExpression -> children.size == 2 && children[1].text == "!!"
-    else -> false
+    is KtBinaryExpressionWithTypeRHS -> children.size == 3 && children[1].text.let { it == "as" || it == "as?" }
+    else -> children.size == 2 && children[1].text == "!!"
   }
   return children.first().takeIf { wraps }
 }
@@ -74,44 +75,76 @@ internal val KtDestructuringDeclaration.isParenthesizedNames
   get() = node.findChildByType(KtTokens.LPAR) != null &&
     entries.none { entry -> entry.node.childList().any { it.elementType in fullFormEntryTokens } }
 
-internal fun ASTNode.endsEmptyEnumEntries() = elementType == KtTokens.SEMICOLON &&
-  (treeParent.treeParent?.psi as? KtClass)?.isEnum() == true &&
-  generateSequence(treePrev, ASTNode::getTreePrev).none { it.psi is KtDeclaration }
+internal fun ASTNode.endsEmptyEnumEntries(): Boolean {
+  if (elementType != KtTokens.SEMICOLON || (treeParent.treeParent?.psi as? KtClass)?.isEnum() != true) return false
+  var previous = treePrev
+  while (previous != null) {
+    if (previous.psi is KtDeclaration) return false
+    previous = previous.treePrev
+  }
+  return true
+}
 
 internal fun List<ASTNode>.enumEntryCodeSize() = indexOfLast { !it.isWhitespace && !it.isComment && it.textLength > 0 } + 1
 
-internal fun ASTNode.significantChildren() = childList().filterNot { it.isWhitespace || it.textLength == 0 }
+internal fun ASTNode.significantChildren(): List<ASTNode> {
+  val children = ArrayList<ASTNode>()
+  var child = firstChildNode
+  while (child != null) {
+    if (!child.isWhitespace && child.textLength > 0) children += child
+    child = child.treeNext
+  }
+  return children
+}
 
 internal val ASTNode.isComment get() = psi is PsiComment
 
 internal fun ASTNode.precedesAccessor() = nextCode()?.psi.let { it is KtPropertyAccessor || it is KtBackingField }
 
 internal fun ASTNode.followsEquals(): Boolean = when (treeParent.psi) {
-  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField, is KtDestructuringDeclaration ->
-    generateSequence(treePrev, ASTNode::getTreePrev)
-      .firstOrNull { !it.isWhitespace && !it.isComment }
-      ?.elementType == KtTokens.EQ
+  is KtNamedFunction, is KtProperty, is KtPropertyAccessor, is KtBackingField, is KtDestructuringDeclaration -> {
+    var previous = treePrev
+    while (previous != null && (previous.isWhitespace || previous.isComment)) previous = previous.treePrev
+    previous?.elementType == KtTokens.EQ
+  }
   else -> false
 }
 
-internal fun ASTNode.hasWhitespaceInside(): Boolean = childList().any { it.isWhitespace || it.isComment || it.hasWhitespaceInside() }
-
-internal fun ASTNode.nextCode() = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull { !it.isWhitespace && !it.isComment }
-
-internal fun ASTNode.nextSignificant() = generateSequence(treeNext, ASTNode::getTreeNext).firstOrNull {
-  !it.isWhitespace && it.textLength > 0
+internal fun ASTNode.hasWhitespaceInside(): Boolean {
+  var child = firstChildNode
+  while (child != null) {
+    if (child.isWhitespace || child.isComment || child.hasWhitespaceInside()) return true
+    child = child.treeNext
+  }
+  return false
 }
 
-internal fun ASTNode.previousSignificant() = generateSequence(treePrev, ASTNode::getTreePrev).firstOrNull {
-  !it.isWhitespace && it.textLength > 0
+internal fun ASTNode.nextCode(): ASTNode? {
+  var next = treeNext
+  while (next != null && (next.isWhitespace || next.isComment)) next = next.treeNext
+  return next
+}
+
+internal fun ASTNode.nextSignificant(): ASTNode? {
+  var next = treeNext
+  while (next != null && (next.isWhitespace || next.textLength == 0)) next = next.treeNext
+  return next
+}
+
+internal fun ASTNode.previousSignificant(): ASTNode? {
+  var previous = treePrev
+  while (previous != null && (previous.isWhitespace || previous.textLength == 0)) previous = previous.treePrev
+  return previous
 }
 
 internal val ASTNode.hasLineBreakBefore get() = treePrev?.let { it.isWhitespace && '\n' in it.text } == true
 
-internal val ASTNode.startsLine
-  get() = generateSequence(PsiTreeUtil.prevLeaf(psi), PsiTreeUtil::prevLeaf)
-    .firstOrNull { it.textLength > 0 }
-    .let { it == null || it is PsiWhiteSpace && '\n' in it.text }
+internal val ASTNode.startsLine: Boolean
+  get() {
+    var leaf = PsiTreeUtil.prevLeaf(psi)
+    while (leaf != null && leaf.textLength == 0) leaf = PsiTreeUtil.prevLeaf(leaf)
+    return leaf == null || leaf is PsiWhiteSpace && '\n' in leaf.text
+  }
 
 internal fun String.indentLength() = takeWhile { it == ' ' || it == '\t' }.length
 
@@ -148,7 +181,7 @@ internal fun Doc.flatWidth(): Int? = when (this) {
   is Doc.Verbatim -> text.length.takeUnless { '\n' in text }
   is Doc.Line -> flat.length
   is Doc.IfBreak, is Doc.Mark -> 0
-  Doc.HardLine -> null
+  is Doc.HardLine -> null
   is Doc.Indent -> doc.flatWidth()
   is Doc.AtLineIndent -> doc.flatWidth()
   is Doc.AtColumn -> doc.flatWidth()
@@ -173,9 +206,10 @@ internal val ASTNode.isInlineComment
 internal val ASTNode.leadsItem
   get() = elementType == KtTokens.BLOCK_COMMENT && '\n' !in text && !hasLineBreakAfter
 
-internal val ASTNode.endsWithLineComment
-  get() = generateSequence(this, ASTNode::getLastChildNode)
-    .last()
-    .elementType == KtTokens.EOL_COMMENT
+internal val ASTNode.endsWithLineComment: Boolean
+  get() {
+    var last = this
+    while (true) last = last.lastChildNode ?: return last.elementType == KtTokens.EOL_COMMENT
+  }
 
 internal val logicalOperators = setOf(KtTokens.ANDAND, KtTokens.OROR)

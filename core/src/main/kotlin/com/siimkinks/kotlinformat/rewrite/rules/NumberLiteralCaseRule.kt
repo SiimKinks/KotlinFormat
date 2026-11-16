@@ -1,6 +1,6 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
-import com.siimkinks.kotlinformat.parse.leaves
+import com.siimkinks.kotlinformat.parse.forEachInPreOrder
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -15,25 +15,24 @@ internal object NumberLiteralCaseRule : Rule {
 
   private val float = Regex("($DIGITS(?:\\.$DIGITS)?|\\.$DIGITS)(?:[eE]([+-]?$DIGITS))?([fF]?)")
 
-  override fun edits(file: KtFile): List<TextEdit> = file.node
-    .leaves()
-    .mapNotNull { leaf ->
-      val replacement = when (leaf.elementType) {
-        KtTokens.INTEGER_LITERAL -> integer(leaf.text)
-        KtTokens.FLOAT_LITERAL -> float(leaf.text)
+  override fun edits(file: KtFile): List<TextEdit> {
+    val edits = mutableListOf<TextEdit>()
+    file.node.forEachInPreOrder { node ->
+      val replacement = when (node.elementType) {
+        KtTokens.INTEGER_LITERAL -> integer(node.text)
+        KtTokens.FLOAT_LITERAL -> float(node.text)
         else -> null
       }
-      replacement
-        ?.takeIf { it != leaf.text }
-        ?.let {
-          TextEdit(
-            start = leaf.startOffset,
-            end = leaf.startOffset + leaf.textLength,
-            replacement = it
-          )
-        }
+      if (replacement != null && replacement != node.text) {
+        edits += TextEdit(
+          start = node.startOffset,
+          end = node.startOffset + node.textLength,
+          replacement = replacement
+        )
+      }
     }
-    .toList()
+    return edits
+  }
 
   private fun integer(text: String): String? {
     val (prefix, digits, suffix) = integer.matchEntire(text)?.destructured ?: return null

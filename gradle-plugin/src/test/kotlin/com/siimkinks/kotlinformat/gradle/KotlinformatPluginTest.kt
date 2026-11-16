@@ -239,6 +239,22 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
   }
 
   @Test
+  fun `the formatter remembers formatted files in the build directory`() {
+    write(
+      path = "A.kt",
+      text = FORMATTED
+    )
+
+    runner("kotlinformatCheck").build()
+
+    val cached = File(root, "build/kotlinformat/cache")
+      .list()
+      .orEmpty()
+      .map { it.substringAfterLast('.') }
+    assertThat(cached).isEqualTo(listOf("cache"))
+  }
+
+  @Test
   fun `tasks are skipped without Kotlin files and work with the configuration cache`() {
     val steps = LinkedHashMap<String, Any>()
 

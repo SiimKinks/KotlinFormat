@@ -15,7 +15,7 @@ internal fun DocBuilder.normalized(node: ASTNode): Doc = when {
 internal fun DocBuilder.comment(node: ASTNode): Doc {
   if (node.elementType == KtTokens.DOC_COMMENT && node.startsLine) kdoc(node.text)?.let { return it }
   val text = node.text.trimEnd()
-  val lines = text.lines()
+  val lines = text.split('\n')
   if (lines.size == 1) return text(text)
   val starred = lines
     .drop(1)

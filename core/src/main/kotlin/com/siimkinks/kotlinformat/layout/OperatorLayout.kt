@@ -317,8 +317,9 @@ internal fun DocBuilder.logical(
 }
 
 internal fun ASTNode.isParenthesizedLogical(): Boolean {
+  if (psi !is KtParenthesizedExpression) return false
   val children = significantChildren()
-  return psi is KtParenthesizedExpression && children.size == 3 && children[1].isLogical()
+  return children.size == 3 && children[1].isLogical()
 }
 
 /**

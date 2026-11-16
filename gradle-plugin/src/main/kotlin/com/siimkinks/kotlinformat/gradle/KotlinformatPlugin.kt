@@ -51,6 +51,7 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
       .withType(AbstractKotlinformatTask::class.java)
       .configureEach { task ->
         task.directory.set(directory)
+        task.cacheDirectory.set(project.layout.buildDirectory.dir("kotlinformat/cache"))
         task.sources.from(sources)
         task.configFiles.from(configFiles)
         if (configFile != null) task.configFiles.from(configFile)

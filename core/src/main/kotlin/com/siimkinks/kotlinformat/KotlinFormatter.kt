@@ -35,6 +35,7 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
       isScript = isScript
     )
     var laidOutFile = rewritten.file
+    var laidOutText = rewritten.text
     while (true) {
       val builder = DocBuilder(
         config = config,
@@ -49,12 +50,16 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
           anchoredComments = builder.anchoredComments
         )
       }
-      val outputFile = parseOutput(
-        output = printed.text,
-        isScript = isScript
-      )
+      val outputFile = when (printed.text) {
+        laidOutText -> laidOutFile
+        else -> parseOutput(
+          output = printed.text,
+          isScript = isScript
+        )
+      }
       if (builder.braceGroups.any(printed::broke)) {
         laidOutFile = outputFile
+        laidOutText = printed.text
         continue
       }
       val difference = SyntaxEquivalence.firstDifference(

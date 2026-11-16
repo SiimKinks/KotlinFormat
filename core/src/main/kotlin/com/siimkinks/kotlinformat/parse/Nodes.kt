@@ -27,6 +27,21 @@ internal fun ASTNode.comments(): List<ASTNode> {
   return result
 }
 
+internal inline fun ASTNode.forEachInPreOrder(action: (ASTNode) -> Unit) {
+  var node: ASTNode = this
+  while (true) {
+    action(node)
+    node = node.firstChildNode ?: run {
+      var current = node
+      while (current !== this) {
+        current.treeNext?.let { return@run it }
+        current = current.treeParent
+      }
+      return
+    }
+  }
+}
+
 internal fun ASTNode.leaves(): Sequence<ASTNode> = generateSequence(firstLeaf()) { leaf ->
   generateSequence(leaf, ASTNode::getTreeParent)
     .takeWhile { it != this }

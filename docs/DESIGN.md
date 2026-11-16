@@ -28,10 +28,13 @@ reference for what the formatter does and why. Change it in the same commit as a
    is dropped first, and as much of it from the continuation lines of a block comment that starts the file. The
    parser attaches a comment that starts the file to the declaration below it only when nothing precedes the comment,
    and output never starts with whitespace, so an indented first comment would otherwise parse differently in the
-   output.
-2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, and whole
-   passes repeat until no rule makes an edit. Rules see the tree, not whitespace, and make no edits on their own
-   output.
+   output. The whole file is parsed in one pass. The compiler itself parses the body of a function or lambda only
+   when something reads it, and a file with a syntax error is parsed again that way, so the position and message of
+   a syntax error are the compiler's. The compiler's entry point for parsing in one pass is package-private, which
+   is why `core` has one file in the compiler's package `org.jetbrains.kotlin.parsing`.
+2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, pass
+   after pass, until every rule has run on the final text without making an edit. Rules see the tree, not
+   whitespace, and make no edits on their own output.
 3. **Lay out** by converting the tree into a Wadler/Oppen-style document of text, groups, indents and possible line
    breaks, then printing it within the line width. The original whitespace is ignored. Whether an `if` gets braces is
    only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a
@@ -39,7 +42,8 @@ reference for what the formatter does and why. Change it in the same commit as a
    none.
 4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace. When
    layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
-   compare and the check is skipped.
+   compare and the check is skipped. After a pass that added braces, the output was parsed to be laid out again, and
+   when that prints the same text, its tree is the one compared.
 
 ### Safety checks
 
@@ -2293,26 +2297,38 @@ exclude = vendor, **/fixtures/*.input.kt
   the root of the Git repository (the directory that holds `.git`). Files are not merged: a nested file replaces
   the outer one for everything below it, and options it doesn't set take their defaults.
 - An unknown option, an invalid value, an unknown rule id or an option set twice is an error, reported with the
-  file and line. Nothing is formatted until every config file involved is valid.
+  file and line. No file is written or listed until every config file involved is valid.
 
 `ConfigFile` in `core` parses and finds these files. The CLI applies them per file, and to stdin as described below.
-The Gradle plugin runs the CLI on the root project's directory, so it applies them the same
-way. It resolves the formatter at the `version` of the file that applies to that directory, or at its own version
-when there is none, so changing `version` is all it takes to move a Gradle build to another formatter version.
+The Gradle plugin runs the CLI on the root project's directory, so it applies them the same way, and keeps the CLI's
+cache in the root project's build directory. It resolves the formatter at the `version` of the file that applies to
+that directory, or at its own version when there is none, so changing `version` is all it takes to move a Gradle
+build to another formatter version.
 
 ### Command line
 
 - `kotlinformat <path>...` formats files in place, and `--check` only lists those that need formatting. Directories
-  are searched recursively, skipping hidden and `build` directories.
+  are searched recursively, skipping hidden and `build` directories. Links to directories are followed, except a
+  link back to a directory that is being searched.
 - `kotlinformat -` formats stdin to stdout as a `.kt` file with the config file for the current directory.
   `--stdin-name <path>` formats it as the file at that path, which need not exist: a `.kts` path is formatted as a
   script, the config file for that path applies, and errors name that path instead of `<stdin>`. When the config
   file excludes the path, by `exclude` or `formatScripts = false`, stdin is printed unchanged and the exit status is
-  `0`, so an editor or hook can pass every buffer and get the project's choice.
+  `0`, so an editor or hook can pass every buffer and get the project's choice. Files and stdin are read as UTF-8,
+  and output and messages are written as UTF-8 whatever the locale.
 - Files are formatted in parallel, one formatter per worker thread, since a formatter is not thread-safe. Results are
   reported in path order, so the output, the files written and the exit status are the same as formatting the files
-  one by one. Formatting, also of stdin, always runs on worker threads with a fixed 16 MiB stack, so whether a deeply
-  nested file formats doesn't depend on the number of workers or the JVM's default stack size.
+  one by one. Formatting starts while directories are still being searched, but no file is written before every
+  config file involved has been read, and when several config files can't be used, the one for the first file in
+  path order is reported. Formatting, also of stdin, always runs on worker threads with a fixed 16 MiB stack, so
+  whether a deeply nested file formats doesn't depend on the number of workers or the JVM's default stack size.
+- Inputs that an earlier run found formatted are not formatted again. The CLI keeps a hash of each input that
+  formatted to itself, together with the options and whether it is a script, in one file per formatter build in the
+  user's cache directory (`~/Library/Caches/kotlinformat`, `$XDG_CACHE_HOME/kotlinformat` or `~/.cache/kotlinformat`,
+  `%LOCALAPPDATA%\kotlinformat`). Only such inputs are remembered, never failures or inputs that need formatting, so
+  a run reports and writes exactly what it would without the cache. A file that formatting rewrote is remembered by
+  the next run that finds it formatted. `--cache-dir <dir>` puts the cache elsewhere and `--no-cache` turns it off.
+  A cache that can't be read or written is ignored.
 - A file the formatter fails on, with a `FormatException` or any other error such as a stack overflow, is reported
   with its path and left unchanged, and the other files are still formatted. Exit status `0` means success, `1` means
   that `--check` found files that need formatting and nothing failed, and `2` means a usage or config error or a
@@ -2320,11 +2336,17 @@ when there is none, so changing `version` is all it takes to move a Gradle build
   "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
   plugin reads `1` as "needs formatting" only when files are listed and reports an error otherwise.
 - The launcher script and the Gradle plugin start the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short,
-  and the optimizing compiler costs more than it gains until a run covers about a million lines: without it,
-  checking a formatted codebase of 290,000 lines takes a quarter less time and formatting one file up to a fifth
-  less, while formatting four times as much unformatted code takes a third longer. For a codebase that large,
-  `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the optimizing compiler back on for the script. They select no
-  garbage collector, because the JVM refuses to start when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS` selects another one.
+  and the optimizing compiler costs more than it gains: without it, checking a formatted codebase of 290,000 lines
+  takes 40% less time and one four times that size a third less, and formatting 1.1 million unformatted lines takes
+  about the same. For a first format of a larger codebase, `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the
+  optimizing compiler back on for the script. They select no garbage collector, because the JVM refuses to start
+  when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS` selects another one.
+- `./gradlew :cli:nativeImage` builds the CLI as a native executable with GraalVM, for one operating system and
+  processor architecture per build. It takes the same arguments and gives the same output, messages and exit
+  status, starts in about 20 ms instead of 0.6 s, and checks a codebase about three times as fast. No JVM option
+  applies to it. Its stack frames are smaller, so the 16 MiB stack holds about three times as many levels of
+  nesting: a file nested that deeply formats with the executable and fails with a stack overflow on the JVM. The
+  Gradle plugin always runs the formatter on the JVM.
 
 ## Testing
 
@@ -2337,3 +2359,9 @@ when there is none, so changing `version` is all it takes to move a Gradle build
   non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
   layout decisions that don't survive a second pass. Files are formatted in parallel, one formatter per thread, and
   reported in path order.
+- **Native executable**: `./gradlew :cli:nativeImageTest`, with `GRAALVM_HOME` set, builds the executable and runs
+  it on every fixture input and on a file of rarely used syntax. What it prints, returns and writes must equal what
+  the CLI does on the JVM. The parser creates syntax elements by reflection, which an executable can only do for
+  the classes listed in its metadata: `nativeImage` lists every syntax element class of the compiler, and
+  `cli/src/main/resources/META-INF/native-image` lists what setting up the parser needs. Run the test after
+  upgrading `kotlin-compiler-embeddable`. A missing entry fails the file or the start, never changes output.

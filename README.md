@@ -71,7 +71,8 @@ plugins {
 
 The plugin applies Gradle's `lifecycle-base` plugin, which provides `check`. Both tasks skip hidden and `build`
 directories, and the files that a `.kotlinformat` file excludes. `kotlinformatCheck`
-runs again only when a Kotlin file, a `.kotlinformat` file or the formatter changes. The formatter runs in its own
+runs again only when a Kotlin file, a `.kotlinformat` file or the formatter changes, and then formats only the files
+that changed since they were last found formatted. The formatter runs in its own
 process, so it shares no classpath with the build. The plugin needs Gradle 9 or newer, running on JDK 21 or newer.
 
 The tasks run the formatter version that the root `.kotlinformat` file requires, or else the version of the plugin.
@@ -93,6 +94,23 @@ file at that path, for editors and hooks: a `.kts` path is formatted as a script
 applies, and a file it excludes is printed unchanged. Errors then name that path. Exit codes: `0` success, `1`
 `--check` found unformatted files, `2` usage, config or syntax error, or a file the formatter failed on, which is
 reported and left unchanged while the other files are still formatted. The command needs JDK 21 or newer.
+
+Files that an earlier run found formatted are skipped: the command remembers their hashes in your cache directory
+(`~/Library/Caches/kotlinformat`, `~/.cache/kotlinformat` or `%LOCALAPPDATA%\kotlinformat`). `--cache-dir <dir>` puts
+the cache elsewhere, and `--no-cache` turns it off. The cache never changes what a run reports or writes.
+
+#### Native executable
+
+With [GraalVM](https://www.graalvm.org/downloads/) installed, the command also builds as a native executable that
+needs no JDK to run. It starts in about 20 ms instead of 0.6 s and checks a codebase about three times as fast, with
+the same output:
+
+```sh
+GRAALVM_HOME=<path to GraalVM> ./gradlew :cli:nativeImage
+cli/build/native/kotlinformat --check src/
+```
+
+The executable runs only on the operating system and processor architecture it was built on.
 
 ### Configuration
 
@@ -135,3 +153,5 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
 - `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories, with the
   default options and at `maxLineLength = 60`, and checks that formatting never fails, never changes program
   structure and is idempotent. It also reports which node types are most often still copied through.
+- `./gradlew :cli:nativeImageTest`, with `GRAALVM_HOME` set, builds the native executable and checks that it formats
+  every fixture exactly like the command on the JVM. Run it after upgrading the Kotlin compiler dependency.

@@ -50,7 +50,7 @@ internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambda
           node = child,
           id = id
         ),
-        parameters = bodyParameters.takeUnless { child.forcesBreak() },
+        parameters = bodyParameters?.takeUnless { child.forcesBreak() },
         opening = "("
       )
       is KtLambdaArgument -> concat(
@@ -172,24 +172,30 @@ internal fun DocBuilder.commaList(
 ): Doc {
   val all = node.significantChildren()
   if (keyword != null && all.first().elementType != keyword) return verbatim(node)
-  val afterKeyword = when (keyword) {
-    null -> all
-    else -> all.drop(1)
+  val leadingStart = when (keyword) {
+    null -> 0
+    else -> 1
   }
-  val leading = afterKeyword.takeWhile { keyword != null && it.isComment }
-  val children = afterKeyword.drop(leading.size)
+  var childrenStart = leadingStart
+  if (keyword != null) {
+    while (childrenStart < all.size && all[childrenStart].isComment) childrenStart++
+  }
+  val leading = all.subList(leadingStart, childrenStart)
+  val children = all.subList(childrenStart, all.size)
   if (children.firstOrNull()?.elementType != open || children.last().elementType != close) return verbatim(node)
   val inner = children.subList(1, children.size - 1)
-  val structure = inner.filterNot(ASTNode::isComment)
-  val items = structure.filter(isItem)
-  val wellFormed = structure.withIndex().all { (index, child) ->
-    when (index % 2) {
+  var structureSize = 0
+  for (index in inner.indices) {
+    val child = inner[index]
+    if (child.isComment) continue
+    val wellFormed = when (structureSize % 2) {
       0 -> isItem(child)
       else -> child.elementType == KtTokens.COMMA
     }
+    if (!wellFormed) return verbatim(node)
+    structureSize++
   }
-  if (!wellFormed) return verbatim(node)
-  if (items.isEmpty()) {
+  if (structureSize == 0) {
     return when {
       inner.isEmpty() && keyword == null -> text("${open.value}${close.value}")
       else -> verbatim(node)
@@ -210,7 +216,8 @@ internal fun DocBuilder.commaList(
     pendingBreak = null
     needsNewline = false
   }
-  inner.forEachIndexed { index, child ->
+  for (index in inner.indices) {
+    val child = inner[index]
     when {
       isItem(child) -> {
         lineBreak()
@@ -222,7 +229,7 @@ internal fun DocBuilder.commaList(
         }
       }
       child.elementType == KtTokens.COMMA -> {
-        if (index > lastItem) return@forEachIndexed
+        if (index > lastItem) continue
         if (needsNewline) parts += Doc.HardLine
         parts += text(",")
         pendingBreak = line
@@ -354,10 +361,14 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
   }
   val (plainReceiver, receiverArguments, receiverBrace) = head(receiver)
   val hasComments = linkComments.any(List<ASTNode>::isNotEmpty)
-  val (leading, trailing) = placedComments(linkComments)
-  val receiverDoc = Doc.Concat(listOf(plainReceiver) + trailing[0])
-  val commentedLinks = links.mapIndexed { index, link ->
-    Doc.Concat(leading[index] + link + trailing[index + 1])
+  val (receiverDoc, commentedLinks) = when {
+    hasComments -> {
+      val (leading, trailing) = placedComments(linkComments)
+      Doc.Concat(listOf(plainReceiver) + trailing[0]) to links.mapIndexed { index, link ->
+        Doc.Concat(leading[index] + link + trailing[index + 1])
+      }
+    }
+    else -> Doc.Concat(listOf(plainReceiver)) to links.map { Doc.Concat(listOf(it)) }
   }
   val simpleReceiver = !hasComments &&
     (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression)
@@ -419,12 +430,15 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
   }
   val tail = when (receiverBrace) {
     null -> tail(broken)
-    else -> Doc.IfGroupBreaks(
-      id = receiverBrace,
-      breakDoc = tail(commentedLinks.map { concat(Doc.HardLine, it) }),
-      flatDoc = tail(broken),
-      undecidedDoc = tail(broken)
-    )
+    else -> {
+      val brokenTail = tail(broken)
+      Doc.IfGroupBreaks(
+        id = receiverBrace,
+        breakDoc = tail(commentedLinks.map { concat(Doc.HardLine, it) }),
+        flatDoc = brokenTail,
+        undecidedDoc = brokenTail
+      )
+    }
   }
   val spansLines = receiverBrace != null && receiverDoc.containsHardBreak() &&
     (alwaysBreaks || node.bodyOwner()?.psi is KtNamedFunction)

@@ -80,6 +80,7 @@ internal class DocBuilder(
   val headerMarks = HashMap<ASTNode, MarkId>()
   val shortScriptChains = HashSet<ASTNode>()
   val claimedComments = HashSet<ASTNode>()
+  val ifComments = HashMap<ASTNode, Boolean>()
   val tooWide = text(" ".repeat(config.maxLineLength + 1))
 
   var measuredWith: GroupId? = null
@@ -196,15 +197,16 @@ internal class DocBuilder(
     blankLineAfter: (ASTNode) -> Boolean = { false },
     separateMultilineProperties: Boolean = false
   ): List<Doc> {
-    val items = mutableListOf<ASTNode>()
-    val newlinesBefore = mutableListOf<Int>()
+    val items = ArrayList<ASTNode>(nodes.size)
+    val newlinesBefore = IntArray(nodes.size)
     var newlines = 0
-    for (node in nodes) {
+    for (index in nodes.indices) {
+      val node = nodes[index]
       when {
         node.isWhitespace -> newlines += node.text.count { it == '\n' }
         node.textLength > 0 -> {
+          newlinesBefore[items.size] = newlines
           items += node
-          newlinesBefore += newlines
           newlines = 0
         }
       }

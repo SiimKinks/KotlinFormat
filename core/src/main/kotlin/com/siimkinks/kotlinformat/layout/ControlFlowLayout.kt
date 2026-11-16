@@ -30,7 +30,7 @@ internal fun DocBuilder.ifExpression(
   node: ASTNode,
   breakWith: GroupId? = null,
   carried: List<ASTNode> = emptyList(),
-  endOfChain: List<ASTNode> = listOfNotNull(node.endOfChainComment())
+  endOfChain: List<ASTNode> = listOfNotNull(endOfChainComment(node))
 ): Doc {
   val expression = node.psi as KtIfExpression
   val condition = expression.condition ?: throw Unsupported()
@@ -112,29 +112,31 @@ internal fun DocBuilder.ifExpression(
       thenDoc,
       elseDoc
     ),
-    forceBreak = node.hasIfComments(),
+    forceBreak = hasIfComments(node),
     id = id,
     breakWith = listOfNotNull(breakWith)
   )
 }
 
-private fun ASTNode.endOfChainComment(): ASTNode? {
-  val expression = psi as KtIfExpression
-  if (!hasIfComments()) return null
+private fun DocBuilder.endOfChainComment(node: ASTNode): ASTNode? {
+  val expression = node.psi as KtIfExpression
+  if (!hasIfComments(node)) return null
   val last = generateSequence(expression) { it.`else` as? KtIfExpression }.last()
   if ((last.`else` ?: last.then) is KtBlockExpression) return null
-  val parent = treeParent.psi
+  val parent = node.treeParent.psi
   if (parent is KtBlockExpression && parent.parent is KtWhenEntry) return null
   if (parent !is KtBlockExpression && parent !is KtDeclaration) return null
-  return treeNext
+  return node.treeNext
     ?.let { next -> if (next.isWhitespace && '\n' !in next.text) next.treeNext else next }
     ?.takeIf { it.elementType == KtTokens.EOL_COMMENT }
 }
 
 private fun ASTNode.opensLine() = elementType == KtTokens.EOL_COMMENT && !hasLineBreakBefore
 
-private fun ASTNode.hasIfComments(): Boolean = generateSequence(psi as KtIfExpression) { it.`else` as? KtIfExpression }
-  .any { branch -> branch.node.significantChildren().any(ASTNode::isComment) }
+private fun DocBuilder.hasIfComments(node: ASTNode): Boolean = ifComments.getOrPut(node) {
+  node.significantChildren().any(ASTNode::isComment) ||
+    ((node.psi as KtIfExpression).`else` as? KtIfExpression)?.let { hasIfComments(it.node) } == true
+}
 
 internal fun DocBuilder.ifBodyMeasured(node: ASTNode, doc: Doc): Doc {
   val id = bodyParameterGroup ?: return doc

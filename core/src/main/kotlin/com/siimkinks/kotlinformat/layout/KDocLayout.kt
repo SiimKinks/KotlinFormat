@@ -23,10 +23,10 @@ internal fun kdoc(text: String): Doc? {
   val multiLine = multiLineKDoc(blocks)
   val single = blocks.singleOrNull() as? KDocBlock.Paragraph
   if (single == null || single.list) return multiLine
-  val oneLine = "/** ${single.words.joinToString(" ")} */"
+  val oneLine = text("/** ${single.words.joinToString(" ")} */")
   return Doc.IfFits(
-    measure = text(oneLine),
-    flatDoc = text(oneLine),
+    measure = oneLine,
+    flatDoc = oneLine,
     breakDoc = multiLine
   )
 }
@@ -49,7 +49,7 @@ private fun kdocLines(text: String): List<String> {
   val raw = text
     .removePrefix("/**")
     .removeSuffix("*/")
-    .lines()
+    .split('\n')
   val starless = raw
     .drop(1)
     .filter { it.isNotBlank() && !it.trimStart().startsWith("*") }
@@ -86,7 +86,6 @@ private fun kdocBlocks(lines: List<String>): List<KDocBlock>? {
   for (line in lines) {
     val trimmed = line.trimStart()
     val indent = line.length - trimmed.length
-    val listMarker = listMarker.find(trimmed)
     val current = paragraph
     when {
       fence != null -> {
@@ -99,11 +98,11 @@ private fun kdocBlocks(lines: List<String>): List<KDocBlock>? {
         add(KDocBlock.Preformatted(line))
       }
       indent >= 4 && current == null -> add(KDocBlock.Preformatted(line))
-      trimmed.first() in preformattedStarts || heading.containsMatchIn(trimmed) || horizontalRule.matches(trimmed) -> {
+      trimmed.first() in preformattedStarts || trimmed.isHeading() || trimmed.isHorizontalRule() -> {
         inList = false
         add(KDocBlock.Preformatted(line))
       }
-      tag.containsMatchIn(trimmed) -> {
+      trimmed.isTag() -> {
         inList = false
         start(
           block = KDocBlock.Paragraph(
@@ -115,32 +114,42 @@ private fun kdocBlocks(lines: List<String>): List<KDocBlock>? {
           text = trimmed
         )
       }
-      listMarker != null -> {
-        inList = true
-        val prefix = " ".repeat(indent) + listMarker.groupValues[1] + " "
-        start(
-          block = KDocBlock.Paragraph(
-            prefix = prefix,
-            hang = " ".repeat(prefix.length),
-            tag = false,
-            list = true
-          ),
-          text = trimmed.substring(listMarker.value.length)
-        )
-      }
-      current != null -> current.text.append(" ").append(trimmed)
       else -> {
-        val prefix = if (inList) " ".repeat(indent) else ""
-        if (indent == 0) inList = false
-        start(
-          block = KDocBlock.Paragraph(
-            prefix = prefix,
-            hang = prefix,
-            tag = false,
-            list = false
-          ),
-          text = trimmed
-        )
+        val listMarker = trimmed
+          .takeIf(String::mayStartList)
+          ?.let(listMarker::find)
+        when {
+          listMarker != null -> {
+            inList = true
+            val prefix = " ".repeat(indent) + listMarker.groupValues[1] + " "
+            start(
+              block = KDocBlock.Paragraph(
+                prefix = prefix,
+                hang = " ".repeat(prefix.length),
+                tag = false,
+                list = true
+              ),
+              text = trimmed.substring(listMarker.value.length)
+            )
+          }
+          current != null -> current.text.append(" ").append(trimmed)
+          else -> {
+            val prefix = when {
+              inList -> " ".repeat(indent)
+              else -> ""
+            }
+            if (indent == 0) inList = false
+            start(
+              block = KDocBlock.Paragraph(
+                prefix = prefix,
+                hang = prefix,
+                tag = false,
+                list = false
+              ),
+              text = trimmed
+            )
+          }
+        }
       }
     }
   }
@@ -179,17 +188,19 @@ private fun fill(paragraph: KDocBlock.Paragraph): Doc {
       }
       units
     }
-  val parts = mutableListOf(text(" * ${paragraph.prefix}${units.first()}"))
-  units
-    .drop(1)
-    .forEach { word ->
-      parts += Doc.IfFits(
-        measure = text(" $word"),
-        flatDoc = text(" "),
-        breakDoc = concat(Doc.HardLine, text(" * ${paragraph.hang}"))
-      )
-      parts += text(word)
-    }
+  val parts = ArrayList<Doc>(units.size * 2 - 1)
+  parts += text(" * ${paragraph.prefix}${units.first()}")
+  val space = text(" ")
+  val lineBreak = concat(Doc.HardLine, text(" * ${paragraph.hang}"))
+  for (index in 1 until units.size) {
+    val word = units[index]
+    parts += Doc.IfFits(
+      measure = text(" $word"),
+      flatDoc = space,
+      breakDoc = lineBreak
+    )
+    parts += text(word)
+  }
   return Doc.Concat(parts)
 }
 
@@ -197,46 +208,55 @@ private fun String.startsBlock() = when (first()) {
   in preformattedStarts -> true
   '`' -> startsWith("```")
   '~' -> startsWith("~~~")
-  '#' -> heading.containsMatchIn(this)
-  '@' -> tag.containsMatchIn(this)
+  '#' -> isHeading()
+  '@' -> isTag()
   '-', '*', '_' -> horizontalRule.matches(this) || listMarker.containsMatchIn("$this ")
   else -> (first() == '+' || first().isDigit()) && listMarker.containsMatchIn("$this ")
 }
 
 private fun words(text: String): List<String>? {
   val words = mutableListOf<String>()
-  val word = StringBuilder()
+  var start = -1
   var span = 0
   var index = 0
   while (index < text.length) {
     val char = text[index]
     when {
       char == '`' -> {
-        val run = text
-          .drop(index)
-          .takeWhile { it == '`' }
-          .length
+        var end = index
+        while (end < text.length && text[end] == '`') end++
+        val run = end - index
         span = when (span) {
           0 -> run
           run -> 0
           else -> span
         }
-        word.append("`".repeat(run))
-        index += run
+        if (start < 0) start = index
+        index = end
         continue
       }
-      char.isWhitespace() && span == 0 -> if (word.isNotEmpty()) {
-        words += word.toString()
-        word.clear()
+      char.isWhitespace() && span == 0 -> if (start >= 0) {
+        words += text.substring(start, index)
+        start = -1
       }
-      else -> word.append(char)
+      else -> if (start < 0) start = index
     }
     index++
   }
   if (span != 0) return null
-  if (word.isNotEmpty()) words += word.toString()
+  if (start >= 0) words += text.substring(start)
   return words
 }
+
+private fun String.isHeading() = startsWith('#') && heading.containsMatchIn(this)
+
+private fun String.isTag() = startsWith('@') && tag.containsMatchIn(this)
+
+private fun String.isHorizontalRule() = isNotEmpty() && first().let { it == '-' || it == '*' || it == '_' } &&
+  horizontalRule.matches(this)
+
+private fun String.mayStartList() = isNotEmpty() &&
+  first().let { it == '-' || it == '*' || it == '+' || it in '0'..'9' }
 
 private val listMarker = Regex("^([-*+]|\\d+[.)])\\s+")
 

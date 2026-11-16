@@ -74,33 +74,40 @@ internal fun DocBuilder.declaration(
   children: List<ASTNode> = node.childList()
 ): Doc {
   val significant = children.filterNot { it.isWhitespace || it.textLength == 0 }
-  val leading = significant.takeWhile(ASTNode::isComment)
-  val trailing = significant
-    .drop(leading.size)
-    .takeLastWhile(ASTNode::isComment)
-  val core = significant.subList(leading.size, significant.size - trailing.size)
+  var coreStart = 0
+  while (coreStart < significant.size && significant[coreStart].isComment) coreStart++
+  var coreEnd = significant.size
+  while (coreEnd > coreStart && significant[coreEnd - 1].isComment) coreEnd--
+  val leading = significant.subList(0, coreStart)
+  val trailing = significant.subList(coreEnd, significant.size)
+  val core = significant.subList(coreStart, coreEnd)
   val endsWithAnnotation = core
     .firstOrNull { it.psi is KtModifierList }
     ?.significantChildren()
     ?.lastOrNull { !it.isComment }
     ?.psi
     .let { it is KtAnnotationEntry || it is KtAnnotation }
-  val afterModifiers = core
-    .dropWhile { it.psi !is KtModifierList }
-    .drop(1)
-    .takeWhile { it.isComment && (endsWithAnnotation || !it.isInlineComment) }
-    .takeIf { annotationsOnOwnLine }
-    .orEmpty()
+  val afterModifiers = when {
+    annotationsOnOwnLine -> core
+      .dropWhile { it.psi !is KtModifierList }
+      .drop(1)
+      .takeWhile { it.isComment && (endsWithAnnotation || !it.isInlineComment) }
+    else -> emptyList()
+  }
   val placed = core.filter { it.isComment && (it.precedesAccessor() || it.followsEquals()) }
   if (core.isEmpty() || core.any { it.isComment && !it.isInlineComment && it !in afterModifiers && it !in placed }) {
     throw Unsupported()
   }
 
   val header = Header()
-  val headerNodes = core - afterModifiers.toSet()
-  val mark = headerNodes
-    .indexOfFirst { it.psi !is KtModifierList }
-    .takeIf { core.any { it.psi is KtTypeConstraintList } }
+  val headerNodes = when {
+    afterModifiers.isEmpty() -> core
+    else -> core - afterModifiers.toSet()
+  }
+  val mark = when {
+    core.any { it.psi is KtTypeConstraintList } -> headerNodes.indexOfFirst { it.psi !is KtModifierList }
+    else -> null
+  }
   headerNodes.forEachIndexed { index, child ->
     if (index == mark) header.parts += Doc.Mark(headerMarks.getOrPut(node, ::MarkId))
     emit(
@@ -120,7 +127,8 @@ internal fun DocBuilder.declaration(
     parts += concat(comment(comment), separator)
   }
   parts += header.parts
-  trailing.filterNot(claimedComments::contains).forEach { comment ->
+  for (comment in trailing) {
+    if (comment in claimedComments) continue
     val separator = when {
       comment.hasLineBreakBefore -> Doc.HardLine
       else -> text(" ")

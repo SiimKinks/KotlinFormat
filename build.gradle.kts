@@ -12,6 +12,9 @@ subprojects {
     extensions.configure<KotlinJvmProjectExtension> {
       jvmToolchain(rootProject.libs.versions.java.version.get().toInt())
       explicitApi()
+      // A `when` over types compiles to an `instanceof` chain instead of an invokedynamic type switch. The CLI runs on
+      // C1 only, which executes a type switch as a chain of method handle guards, several times slower.
+      compilerOptions.freeCompilerArgs.add("-Xwhen-expressions=inline")
     }
   }
 
