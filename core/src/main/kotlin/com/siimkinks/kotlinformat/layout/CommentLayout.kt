@@ -5,7 +5,12 @@ import com.siimkinks.kotlinformat.parse.compactText
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+
+internal fun KtFile.kdocsAfterCode() = node
+  .comments()
+  .count { it.elementType == KtTokens.DOC_COMMENT && !it.startsLine }
 
 internal fun DocBuilder.normalized(node: ASTNode): Doc = when {
   node.comments().isNotEmpty() -> verbatim(node)
@@ -13,7 +18,12 @@ internal fun DocBuilder.normalized(node: ASTNode): Doc = when {
 }
 
 internal fun DocBuilder.comment(node: ASTNode): Doc {
-  if (node.elementType == KtTokens.DOC_COMMENT && node.startsLine) kdoc(node.text)?.let { return it }
+  if (node.elementType == KtTokens.DOC_COMMENT) {
+    when {
+      node.startsLine -> kdoc(node.text)?.let { return it }
+      else -> hasKDocAfterCode = true
+    }
+  }
   val text = node.text.trimEnd()
   val lines = text.split('\n')
   if (lines.size == 1) return text(text)

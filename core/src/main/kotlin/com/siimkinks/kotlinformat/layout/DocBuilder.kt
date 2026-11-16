@@ -106,6 +106,8 @@ internal class DocBuilder(
   val braceGroups: List<GroupId>
     field = mutableListOf()
 
+  var hasKDocAfterCode = false
+
   fun addFallback(fallback: Fallback) {
     fallbacks += fallback
   }

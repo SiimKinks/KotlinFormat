@@ -4,6 +4,7 @@ import com.siimkinks.kotlinformat.check.SyntaxEquivalence
 import com.siimkinks.kotlinformat.layout.DocBuilder
 import com.siimkinks.kotlinformat.layout.DocPrinter
 import com.siimkinks.kotlinformat.layout.Fallback
+import com.siimkinks.kotlinformat.layout.kdocsAfterCode
 import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.parse.ParseError
 import com.siimkinks.kotlinformat.rewrite.RuleEngine
@@ -57,7 +58,8 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
           isScript = isScript
         )
       }
-      if (builder.braceGroups.any(printed::broke)) {
+      val movedKDoc = builder.hasKDocAfterCode && outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
+      if (movedKDoc || builder.braceGroups.any(printed::broke)) {
         laidOutFile = outputFile
         laidOutText = printed.text
         continue
@@ -112,7 +114,7 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
 
 /**
  * [fallbacks] are the nodes emitted verbatim, as ranges in the text the last layout pass read: [rewritten], unless
- * layout added braces and laid out its own output again.
+ * layout laid out its own output again, after adding braces or moving a KDoc to its own line.
  */
 internal data class FormatResult(
   val output: String,

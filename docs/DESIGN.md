@@ -39,11 +39,12 @@ reference for what the formatter does and why. Change it in the same commit as a
    breaks, then printing it within the line width. The original whitespace is ignored. Whether an `if` gets braces is
    only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a
    property gets blank lines around it. So when printing adds braces, the output is laid out again, until a pass adds
-   none.
+   none. The same happens when printing moves a KDoc that followed code on its line to a line of its own, because
+   only a KDoc that starts its line is laid out.
 4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace. When
    layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
-   compare and the check is skipped. After a pass that added braces, the output was parsed to be laid out again, and
-   when that prints the same text, its tree is the one compared.
+   compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
+   out again, and when that prints the same text, its tree is the one compared.
 
 ### Safety checks
 
@@ -2152,7 +2153,9 @@ fun <T> /* explanation */ convert(value: T, /* target */ type: KClass<T>): T
 
 #### KDoc
 
-A KDoc that starts its line is laid out from its Markdown content, so its line breaks don't depend on the input:
+A KDoc that starts its line in the output is laid out from its Markdown content, so its line breaks don't depend on
+the input. That includes a KDoc the input has after code on the same line, such as after `{` or the declaration
+before it, when layout gives it a line of its own:
 
 - One paragraph that fits on one line becomes `/** Text. */`. Anything else puts `/**` and `*/` on their own lines,
   with every line in between starting with ` * `. Text after `/**` moves to the next line, and lines without `*` get
@@ -2168,7 +2171,8 @@ A KDoc that starts its line is laid out from its Markdown content, so its line b
 - Blank lines at the start and end are removed, and runs of blank lines become one.
 
 A KDoc that the layout can't read safely is only aligned like a block comment: banners (`/***`, `**/`), code spans
-or fences left open, and KDoc after code on the same line.
+or fences left open, and KDoc that stays after code on the same line, such as one after `(` in an argument list or
+after a statement.
 
 ```kotlin
 /**
