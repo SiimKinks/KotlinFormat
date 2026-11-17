@@ -282,46 +282,44 @@ private fun DocBuilder.emit(
             id = null,
             parameters = (psi.parent as KtNamedFunction).valueParameterList?.takeIf { it.parameters.isNotEmpty() },
             build = {
-              when {
-                psi is KtWhenExpression -> concat(
-                  firstLineMeasured(
-                    firstLine = concat(
-                      text(" "),
-                      whenHeader(psi),
-                      text(" {")
-                    ),
-                    parameters = bodyParameters
-                  ),
-                  initializer(node)
-                )
-                psi is KtTryExpression -> concat(
-                  firstLineMeasured(
-                    firstLine = text(" try {"),
-                    parameters = bodyParameters
-                  ),
-                  initializer(node)
-                )
-                psi is KtIfExpression -> ifBodyMeasured(
-                  node = node,
-                  doc = initializer(node)
-                )
-                psi is KtBinaryExpression && !node.isAssignment() -> operatorBodyMeasured(
-                  when {
-                    node.isLogical() -> supportedOr({ initializer(node) }) {
-                      concat(
+              concat(
+                signatureMeasured(bodyParameters),
+                when {
+                  psi is KtWhenExpression -> concat(
+                    firstLineMeasured(
+                      firstLine = concat(
                         text(" "),
-                        logical(
-                          node = node,
-                          breaksWith = bodyParameterGroup
-                        )
+                        whenHeader(psi),
+                        text(" {")
+                      ),
+                      parameters = bodyParameters
+                    ),
+                    initializer(node)
+                  )
+                  psi is KtTryExpression -> concat(
+                    firstLineMeasured(
+                      firstLine = text(" try {"),
+                      parameters = bodyParameters
+                    ),
+                    initializer(node)
+                  )
+                  psi is KtIfExpression -> ifBodyMeasured(
+                    node = node,
+                    doc = initializer(node)
+                  )
+                  psi is KtBinaryExpression && node.isLogical() -> supportedOr({ initializer(node) }) {
+                    concat(
+                      text(" "),
+                      logical(
+                        node = node,
+                        breaksWith = bodyParameterGroup
                       )
-                    }
-                    else -> initializer(node)
+                    )
                   }
-                )
-                node.unwrappedBody() != null -> wrappedBody(node)
-                else -> initializer(node)
-              }
+                  node.unwrappedBody() != null -> wrappedBody(node)
+                  else -> initializer(node)
+                }
+              )
             }
           ),
           node
@@ -611,6 +609,21 @@ private fun DocBuilder.wrappedBody(node: ASTNode): Doc {
     breakDoc = unwrapped,
     flatDoc = wrapped,
     undecidedDoc = unwrapped
+  )
+}
+
+private fun DocBuilder.signatureMeasured(parameters: KtParameterList?): Doc {
+  val id = parameters?.node?.let(parameterGroups::get) ?: return emptyDoc
+  return Doc.IfGroupBreaks(
+    id = id,
+    breakDoc = emptyDoc,
+    flatDoc = emptyDoc,
+    undecidedDoc = Doc.IfShortLine(
+      maxWidth = SHORT_SIGNATURE,
+      shortDoc = emptyDoc,
+      longDoc = tooWide,
+      measureExactly = true
+    )
   )
 }
 

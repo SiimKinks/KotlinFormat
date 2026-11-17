@@ -62,12 +62,17 @@ fun t() {
 class ViewManagerTest {
   fun pushing() {
     withAttachedRootView {
-      whenPushing(arrayOf(ROOT_VIEW, CONSUMING_VIEW, CONTRIBUTING_VIEW)) {
+      whenPushing(
+        arrayOf(ROOT_VIEW, CONSUMING_VIEW, CONTRIBUTING_VIEW)
+      ) {
         whenPushing(
           CONTRIBUTING_VIEW,
           CONTRIBUTING_VIEW.name to firstRootViewNodeId
         ) {
-          val expectedStackOrder = arrayOf(ViewDetails.RootView::class.java, ViewDetails.ContributingView::class.java)
+          val expectedStackOrder = arrayOf(
+            ViewDetails.RootView::class.java,
+            ViewDetails.ContributingView::class.java
+          )
           assertStackOrder(expectedStackOrder)
         }
       }
@@ -88,7 +93,10 @@ class Matchers {
   fun structure(
     parentColumns: List<ColumnStructure>,
     childParent: ColumnStructure
-  ) = DatabaseStructure(parentColumns.map(ColumnStructure::table), childParent)
+  ) = DatabaseStructure(
+    parentColumns.map(ColumnStructure::table),
+    childParent
+  )
 
   override fun productItem(): ProductItem = ProductItem(
     id = id,

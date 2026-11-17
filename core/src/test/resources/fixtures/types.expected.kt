@@ -33,7 +33,9 @@ class Repository {
     input: Map<Key, Value>
   ): Output = TODO()
 
-  fun register(callback: (event: LifecycleEvent, owner: LifecycleOwner, previousState: Lifecycle.State) -> Unit) = Unit
+  fun register(
+    callback: (event: LifecycleEvent, owner: LifecycleOwner, previousState: Lifecycle.State) -> Unit
+  ) = Unit
 }
 
 class Screen {

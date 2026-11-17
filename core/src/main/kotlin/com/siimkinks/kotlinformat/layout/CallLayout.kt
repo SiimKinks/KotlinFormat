@@ -32,6 +32,7 @@ import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPostfixExpression
 import org.jetbrains.kotlin.psi.KtPrefixExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeArgumentList
@@ -44,9 +45,15 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambdaId: GroupId? = null): Doc {
   val children = node.significantChildren()
+  val call = node.psi as? KtCallExpression
+  val values = call?.values().orEmpty()
+  val nested = values.any { it.getArgumentExpression()?.holdsMultiArgumentCall() == true }
   val id = argumentsId ?: GroupId().takeIf {
-    children.any { it.psi is KtLambdaArgument } && children.any { it.psi is KtValueArgumentList }
+    nested ||
+      values.size >= 2 ||
+      children.any { it.psi is KtLambdaArgument } && children.any { it.psi is KtValueArgumentList }
   }
+  if (id != null) argumentGroups[node] = id
   val parts = mutableListOf<Doc>()
   for (child in children) {
     parts += when (child.psi) {
@@ -55,7 +62,18 @@ internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambda
         doc = arguments(
           node = child,
           id = id
-        ),
+        ).let { doc ->
+          when (id) {
+            null -> doc
+            else -> wideArguments(
+              arguments = doc,
+              id = id,
+              call = call,
+              nested = nested,
+              callWidth = Doc.Concat(parts + doc).flatWidth() ?: Int.MAX_VALUE
+            )
+          }
+        },
         parameters = bodyParameters?.takeUnless { child.forcesBreak() },
         opening = "("
       )
@@ -99,7 +117,6 @@ internal fun DocBuilder.arguments(node: ASTNode, id: GroupId? = null, lastResort
 private fun DocBuilder.bodyMeasured(
   doc: Doc,
   parameters: KtParameterList?,
-  longDoc: () -> Doc = doc::flat,
   opening: String = ""
 ): Doc {
   val id = parameters?.node?.let(parameterGroups::get) ?: return doc
@@ -110,22 +127,11 @@ private fun DocBuilder.bodyMeasured(
     undecidedDoc = Doc.IfShortLine(
       maxWidth = SHORT_SIGNATURE - opening.length,
       shortDoc = doc,
-      longDoc = longDoc(),
+      longDoc = doc.flat(),
       measureExactly = true
     )
   )
 }
-
-internal fun DocBuilder.operatorBodyMeasured(doc: Doc): Doc = bodyMeasured(
-  doc = doc,
-  parameters = bodyParameters,
-  longDoc = {
-    when {
-      doc.containsHardBreak() -> tooWide
-      else -> doc.flat()
-    }
-  }
-)
 
 internal fun DocBuilder.firstLineMeasured(firstLine: Doc, parameters: KtParameterList?): Doc {
   val id = parameters?.node?.let(parameterGroups::get) ?: return emptyDoc
@@ -144,6 +150,42 @@ internal fun DocBuilder.firstLineMeasured(firstLine: Doc, parameters: KtParamete
     )
   )
 }
+
+private fun DocBuilder.wideArguments(
+  arguments: Doc,
+  id: GroupId,
+  call: KtCallExpression?,
+  nested: Boolean,
+  callWidth: Int
+): Doc = when {
+  nested && callWidth > NESTED_CALL -> listOfNotNull(
+    id,
+    call
+      ?.wrappedCall()
+      ?.node
+      ?.let(argumentGroups::get)
+  )
+  .fold(arguments, Doc::withBrokenGroup)
+  call != null && call.values().size >= 2 && callWidth > SHORT_SIGNATURE -> arguments.withBrokenGroup(id)
+  else -> arguments
+}
+
+private fun KtCallExpression.values(): List<KtValueArgument> = valueArguments.filter { it !is KtLambdaArgument }
+
+private fun PsiElement.holdsMultiArgumentCall(): Boolean = when (this) {
+  is KtLambdaExpression, is KtObjectLiteralExpression, is KtStringTemplateExpression -> false
+  is KtCallExpression -> values().size >= 2 || children.any { it.holdsMultiArgumentCall() }
+  else -> children.any { it.holdsMultiArgumentCall() }
+}
+
+private fun KtCallExpression.wrappedCall(): KtCallExpression? {
+  val wrapped = values().singleOrNull()?.getArgumentExpression() as? KtCallExpression ?: return null
+  val arguments = wrapped.values()
+  return wrapped.takeIf { arguments.size >= 2 && arguments.any { it.getArgumentExpression().isCall() } }
+}
+
+private fun KtExpression?.isCall(): Boolean =
+  this is KtCallExpression || this is KtQualifiedExpression && selectorExpression is KtCallExpression
 
 private fun ASTNode.isLambdaValueArgument(): Boolean {
   val argument = treeParent.psi
@@ -408,7 +450,10 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
     else -> 0
   }
   val linkCalls = selectors.count { it.psi is KtCallExpression }
-  val breaksByCount = linkCalls + receiverCalls >= 2 || safeCalls >= 2
+  val firstLinkCall = selectors.indexOfFirst { it.psi is KtCallExpression }
+  val breaksByLinks = firstLinkCall >= 0 && !node.isCondition() &&
+    (selectors.size >= 3 || selectors.drop(firstLinkCall + 1).any { it.psi !is KtCallExpression })
+  val breaksByCount = linkCalls + receiverCalls >= 2 || safeCalls >= 2 || breaksByLinks
   val shortInScript = breaksByCount && linkCalls <= 2 && !hasComments && file.isScript() &&
     links.dropLast(1).none(Doc::containsHardBreak)
   if (shortInScript) shortScriptChains += node

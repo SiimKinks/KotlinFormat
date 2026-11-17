@@ -22,7 +22,8 @@ class CliTest {
 
   @BeforeEach
   fun `make the directory a repository so that no config file above it applies`() {
-    File(root, ".git").mkdir()
+    File(root, ".git")
+      .mkdir()
   }
 
   @Test
@@ -38,7 +39,14 @@ class CliTest {
 
     val result = run(root.path)
 
-    assertThat(listOf(result, file.readText(), formatted.readText())).isEqualTo(
+    assertThat(
+      listOf(
+        result,
+        file.readText(),
+        formatted.readText()
+      )
+    )
+    .isEqualTo(
       listOf(
         Result(
           exitCode = 0,
@@ -118,7 +126,14 @@ class CliTest {
       path = ".kotlinformat",
       text = "formatScripts = false\nexclude = vendor, **/*.input.kt\n"
     )
-    val files = listOf("src/A.kt", "vendor/src/B.kt", "src/c.input.kt", "build.gradle.kts", "src/d.main.kts").map {
+    val files = listOf(
+      "src/A.kt",
+      "vendor/src/B.kt",
+      "src/c.input.kt",
+      "build.gradle.kts",
+      "src/d.main.kts"
+    )
+    .map {
       write(
         path = it,
         text = UNFORMATTED
@@ -143,10 +158,7 @@ class CliTest {
       text = "spaceAroundRanges = false\n"
     )
 
-    val result = run(
-      "-",
-      stdin = UNFORMATTED
-    )
+    val result = run("-", stdin = UNFORMATTED)
 
     assertThat(result).isEqualTo(
       Result(
@@ -220,7 +232,13 @@ class CliTest {
 
     val result = run(File(root, "a").path, File(root, "b").path)
 
-    assertThat(listOf(result) + files.map(File::readText).distinct()).isEqualTo(
+    assertThat(
+      listOf(result) +
+          files
+            .map(File::readText)
+            .distinct()
+    )
+    .isEqualTo(
       listOf(
         Result(
           exitCode = 2,
@@ -252,7 +270,7 @@ class CliTest {
         exitCode = 2,
         out = "",
         err = "${File(root, "a/.kotlinformat").path}: requires kotlinformat 0.0.1, " +
-          "but this is kotlinformat ${KotlinFormatter.VERSION}\n"
+            "but this is kotlinformat ${KotlinFormatter.VERSION}\n"
       )
     )
   }
@@ -277,7 +295,13 @@ class CliTest {
     unreadable.setReadable(false)
 
     val results = listOf(listOf("b", "a"), listOf("b")).map { directories ->
-      val result = run(*directories.map { File(root, it).path }.toTypedArray())
+      val result = run(
+        *directories
+          .map {
+            File(root, it).path
+          }
+          .toTypedArray()
+      )
       result.copy(err = result.err.substringBefore(": "))
     }
 
@@ -303,7 +327,8 @@ class CliTest {
       text = FORMATTED
     )
 
-    assertThat(run("--check", root.path).exitCode).isEqualTo(0)
+    assertThat(run("--check", root.path).exitCode)
+      .isEqualTo(0)
   }
 
   @Test
@@ -319,8 +344,14 @@ class CliTest {
 
     val result = run(root.path)
 
-    assertThat(Triple(result.exitCode, result.err.substringBefore(": "), file.readText()))
-      .isEqualTo(Triple(2, "${broken.path}:1:7", FORMATTED))
+    assertThat(
+      Triple(
+        result.exitCode,
+        result.err.substringBefore(": "),
+        file.readText()
+      )
+    )
+    .isEqualTo(Triple(2, "${broken.path}:1:7", FORMATTED))
   }
 
   @Test
@@ -336,7 +367,15 @@ class CliTest {
 
     val result = run(root.path)
 
-    assertThat(listOf(result.exitCode, result.err, file.readText(), broken.readText())).isEqualTo(
+    assertThat(
+      listOf(
+        result.exitCode,
+        result.err,
+        file.readText(),
+        broken.readText()
+      )
+    )
+    .isEqualTo(
       listOf(
         2,
         "${broken.path}: Internal formatter error, file left unchanged: java.lang.StackOverflowError\n",
@@ -362,7 +401,7 @@ class CliTest {
         exitCode = 2,
         out = "${file.path}\n",
         err = "${broken.path}: Internal formatter error, file left unchanged: java.lang.StackOverflowError\n" +
-          "1 file needs formatting. To fix, run: kotlinformat ${root.path}\n"
+            "1 file needs formatting. To fix, run: kotlinformat ${root.path}\n"
       )
     )
   }
@@ -389,9 +428,9 @@ class CliTest {
           .filterIndexed { index, _ -> index % 3 == 1 }
           .joinToString("") { "${it.path}\n" },
         err = files
-          .filterIndexed { index, _ -> index % 3 == 0 }
-          .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
-          "8 files need formatting. To fix, run: kotlinformat ${root.path}\n"
+              .filterIndexed { index, _ -> index % 3 == 0 }
+              .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
+            "8 files need formatting. To fix, run: kotlinformat ${root.path}\n"
       )
     )
   }
@@ -414,10 +453,7 @@ class CliTest {
     )
 
     assertThat(result.out).isEqualTo(
-      listOf(
-        files[0],
-        files[1]
-      )
+      listOf(files[0], files[1])
         .joinToString("") { "${it.path}\n" }
     )
   }
@@ -435,22 +471,25 @@ class CliTest {
       "build.gradle.kts",
       ".I.kt"
     )
-      .associateWith {
-        write(
-          path = it,
-          text = UNFORMATTED
-        )
-      }
+    .associateWith {
+      write(
+        path = it,
+        text = UNFORMATTED
+      )
+    }
 
-    val result = run(
-      "--check",
-      root.path,
-      File(root, "src/build").path
-    )
+    val result = run("--check", root.path, File(root, "src/build").path)
 
     assertThat(result.out).isEqualTo(
-      listOf(".I.kt", "build.gradle.kts", "src/A.kt", "src/B.kts", "src/build/F.kt", "src/d.kt/E.kt")
-        .joinToString("") { "${files.getValue(it).path}\n" }
+      listOf(
+        ".I.kt",
+        "build.gradle.kts",
+        "src/A.kt",
+        "src/B.kts",
+        "src/build/F.kt",
+        "src/d.kt/E.kt"
+      )
+      .joinToString("") { "${files.getValue(it).path}\n" }
     )
   }
 
@@ -460,12 +499,22 @@ class CliTest {
       path = "src/A.kt",
       text = UNFORMATTED
     )
-    Files.createSymbolicLink(File(root, "linked").toPath(), File(root, "src").toPath())
-    Files.createSymbolicLink(File(root, "src/loop").toPath(), root.toPath())
+    Files.createSymbolicLink(
+      File(root, "linked")
+        .toPath(),
+      File(root, "src")
+        .toPath()
+    )
+    Files.createSymbolicLink(
+      File(root, "src/loop")
+        .toPath(),
+      root.toPath()
+    )
 
     val result = run("--check", root.path)
 
-    assertThat(result.out).isEqualTo("${File(root, "linked/A.kt").path}\n${file.path}\n")
+    assertThat(result.out)
+      .isEqualTo("${File(root, "linked/A.kt").path}\n${file.path}\n")
   }
 
   @Test
@@ -476,30 +525,10 @@ class CliTest {
     )
     val script = "val   range = 0..9\nprintln(range)\n"
     val cases = mapOf(
-      "script" to run(
-        "--stdin-name",
-        "sub/build.gradle.kts",
-        "-",
-        stdin = script
-      ),
-      "not a script" to run(
-        "--stdin-name",
-        "sub/A.kt",
-        "-",
-        stdin = script
-      ),
-      "excluded" to run(
-        "--stdin-name",
-        "sub/vendor/A.kt",
-        "-",
-        stdin = UNFORMATTED
-      ),
-      "without a config file" to run(
-        "--stdin-name",
-        "A.kt",
-        "-",
-        stdin = UNFORMATTED
-      )
+      "script" to run("--stdin-name", "sub/build.gradle.kts", "-", stdin = script),
+      "not a script" to run("--stdin-name", "sub/A.kt", "-", stdin = script),
+      "excluded" to run("--stdin-name", "sub/vendor/A.kt", "-", stdin = UNFORMATTED),
+      "without a config file" to run("--stdin-name", "A.kt", "-", stdin = UNFORMATTED)
     )
 
     assertThat(cases).isEqualTo(
@@ -536,13 +565,9 @@ class CliTest {
     )
 
     assertThat(
-      run(
-        "--stdin-name",
-        "build.gradle.kts",
-        "-",
-        stdin = UNFORMATTED
-      )
-    ).isEqualTo(
+      run("--stdin-name", "build.gradle.kts", "-", stdin = UNFORMATTED)
+    )
+    .isEqualTo(
       Result(
         exitCode = 0,
         out = UNFORMATTED,
@@ -571,13 +596,20 @@ class CliTest {
       }
       val check = run(*options, "--check", root.path)
       val format = run(*options, root.path)
-      return listOf(check, format) + inputs.keys.map { File(root, it).readText() }
+      return listOf(check, format) +
+          inputs.keys.map {
+            File(root, it)
+              .readText()
+          }
     }
 
     val uncached = results()
-    val cached = List(2) { results("--cache-dir", cacheDirectory.path) }
+    val cached = List(2) {
+      results("--cache-dir", cacheDirectory.path)
+    }
 
-    assertThat(cached).isEqualTo(List(2) { uncached })
+    assertThat(cached)
+      .isEqualTo(List(2) { uncached })
   }
 
   @Test
@@ -598,8 +630,12 @@ class CliTest {
     run("--cache-dir", cacheDirectory.path, "--check", root.path)
 
     val cache = checkNotNull(ResultCache.open(cacheDirectory))
-    assertThat(listOf(FORMATTED, UNFORMATTED, DEEPLY_NESTED).map { cache.isFormatted(it) })
-      .isEqualTo(listOf(true, false, false))
+    assertThat(
+      listOf(FORMATTED, UNFORMATTED, DEEPLY_NESTED).map {
+        cache.isFormatted(it)
+      }
+    )
+    .isEqualTo(listOf(true, false, false))
   }
 
   @Test
@@ -618,7 +654,10 @@ class CliTest {
       .recordFormatted()
     cache.save()
 
-    assertThat(run("--cache-dir", cacheDirectory.path, "--check", root.path)).isEqualTo(
+    assertThat(
+      run("--cache-dir", cacheDirectory.path, "--check", root.path)
+    )
+    .isEqualTo(
       Result(
         exitCode = 0,
         out = "",
@@ -632,18 +671,19 @@ class CliTest {
     val inputs = listOf(FORMATTED, UNFORMATTED, "fun f( {\n}\n")
 
     fun results(vararg options: String): List<Result> = inputs.map {
-      run(
-        *options,
-        "-",
-        stdin = it
-      )
+      run(*options, "-", stdin = it)
     }
 
     val uncached = results()
-    val cached = List(2) { results("--cache-dir", cacheDirectory.path) }
+    val cached = List(2) {
+      results("--cache-dir", cacheDirectory.path)
+    }
 
-    assertThat(cached to checkNotNull(ResultCache.open(cacheDirectory)).isFormatted(FORMATTED))
-      .isEqualTo(List(2) { uncached } to true)
+    assertThat(
+      cached to checkNotNull(ResultCache.open(cacheDirectory))
+        .isFormatted(FORMATTED)
+    )
+    .isEqualTo(List(2) { uncached } to true)
   }
 
   @Test
@@ -661,7 +701,8 @@ class CliTest {
 
     val cached = run("--cache-dir", blocked.path, "--check", root.path)
 
-    assertThat(cached).isEqualTo(run("--check", root.path))
+    assertThat(cached)
+      .isEqualTo(run("--check", root.path))
   }
 
   @Test
@@ -679,8 +720,11 @@ class CliTest {
       .toList()
     run("--check", root.path)
 
-    assertThat(withoutCache to checkNotNull(ResultCache.open(cacheDirectory)).isFormatted(FORMATTED))
-      .isEqualTo(emptyList<String>() to true)
+    assertThat(
+      withoutCache to checkNotNull(ResultCache.open(cacheDirectory))
+        .isFormatted(FORMATTED)
+    )
+    .isEqualTo(emptyList<String>() to true)
   }
 
   @Test
@@ -690,15 +734,18 @@ class CliTest {
       "no paths" to run("--check"),
       "unknown option" to run("--fix", root.path),
       "missing path" to run(File(root, "missing").path),
-      "stdin name without stdin" to run(
-        "--stdin-name",
-        "A.kt",
-        root.path
-      ),
+      "stdin name without stdin" to run("--stdin-name", "A.kt", root.path),
       "stdin name without a name" to run("-", "--stdin-name"),
       "cache directory without a directory" to run(root.path, "--cache-dir")
     )
-      .mapValues { (_, result) -> result.copy(err = result.err.lineSequence().first()) }
+    .mapValues { (_, result) ->
+      result.copy(
+        err = result
+          .err
+          .lineSequence()
+          .first()
+      )
+    }
 
     assertThat(results).isEqualTo(
       mapOf(
@@ -748,7 +795,10 @@ class CliTest {
     return file
   }
 
-  private fun run(vararg args: String, stdin: String = ""): Result {
+  private fun run(
+    vararg args: String,
+    stdin: String = ""
+  ): Result {
     val out = ByteArrayOutputStream()
     val err = ByteArrayOutputStream()
     val cli = Cli(
@@ -769,7 +819,8 @@ class CliTest {
     bytes = text.toByteArray(),
     config = FormatConfig(),
     isScript = false
-  ).isFormatted
+  )
+  .isFormatted
 
   private data class Result(
     val exitCode: Int,

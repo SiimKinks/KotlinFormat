@@ -121,12 +121,17 @@ internal class Cli(
     return directory?.let(ResultCache::open)
   }
 
-  private fun formatStdin(name: String?, cache: ResultCache?): Int {
+  private fun formatStdin(
+    name: String?,
+    cache: ResultCache?
+  ): Int {
     val bytes = input.readBytes()
     val source = decode(bytes)
     val config = when (name) {
-      null -> Configs().configIn(workingDirectory)
-      else -> Configs().configFor(workingDirectory.resolve(name))
+      null -> Configs()
+        .configIn(workingDirectory)
+      else -> Configs()
+        .configFor(workingDirectory.resolve(name))
     }
     if (config == null) {
       out.print(source)
@@ -178,14 +183,24 @@ internal class Cli(
     check: Boolean,
     cache: ResultCache?
   ): Int {
-    val missing = paths.filterNot { File(it).exists() }
+    val missing = paths.filterNot {
+      File(it)
+        .exists()
+    }
     if (missing.isNotEmpty()) {
-      missing.forEach { err.println("$it: No such file or directory") }
+      missing.forEach {
+        err.println("$it: No such file or directory")
+      }
       return 2
     }
     var unformatted = 0
     var failed = 0
-    Workers(count = Runtime.getRuntime().availableProcessors()).use { workers ->
+    Workers(
+      count = Runtime
+        .getRuntime()
+        .availableProcessors()
+    )
+    .use { workers ->
       val collected = CompletableFuture<Boolean>()
       try {
         val outcomes = submitFiles(
@@ -246,6 +261,7 @@ internal class Cli(
     val seen = HashSet<File>()
     val outcomes = mutableListOf<Pair<File, Future<Outcome>>>()
     var unusable: Pair<String, UnusableConfig>? = null
+
     fun submit(file: File) {
       val config = try {
         configs.configFor(file)
@@ -270,7 +286,9 @@ internal class Cli(
         if (seen.add(file)) submit(file)
       }
     }
-    unusable?.let { throw it.second }
+    unusable?.let {
+      throw it.second
+    }
     return outcomes.sortedBy { it.first.path }
   }
 
@@ -315,7 +333,10 @@ internal class Cli(
     }
   }
 
-  private fun write(file: File, outcome: Outcome.Formatted): Outcome = try {
+  private fun write(
+    file: File,
+    outcome: Outcome.Formatted
+  ): Outcome = try {
     file.writeText(outcome.output)
     outcome
   } catch (e: Exception) {
@@ -391,7 +412,9 @@ private class Configs {
   private val found = HashMap<File, File?>()
   private val directories = HashMap<File?, SourceDirectory>()
 
-  fun configIn(directory: File): FormatConfig = when (val file = find(directory)) {
+  fun configIn(
+    directory: File
+  ): FormatConfig = when (val file = find(directory)) {
     null -> FormatConfig()
     else -> load(file).config
   }
@@ -406,14 +429,17 @@ private class Configs {
       )
     }
     val config = directory.config ?: return FormatConfig()
-    return config.config.takeIf { config.formats(directory.prefix + source.name) }
+    return config.config.takeIf {
+      config.formats(directory.prefix + source.name)
+    }
   }
 
   private fun sourceDirectory(location: File): SourceDirectory {
-    val file = find(location) ?: return SourceDirectory(
-      config = null,
-      prefix = ""
-    )
+    val file = find(location)
+      ?: return SourceDirectory(
+        config = null,
+        prefix = ""
+      )
     val path = location
       .relativeTo(file.parentFile)
       .invariantSeparatorsPath
@@ -468,7 +494,12 @@ private class SourceDirectory(
 
 private class Workers(count: Int) : AutoCloseable {
   private val all = ConcurrentLinkedQueue<Formatters>()
-  private val formatters = ThreadLocal.withInitial { Formatters().also(all::add) }
+
+  private val formatters = ThreadLocal.withInitial {
+    Formatters()
+      .also(all::add)
+  }
+
   private val executor = ThreadPoolExecutor(
     count,
     count,
@@ -479,13 +510,17 @@ private class Workers(count: Int) : AutoCloseable {
     Thread(null, task, "kotlinformat", WORKER_STACK_SIZE)
   }
 
-  fun submit(path: String = "", task: (Formatters) -> Outcome): Future<Outcome> = Task(path) {
+  fun submit(
+    path: String = "",
+    task: (Formatters) -> Outcome
+  ): Future<Outcome> = Task(path) {
     try {
       task(formatters.get())
     } catch (e: Throwable) {
       Outcome.Failed(" Internal formatter error, file left unchanged: $e")
     }
-  }.also(executor::execute)
+  }
+  .also(executor::execute)
 
   override fun close() {
     executor.shutdownNow()
@@ -497,7 +532,8 @@ private class Workers(count: Int) : AutoCloseable {
 private class Task(
   private val path: String,
   work: Callable<Outcome>
-) : FutureTask<Outcome>(work), Comparable<Task> {
+) : FutureTask<Outcome>(work),
+    Comparable<Task> {
   override fun compareTo(other: Task): Int = path.compareTo(other.path)
 }
 
@@ -510,7 +546,9 @@ private class Formatters : AutoCloseable {
     isScript: Boolean
   ): Outcome = try {
     val output = formatters
-      .getOrPut(config) { KotlinFormatter(config) }
+      .getOrPut(config) {
+        KotlinFormatter(config)
+      }
       .format(
         source = source,
         isScript = isScript
@@ -522,7 +560,9 @@ private class Formatters : AutoCloseable {
   } catch (e: FormatException) {
     Outcome.Failed(e.message.orEmpty())
   } catch (e: Throwable) {
-    formatters.remove(config)?.close()
+    formatters
+      .remove(config)
+      ?.close()
     Outcome.Failed(" Internal formatter error, file left unchanged: $e")
   }
 
@@ -531,29 +571,45 @@ private class Formatters : AutoCloseable {
   }
 }
 
-private fun walkKotlinFiles(root: File, visit: (File) -> Unit) {
+private fun walkKotlinFiles(
+  root: File,
+  visit: (File) -> Unit
+) {
   val start = root.toPath()
   Files.walkFileTree(
     start,
     setOf(FileVisitOption.FOLLOW_LINKS),
     Int.MAX_VALUE,
     object : SimpleFileVisitor<Path>() {
-      override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+      override fun preVisitDirectory(
+        dir: Path,
+        attrs: BasicFileAttributes
+      ): FileVisitResult {
         val name = dir.name
         return when {
-          dir != start && (name.startsWith(".") || name == "build") -> FileVisitResult.SKIP_SUBTREE
+          dir != start &&
+              (name.startsWith(".") || name == "build") -> FileVisitResult.SKIP_SUBTREE
           else -> FileVisitResult.CONTINUE
         }
       }
 
-      override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+      override fun visitFile(
+        file: Path,
+        attrs: BasicFileAttributes
+      ): FileVisitResult {
         if (attrs.isRegularFile && file.extension in kotlinExtensions) visit(file.toFile())
         return FileVisitResult.CONTINUE
       }
 
-      override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = FileVisitResult.CONTINUE
+      override fun visitFileFailed(
+        file: Path,
+        exc: IOException
+      ): FileVisitResult = FileVisitResult.CONTINUE
 
-      override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult = FileVisitResult.CONTINUE
+      override fun postVisitDirectory(
+        dir: Path,
+        exc: IOException?
+      ): FileVisitResult = FileVisitResult.CONTINUE
     }
   )
 }

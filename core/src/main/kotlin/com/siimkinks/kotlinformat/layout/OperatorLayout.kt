@@ -6,10 +6,14 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPostfixExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
+import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
  * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines. A first operand
@@ -188,13 +192,27 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
     )
     else -> line
   }
+  val parenthesizedFirst = !attached && operands.first().psi is KtParenthesizedExpression &&
+    !operands.first().significantChildren()[1].isLogical()
+  val firstMark = MarkId()
   val tail = Doc.Concat(
     operators.mapIndexed { index, operator ->
       concat(
         text(" $operator"),
         commentsBefore(
           comments = operatorComments[index],
-          separator = separator
+          separator = when {
+            parenthesizedFirst && index == 0 -> Doc.IfBrokenSince(
+              id = firstMark,
+              breakDoc = Doc.IfFits(
+                measure = concat(text(" "), docs[1]),
+                flatDoc = text(" "),
+                breakDoc = separator
+              ),
+              flatDoc = separator
+            )
+            else -> separator
+          }
         ),
         docs[index + 1]
       )
@@ -208,6 +226,17 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       ),
       docs.first(),
       tail
+    )
+    parenthesizedFirst -> Doc.Group(
+      doc = concat(
+        Doc.Mark(firstMark),
+        Doc.AtLineIndent(docs.first()),
+        indent(
+          config.continuationIndent,
+          tail
+        )
+      ),
+      id = operationId
     )
     else -> Doc.Group(
       doc = indent(
@@ -351,10 +380,27 @@ internal fun DocBuilder.parenthesized(node: ASTNode): Doc {
   val children = node.significantChildren()
   if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
   if (children[1].isLogical()) return parenthesizedLogical(node).first
-  return concat(
-    text("("),
-    element(children[1]),
-    text(")")
+  val content = children[1].psi
+  if (content is KtLambdaExpression || content is KtWhenExpression || content is KtTryExpression ||
+    content is KtObjectLiteralExpression
+  ) {
+    return concat(
+      text("("),
+      element(children[1]),
+      text(")")
+    )
+  }
+  return group(
+    concat(
+      text("("),
+      indent(
+        config.indent,
+        softLine,
+        element(children[1])
+      ),
+      softLine,
+      text(")")
+    )
   )
 }
 

@@ -72,8 +72,12 @@ abstract class OracleGraalVmDownloads @Inject constructor(
   override fun apply(settings: Settings) {
     settings.pluginManager.apply("jvm-toolchain-management")
     resolvers.register(OracleGraalVm::class.java)
-    settings.toolchainManagement.jvm.javaRepositories.repository("oracleGraalVm") {
-      resolverClass = OracleGraalVm::class.java
-    }
+    settings
+      .toolchainManagement
+      .jvm
+      .javaRepositories
+      .repository("oracleGraalVm") {
+        resolverClass = OracleGraalVm::class.java
+      }
   }
 }

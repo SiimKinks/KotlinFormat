@@ -127,7 +127,10 @@ fun valueBodiesBreakBeforeArguments() {
     "Not ready"
   }
   check(
-    tooLongToFitBecauseItsArgumentGoesOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOn(first, second)
+    tooLongToFitBecauseItsArgumentGoesOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOnAndOn(
+      first,
+      second
+    )
   ) {
     "Not ready"
   }

@@ -43,14 +43,24 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
       task.group = "verification"
       task.description = "Fails if a Kotlin file under the project directory is not formatted."
       task.formatTask.set(project.absoluteProjectPath(format.name))
-      task.report.set(project.layout.buildDirectory.file("reports/kotlinformat/check.txt"))
+      task.report.set(
+        project
+          .layout
+          .buildDirectory
+          .file("reports/kotlinformat/check.txt")
+      )
       task.mustRunAfter(format)
     }
     tasks
       .withType(AbstractKotlinformatTask::class.java)
       .configureEach { task ->
         task.directory.set(directory)
-        task.cacheDirectory.set(project.layout.buildDirectory.dir("kotlinformat/cache"))
+        task.cacheDirectory.set(
+          project
+            .layout
+            .buildDirectory
+            .dir("kotlinformat/cache")
+        )
         task.sources.from(sources)
         task.configFiles.from(configFiles)
         if (configFile != null) task.configFiles.from(configFile)

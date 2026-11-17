@@ -132,11 +132,15 @@ fun elvis(): User {
 }
 
 fun assertions() {
-  assertThat(cards.compile().sql)
-    .isEqualTo(
-      """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ +
-          """FROM "main"."summary_card""""
-    )
+  assertThat(
+    cards
+      .compile()
+      .sql
+  )
+  .isEqualTo(
+    """SELECT "summary_card"."author_summary.author.id", "summary_card"."author_summary.name" """ +
+        """FROM "main"."summary_card""""
+  )
 }
 
 fun callReceivers() {
@@ -207,4 +211,38 @@ fun wideCallReceivers() {
         .flatMap { selected ->
           listOf(selected)
         }
+}
+
+fun linkCounts(source: File, directory: Directory, root: File) {
+  sourceDirectory(
+    source
+      .absoluteFile
+      .normalize()
+      .parentFile
+  )
+  val name = Thread
+    .currentThread()
+    .name
+  val output = directory
+    .get()
+    .asFile
+  val columns = from
+    .structure
+    .columns
+    .mapNotNull { it.lookupName }
+  kotlinx
+    .coroutines
+    .guide
+    .exampleCancel04
+    .main()
+  val paths = files.associate {
+    it.relativeTo(root)
+      .path to it.readText()
+  }
+  val path = File(root, "a").path
+  val created = output.parentFile.mkdirs()
+  if (!done.trySend(true).isSuccess) error("failed to offer to done channel")
+  while (writer.get()?.state != TIMED_WAITING) {
+    Thread.yield()
+  }
 }

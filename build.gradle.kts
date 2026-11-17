@@ -33,7 +33,9 @@ subprojects {
           maven {
             name = "custom"
             url = uri(publishUrl)
-            val publishUsername = providers.gradleProperty("publishUsername").orNull
+            val publishUsername = providers
+              .gradleProperty("publishUsername")
+              .orNull
             if (publishUsername != null) {
               credentials {
                 username = publishUsername

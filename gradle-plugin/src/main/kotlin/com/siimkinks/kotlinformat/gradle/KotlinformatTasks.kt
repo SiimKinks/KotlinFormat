@@ -62,14 +62,24 @@ public abstract class AbstractKotlinformatTask : DefaultTask() {
     val result = execOperations.javaexec { spec ->
       spec.classpath(formatterClasspath)
       spec.mainClass.set("com.siimkinks.kotlinformat.cli.MainKt")
-      spec.workingDir = directory.get().asFile
+      spec.workingDir = directory
+        .get()
+        .asFile
       spec.jvmArgs(
         "-XX:TieredStopAtLevel=1",
         "-Dfile.encoding=UTF-8",
         "-Dstdout.encoding=UTF-8",
         "-Dstderr.encoding=UTF-8"
       )
-      spec.args("--cache-dir", cacheDirectory.get().asFile.path, *options, ".")
+      spec.args(
+        "--cache-dir",
+        cacheDirectory
+          .get()
+          .asFile
+          .path,
+        *options,
+        "."
+      )
       spec.standardOutput = out
       spec.errorOutput = err
       spec.isIgnoreExitValue = true

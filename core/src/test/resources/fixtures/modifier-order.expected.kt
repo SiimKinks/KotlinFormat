@@ -7,7 +7,9 @@ abstract class Shape(private vararg val sides: Int) {
 
   public override fun toString(): String = "Shape(${sides.size})"
 
-  public final override suspend inline operator fun invoke(scale: Double): Double = area() * scale
+  public final override suspend inline operator fun invoke(
+    scale: Double
+  ): Double = area() * scale
 
   open inner class Cell(val index: Int)
 

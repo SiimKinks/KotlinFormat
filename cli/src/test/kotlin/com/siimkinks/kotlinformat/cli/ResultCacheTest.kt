@@ -19,7 +19,16 @@ class ResultCacheTest {
       .recordFormatted()
     first.save()
 
-    assertThat(listOf(before, open().isFormatted(A), open().isFormatted(B))).isEqualTo(listOf(false, true, false))
+    assertThat(
+      listOf(
+        before,
+        open()
+          .isFormatted(A),
+        open()
+          .isFormatted(B)
+      )
+    )
+    .isEqualTo(listOf(false, true, false))
   }
 
   @Test
@@ -32,7 +41,8 @@ class ResultCacheTest {
 
     assertThat(
       mapOf(
-        "same" to open().isFormatted(A),
+        "same" to open()
+          .isFormatted(A),
         "other options" to open().isFormatted(
           bytes = A,
           config = FormatConfig(maxLineLength = 100)
@@ -41,9 +51,11 @@ class ResultCacheTest {
           bytes = A,
           isScript = true
         ),
-        "other formatter" to open(formatter = "other").isFormatted(A)
+        "other formatter" to open(formatter = "other")
+          .isFormatted(A)
       )
-    ).isEqualTo(
+    )
+    .isEqualTo(
       mapOf(
         "same" to true,
         "other options" to false,
@@ -59,7 +71,9 @@ class ResultCacheTest {
     cache
       .lookup(
         bytes = A,
-        config = FormatConfig(disabledRules = linkedSetOf("sortImports", "expressionBody")),
+        config = FormatConfig(
+          disabledRules = linkedSetOf("sortImports", "expressionBody")
+        ),
         isScript = false
       )
       .recordFormatted()
@@ -68,9 +82,12 @@ class ResultCacheTest {
     assertThat(
       open().isFormatted(
         bytes = A,
-        config = FormatConfig(disabledRules = linkedSetOf("expressionBody", "sortImports"))
+        config = FormatConfig(
+          disabledRules = linkedSetOf("expressionBody", "sortImports")
+        )
       )
-    ).isTrue()
+    )
+    .isTrue()
   }
 
   @Test
@@ -101,10 +118,20 @@ class ResultCacheTest {
         .lookup(B)
         .recordFormatted()
       reopened.save()
-      listOf(known, open().isFormatted(A), open().isFormatted(B))
+      listOf(
+        known,
+        open()
+          .isFormatted(A),
+        open()
+          .isFormatted(B)
+      )
     }
 
-    assertThat(results).isEqualTo(damaged.mapValues { listOf(false, false, true) })
+    assertThat(results).isEqualTo(
+      damaged.mapValues {
+        listOf(false, false, true)
+      }
+    )
   }
 
   @Test
@@ -117,12 +144,15 @@ class ResultCacheTest {
       .listFiles()
       .orEmpty()
       .toList()
-    assertThat(files).isEmpty()
+    assertThat(files)
+      .isEmpty()
   }
 
   @Test
   fun `saving leaves the other files in the directory alone`() {
-    val others = (List(10) { "other-$it.cache" } + "notes.tmp").map { File(directory, it) }
+    val others = (List(10) { "other-$it.cache" } + "notes.tmp").map {
+      File(directory, it)
+    }
     others.forEach {
       it.writeText("")
       it.setLastModified(0)
@@ -133,7 +163,8 @@ class ResultCacheTest {
       .recordFormatted()
     cache.save()
 
-    assertThat(others.filterNot(File::exists)).isEmpty()
+    assertThat(others.filterNot(File::exists))
+      .isEmpty()
   }
 
   @Test
@@ -146,7 +177,11 @@ class ResultCacheTest {
       .recordFormatted()
     cache.save()
 
-    assertThat(open(directory = blocked).isFormatted(A)).isFalse()
+    assertThat(
+      open(directory = blocked)
+        .isFormatted(A)
+    )
+    .isFalse()
   }
 
   @Test
@@ -162,12 +197,20 @@ class ResultCacheTest {
     first.save()
     second.save()
 
-    assertThat(listOf(open().isFormatted(A), open().isFormatted(B))).isEqualTo(listOf(true, true))
+    assertThat(
+      listOf(
+        open()
+          .isFormatted(A),
+        open()
+          .isFormatted(B)
+      )
+    )
+    .isEqualTo(listOf(true, true))
   }
 
   @Test
   fun `only the most recently written formatters keep their files`() {
-    val formatters = (1..10).map { "formatter $it" }
+    val formatters = (1 .. 10).map { "formatter $it" }
     formatters.forEachIndexed { index, formatter ->
       val cache = open(formatter = formatter)
       cache
@@ -180,18 +223,28 @@ class ResultCacheTest {
         .forEach { it.setLastModified(it.lastModified() - (formatters.size - index) * 60_000L) }
     }
 
-    assertThat(formatters.map { open(formatter = it).isFormatted(A) })
-      .isEqualTo(List(2) { false } + List(8) { true })
+    assertThat(
+      formatters.map {
+        open(formatter = it)
+          .isFormatted(A)
+      }
+    )
+    .isEqualTo(List(2) { false } + List(8) { true })
   }
 
-  private fun open(directory: File = this.directory, formatter: String = "test"): ResultCache = checkNotNull(
+  private fun open(
+    directory: File = this.directory,
+    formatter: String = "test"
+  ): ResultCache = checkNotNull(
     ResultCache.open(
       directory = directory,
       formatter = formatter
     )
   )
 
-  private fun ResultCache.lookup(bytes: ByteArray): ResultCache.Lookup = lookup(
+  private fun ResultCache.lookup(
+    bytes: ByteArray
+  ): ResultCache.Lookup = lookup(
     bytes = bytes,
     config = FormatConfig(),
     isScript = false
@@ -205,7 +258,8 @@ class ResultCacheTest {
     bytes = bytes,
     config = config,
     isScript = isScript
-  ).isFormatted
+  )
+  .isFormatted
 
   private companion object {
     val A = "val a = 1\n".toByteArray()

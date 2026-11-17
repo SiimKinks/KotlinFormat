@@ -70,7 +70,10 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
     }
     val constructor = """{"name": "<init>", "parameterTypes": ["$treeNodeName"]}"""
     val entries = names.flatMap { name ->
-      listOf("""{"type": "$name", "methods": [$constructor]}""", """{"type": "$name[]"}""")
+      listOf(
+        """{"type": "$name", "methods": [$constructor]}""",
+        """{"type": "$name[]"}"""
+      )
     }
     val file = output
       .get()
@@ -86,19 +89,36 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
 val nativeImage = tasks.register<Exec>("nativeImage") {
   description = "Builds the CLI as a native executable with Oracle GraalVM's native-image."
   group = "distribution"
-  val classpath = files(tasks.jar, configurations.runtimeClasspath, syntaxElementMetadata)
+  val classpath = files(
+    tasks.jar,
+    configurations.runtimeClasspath,
+    syntaxElementMetadata
+  )
   val output = layout.buildDirectory.file("native/kotlinformat")
   val mainClass = application.mainClass
   val graalVm = javaToolchains.launcherFor {
-    languageVersion = libs.versions.graalvm.map(JavaLanguageVersion::of)
+    languageVersion = libs
+      .versions
+      .graalvm
+      .map(JavaLanguageVersion::of)
     vendor = JvmVendorSpec.ORACLE
     nativeImageCapable = true
   }
   inputs.files(classpath)
-  inputs.property("graalVm", graalVm.map { it.metadata.javaRuntimeVersion })
+  inputs.property(
+    "graalVm",
+    graalVm.map { it.metadata.javaRuntimeVersion }
+  )
   outputs.file(output)
   argumentProviders += CommandLineArgumentProvider {
-    listOf("-cp", classpath.asPath, "--no-fallback", "-o", output.get().asFile.path, mainClass.get())
+    listOf(
+      "-cp",
+      classpath.asPath,
+      "--no-fallback",
+      "-o",
+      output.get().asFile.path,
+      mainClass.get()
+    )
   }
   doFirst {
     executable = graalVm
@@ -128,6 +148,9 @@ tasks.register<Test>("nativeImageTest") {
   inputs.file(executable)
   inputs.dir(fixtures)
   jvmArgumentProviders += CommandLineArgumentProvider {
-    listOf("-Dkotlinformat.native=${executable.get().path}", "-Dkotlinformat.fixtures=${fixtures.asFile.path}")
+    listOf(
+      "-Dkotlinformat.native=${executable.get().path}",
+      "-Dkotlinformat.fixtures=${fixtures.asFile.path}"
+    )
   }
 }

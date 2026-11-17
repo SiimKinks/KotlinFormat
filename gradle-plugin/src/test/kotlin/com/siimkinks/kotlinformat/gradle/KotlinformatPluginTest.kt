@@ -34,7 +34,12 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
   @Test
   fun `check fails with the files that need formatting and the task that fixes them`() {
-    val sources = listOf("app/src/A.kt", "build.gradle.kts", "app/build/generated/C.kt", ".idea/D.kt")
+    val sources = listOf(
+      "app/src/A.kt",
+      "build.gradle.kts",
+      "app/build/generated/C.kt",
+      ".idea/D.kt"
+    )
     sources.forEach {
       write(
         path = it,
@@ -58,12 +63,24 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         sources.map(::read)
       )
     )
-    .isEqualTo(listOf("app/src/A.kt\nbuild.gradle.kts\n", true, true, sources.map { UNFORMATTED }))
+    .isEqualTo(
+      listOf(
+        "app/src/A.kt\nbuild.gradle.kts\n",
+        true,
+        true,
+        sources.map { UNFORMATTED }
+      )
+    )
   }
 
   @Test
   fun `format rewrites files and check runs only when sources or config files change`() {
-    val sources = listOf("app/src/A.kt", "build.gradle.kts", "vendor/B.kt", "app/build/generated/C.kt")
+    val sources = listOf(
+      "app/src/A.kt",
+      "build.gradle.kts",
+      "vendor/B.kt",
+      "app/build/generated/C.kt"
+    )
     sources.forEach {
       write(
         path = it,
@@ -94,25 +111,27 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     .outcomes()
     steps["formatted with config file"] = sources.map(::read)
 
-    assertThat(steps)
-      .isEqualTo(
-        mapOf(
-          "format and check" to mapOf(
-            ":kotlinformat" to "SUCCESS",
-            ":kotlinformatCheck" to "SUCCESS",
-            ":check" to "SUCCESS"
-          ),
-          "formatted" to listOf(FORMATTED, FORMATTED, FORMATTED, UNFORMATTED),
-          "unchanged" to mapOf(":kotlinformatCheck" to "UP_TO_DATE", ":check" to "UP_TO_DATE"),
-          "config file added" to mapOf(":kotlinformatCheck" to "FAILED"),
-          "format with config file" to mapOf(
-            ":kotlinformat" to "SUCCESS",
-            ":kotlinformatCheck" to "SUCCESS",
-            ":check" to "SUCCESS"
-          ),
-          "formatted with config file" to listOf(TIGHT_RANGES, FORMATTED, FORMATTED, UNFORMATTED)
-        )
+    assertThat(steps).isEqualTo(
+      mapOf(
+        "format and check" to mapOf(
+          ":kotlinformat" to "SUCCESS",
+          ":kotlinformatCheck" to "SUCCESS",
+          ":check" to "SUCCESS"
+        ),
+        "formatted" to listOf(FORMATTED, FORMATTED, FORMATTED, UNFORMATTED),
+        "unchanged" to mapOf(
+          ":kotlinformatCheck" to "UP_TO_DATE",
+          ":check" to "UP_TO_DATE"
+        ),
+        "config file added" to mapOf(":kotlinformatCheck" to "FAILED"),
+        "format with config file" to mapOf(
+          ":kotlinformat" to "SUCCESS",
+          ":kotlinformatCheck" to "SUCCESS",
+          ":check" to "SUCCESS"
+        ),
+        "formatted with config file" to listOf(TIGHT_RANGES, FORMATTED, FORMATTED, UNFORMATTED)
       )
+    )
   }
 
   @Test
@@ -130,8 +149,9 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       .build()
       .outcomes()
 
-    assertThat(outcomes)
-      .isEqualTo(mapOf(":kotlinformatCheck" to "SUCCESS", ":check" to "SUCCESS"))
+    assertThat(outcomes).isEqualTo(
+      mapOf(":kotlinformatCheck" to "SUCCESS", ":check" to "SUCCESS")
+    )
   }
 
   @Test
@@ -198,14 +218,13 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         .substringBefore(".\n")
     }
 
-    assertThat(requested)
-      .isEqualTo(
-        mapOf(
-          "no config file" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-          "no required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-          "required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:9.9.9"
-        )
+    assertThat(requested).isEqualTo(
+      mapOf(
+        "no config file" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
+        "no required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
+        "required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:9.9.9"
       )
+    )
   }
 
   @Test
@@ -232,13 +251,12 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
         .substringBefore("\n")
     }
 
-    assertThat(errors.mapValues { (_, error) -> error.substringAfterLast('/') })
-      .isEqualTo(
-        mapOf(
-          "syntax error" to "A.kt:1:7: Expecting ')'",
-          "invalid config file" to ".kotlinformat:1: `indent` must be a positive number, not `none`"
-        )
+    assertThat(errors.mapValues { (_, error) -> error.substringAfterLast('/') }).isEqualTo(
+      mapOf(
+        "syntax error" to "A.kt:1:7: Expecting ')'",
+        "invalid config file" to ".kotlinformat:1: `indent` must be a positive number, not `none`"
       )
+    )
   }
 
   @Test
@@ -277,14 +295,16 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     steps["configuration cache"] = "Reusing configuration cache." in cached.output
     steps["cached"] = cached.outcomes()
 
-    assertThat(steps)
-      .isEqualTo(
-        mapOf(
-          "no sources" to mapOf(":kotlinformat" to "NO_SOURCE", ":kotlinformatCheck" to "NO_SOURCE"),
-          "configuration cache" to true,
-          "cached" to mapOf(":kotlinformatCheck" to "UP_TO_DATE")
-        )
+    assertThat(steps).isEqualTo(
+      mapOf(
+        "no sources" to mapOf(
+          ":kotlinformat" to "NO_SOURCE",
+          ":kotlinformatCheck" to "NO_SOURCE"
+        ),
+        "configuration cache" to true,
+        "cached" to mapOf(":kotlinformatCheck" to "UP_TO_DATE")
       )
+    )
   }
 
   private fun runner(vararg arguments: String): GradleRunner {
@@ -292,7 +312,11 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       .create()
       .withProjectDir(root)
       .withPluginClasspath()
-      .withArguments(*arguments, "--console=plain", "--warning-mode=fail")
+      .withArguments(
+        *arguments,
+        "--console=plain",
+        "--warning-mode=fail"
+      )
     return when (gradleVersion) {
       CURRENT_GRADLE -> runner
       else -> runner.withGradleVersion(gradleVersion)

@@ -890,7 +890,10 @@ fun retry(
 ) {}
 ```
 
-A function's parameters break before the call its expression body starts with, and before other bodies that span
+A function's parameters break whenever its signature, up to and including the `{` of a block body or the `=` of an
+expression body, is longer than 65 characters, not counting indentation, even when the whole line fits. A block body
+and an expression body follow the same rule, so a signature reads the same whatever its body is. With a shorter
+signature, the parameters break before the call its expression body starts with, and before other bodies that span
 lines:
 
 - **Call body.** When that call's arguments or trailing lambda, laid out flat up to the lambda's first statement,
@@ -905,18 +908,17 @@ lines:
 - **Wrapped body.** A call or chain body wrapped in `as`, `as?` or a final `!!` follows the rule of the call or chain
   it wraps, so `= repository.loadProfile(identifier, forceRefresh) as T` breaks the parameters exactly where the call
   alone would. A parenthesized body, such as `(x.y() as T)!!`, is not unwrapped.
-- **Body that always breaks.** A block body always breaks, so a function with one breaks its parameters whenever its
-  first line, up to and including `{`, is longer than 65 characters, and so does a function with a `when` or `try`
-  expression body. The same goes for a chain whose receiver always spans lines: a `when` or `try`, an `if` with block
-  branches, an object literal, or a call whose trailing lambda always breaks, such as `flow {` with a body that does
-  work. Only the first line up to and including the receiver's `{` counts, whatever links follow the `}`.
+- **Body that always breaks.** A function with a `when` or `try` expression body breaks its parameters whenever its
+  first line, up to and including `{`, is longer than 65 characters. The same goes for a chain whose receiver always
+  spans lines: a `when` or `try`, an `if` with block branches, an object literal, or a call whose trailing lambda
+  always breaks, such as `flow {` with a body that does work. Only the first line up to and including the receiver's
+  `{` counts, whatever links follow the `}`.
 - **Measuring the first line.** Each of these counts the first line as it is printed with the parameters on it,
-  including the `(` or `{` it ends with, so a block body, a `when` body, a call with arguments and a call with a
-  trailing lambda all keep their parameters on a first line of 65 characters and break them on one of 66.
-- **Operator body.** An expression body that is an operator expression, such as `==`, `&&` or `?:`, breaks the
-  parameters first when it doesn't fit flat after a signature longer than 65 characters up to and including `=`, even
-  if it still breaks after `)`. One with an operand that always spans lines, such as `state.list ?: when (state) {`,
-  never fits flat. An `&&` or `||` body then breaks after every `&&` and `||`.
+  including the `(` or `{` it ends with, so a `when` body, a call with arguments and a call with a trailing lambda all
+  keep their parameters on a first line of 65 characters and break them on one of 66.
+- **Operator body.** An expression body that is an operator expression, such as `==`, `&&` or `?:`, has no rule of its
+  own: its parameters break only by the signature rule. An `&&` or `||` body of a function whose parameters break
+  then breaks after every `&&` and `||`.
 - **Body that still doesn't fit.** A call that still doesn't fit on the `=` line up to its `(` or `{`, or a lambda up
   to its `->`, because the function has no parameters to break or the line is too long even after `)`, moves to the
   next line at the continuation indent, like a [property initializer](#properties).
@@ -1442,6 +1444,22 @@ val adapter: EntityDefaultIdentityAdapter<TestEntity> = object :
 
 A call stays on one line when it fits. Otherwise every argument goes on its own line, with `)` on its own line. With
 `FormatConfig.namedArgumentsOnSeparateLines` (on by default), a call with more than one named argument always breaks.
+A call with two or more arguments, not counting a trailing lambda, also breaks when it is longer than 65 characters
+from its name through `)`, so `mapOf(…)` with two long pairs or `Files.move(…)` with four arguments puts each
+argument on its own line even when the line fits. A receiver and whatever comes before the call on the line don't
+count, so `nodes[i] = setLinkToPrevious(nodes[i], previous)` keeps its line. Such a call always breaks, like one with
+more than one named argument, so what encloses it breaks too: `assertThat(listOf(…))` puts `listOf(` on its own
+line, a condition opens its parentheses, and an `if` expression gets braces. A chain link that makes such a call
+keeps the exception for links that always break, so `assertThat(rows).isEqualTo(` and `}.verifyLines(` stay together.
+The measure doesn't depend on the line limit. Under a narrow limit these calls break anyway, and only the links
+around them change.
+A call whose arguments hold a call with two or more arguments breaks the same way when it is longer than 60
+characters from its name through `)`, so `StrongComponentsFinder(listOf(third, first, …))` puts `listOf(…)` on its
+own line. Calls inside lambdas, object literals and string templates don't count, and nesting alone doesn't break a
+shorter call, so `check(queue.addLast(Item(producer, index++)))` keeps its line. When the call's only argument is
+such a call and one of that call's arguments is a call too, the inner call breaks as well:
+`assertThat(listOf(result, file.readText(), formatted.readText()))` puts each element on its own line, while
+`assertThat(run("--cache-dir", cacheDirectory.path, "--check", root.path))` keeps `run(…)` on one line.
 A trailing lambda stays after `)`, and its body breaks before the arguments do. Trailing commas follow
 `trailingCommas`, as in parameter lists.
 
@@ -1460,6 +1478,10 @@ scope.launch(dispatcher, CoroutineStart.LAZY) {
 ### Call chains
 
 A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
+So does a chain with a property after one of its calls, as in `Thread.currentThread().name`, and a chain of three or
+more links with a call among them, as in `from.structure.columns.mapNotNull {` or `kotlinx.coroutines.guide.main()`.
+For these two a call receiver doesn't count as a call, so `File(root, "a").path` stays on one line, and neither holds
+in a condition, where call receivers don't count either: `if (!done.trySend(true).isSuccess) return` keeps its line.
 A call receiver counts as a call, so `verify(mock).dispose()` breaks before `.dispose()`, unless one of the links
 always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. The exception doesn't
 hold when a link is a call with a trailing lambda whose name is longer than 10 characters, counted without type
@@ -1513,13 +1535,14 @@ val jarFile: File = project
 ```
 
 When the receiver is a call whose arguments break, or a parenthesized `&&`/`||` expression that breaks, every link
-starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation,
-whatever comes before the call. A receiver's arguments don't break just because a later call's arguments do. They do
-break when the chain breaks, the receiver is a call with two or more arguments, and the line up to the receiver's `)`
-holds more than 65 columns after its indentation, the same measure that decides when parameters break. A wide
-`listOf(…)` then puts each element on its own line instead of leaving one wide line above its links, while
-`verify(it.presenter, never())` and `walkRefs(root, false)` keep theirs. The measure doesn't depend on the line limit,
-so a project with a narrow limit never sees short receivers break for this reason.
+starts its own line at the column of its `)`, as in SwiftFormat. The arguments keep their normal indentation, whatever
+comes before the call. A receiver's arguments don't break just because a later call's arguments do. They do break when
+the chain breaks, the receiver is a call with two or more arguments, and the line up to the receiver's `)` holds more
+than 65 columns after its indentation, the same measure that decides when parameters break. Unlike the rule for
+[argument lists](#argument-lists), which counts only the call itself, this one counts the whole line up to `)`, since
+the links line up under it. A wide `listOf(…)` then puts each element on its own line instead of leaving one wide line
+above its links, while `verify(it.presenter, never())` and `walkRefs(root, false)` keep theirs. The measure doesn't
+depend on the line limit, so a project with a narrow limit never sees short receivers break for this reason.
 
 The same goes for a receiver that ends in a `}` on its own line: a call whose trailing lambda breaks, a lambda, an
 object literal, or an `if`, `when` or `try` expression. Every link starts its own line at the column of the `}`.
@@ -1676,6 +1699,13 @@ of the Kotlin coding conventions. An inline `/* … */` comment in a range stays
 
 A comment before `&&` or `||` moves after it, since the line breaks after the operator, so a comment on its own line
 still sits above the operand it explains.
+
+Parentheses around anything but `&&` and `||` stay on one line when they fit. Otherwise `(` ends its line, the inside
+goes one indent deeper, and `)` starts the line after it, as in `"invalid" to (` above `Result(…) to UNFORMATTED` and
+`),`. A lambda, `when`, `try` or object literal on its own stays hugged, as in `({` … `})`. A first operand in such
+parentheses doesn't take the continuation indent: its `)` goes back to the column of the line the `(` is on, and the
+next operand stays after `)` when it fits, so `(` … `) + "K"` reads like `} doReturn 8L`. Any further operands break
+as usual.
 
 ```kotlin
 it.name != "metadata" &&

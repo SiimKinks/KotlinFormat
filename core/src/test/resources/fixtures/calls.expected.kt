@@ -20,7 +20,14 @@ fun examples() {
     .toList()
   println("hello")
   render(title = "Report")
-  val result = compute(firstArgument, secondArgument, thirdArgument, fourthArgument, fifthArgument, sixthArgument)
+  val result = compute(
+    firstArgument,
+    secondArgument,
+    thirdArgument,
+    fourthArgument,
+    fifthArgument,
+    sixthArgument
+  )
   listOf(1, 2, 3).forEach { value ->
     println(value)
     println(value * 2)

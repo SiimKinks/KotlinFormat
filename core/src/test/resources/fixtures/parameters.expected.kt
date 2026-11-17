@@ -398,15 +398,35 @@ fun callnnnnnnnnnnnnnnnnn(id: Long, refresh: Boolean) = register(
 fun callnnnnnnnnnnnnnnnnnn(
   id: Long,
   refresh: Boolean
-) = register(id, refresh, timeoutMillis, listenerForAccountStateChanges, anotherArgument, more)
+) = register(
+  id,
+  refresh,
+  timeoutMillis,
+  listenerForAccountStateChanges,
+  anotherArgument,
+  more
+)
 
 fun callnnnnnnnnnnnnnnnnnnn(
   id: Long,
   refresh: Boolean
-) = register(id, refresh, timeoutMillis, listenerForAccountStateChanges, anotherArgument, more)
+) = register(
+  id,
+  refresh,
+  timeoutMillis,
+  listenerForAccountStateChanges,
+  anotherArgument,
+  more
+)
 
 fun lambdannnnnnnnnnnnnnnn(id: Long, refresh: Boolean) = launch {
-  registry.registerAccountStateListenerForIdentifier(id, refresh, timeoutMillis, listener, more)
+  registry.registerAccountStateListenerForIdentifier(
+    id,
+    refresh,
+    timeoutMillis,
+    listener,
+    more
+  )
   done()
 }
 
@@ -414,7 +434,13 @@ fun lambdannnnnnnnnnnnnnnnn(
   id: Long,
   refresh: Boolean
 ) = launch {
-  registry.registerAccountStateListenerForIdentifier(id, refresh, timeoutMillis, listener, more)
+  registry.registerAccountStateListenerForIdentifier(
+    id,
+    refresh,
+    timeoutMillis,
+    listener,
+    more
+  )
   done()
 }
 
@@ -422,6 +448,12 @@ fun lambdannnnnnnnnnnnnnnnnn(
   id: Long,
   refresh: Boolean
 ) = launch {
-  registry.registerAccountStateListenerForIdentifier(id, refresh, timeoutMillis, listener, more)
+  registry.registerAccountStateListenerForIdentifier(
+    id,
+    refresh,
+    timeoutMillis,
+    listener,
+    more
+  )
   done()
 }

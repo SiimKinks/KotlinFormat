@@ -37,7 +37,7 @@ class WrappedBodies {
 
   fun <T> describeAccountStateForUsersWithoutAnyParametersAtAll(): T = repository.loadProfile(identifier, forceRefresh) as T
 
-  fun describeAccountStateForUsers(identifier: Long, forceRefresh: Boolean): Profile = (repository.loadProfile(identifier) as Profile)!!
+  fun describe(identifier: Long, force: Boolean): Profile = (repository.loadProfileFromTheNetworkOrTheLocalCache(identifier) as Profile)!!
 }
 
 class BraceReceivers {

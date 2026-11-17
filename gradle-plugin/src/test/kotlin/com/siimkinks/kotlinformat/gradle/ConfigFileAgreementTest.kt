@@ -33,14 +33,23 @@ class ConfigFileAgreementTest {
     )
     .isEqualTo(
       configs.mapValues {
-        ConfigFile.parse(it.value).version
+        ConfigFile
+          .parse(it.value)
+          .version
       }
     )
   }
 
   @Test
   fun `the config file is the one ConfigFile finds`() {
-    listOf("outer/.git", "outer/inner/.git", "outer/inner/deep/src", "outer/plain/src", "nested/a/b").forEach {
+    listOf(
+      "outer/.git",
+      "outer/inner/.git",
+      "outer/inner/deep/src",
+      "outer/plain/src",
+      "nested/a/b"
+    )
+    .forEach {
       File(root, it)
         .mkdirs()
     }

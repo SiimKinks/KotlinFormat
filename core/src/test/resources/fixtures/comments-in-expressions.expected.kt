@@ -44,4 +44,7 @@ fun chains() {
     ?: b
 }
 
-fun <T> /* explanation */ convert(value: T, /* target */ type: KClass<T>): T = TODO()
+fun <T> /* explanation */ convert(
+  value: T,
+  /* target */ type: KClass<T>
+): T = TODO()

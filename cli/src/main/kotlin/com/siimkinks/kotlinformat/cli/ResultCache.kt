@@ -65,8 +65,7 @@ internal class ResultCache private constructor(
         temporary.delete()
       }
       prune(directory)
-    } catch (_: Exception) {
-    }
+    } catch (_: Exception) {}
   }
 
   private fun prune(directory: File) {
@@ -101,13 +100,18 @@ internal class ResultCache private constructor(
   )
 
   companion object {
-    fun open(directory: File, formatter: String? = runningFormatter()): ResultCache? {
+    fun open(
+      directory: File,
+      formatter: String? = runningFormatter()
+    ): ResultCache? {
       if (formatter == null) return null
       val name = MessageDigest
         .getInstance("SHA-256")
         .digest(formatter.toByteArray())
         .take(16)
-        .joinToString("") { "%02x".format(it) }
+        .joinToString("") {
+          "%02x".format(it)
+        }
       val file = File(directory, "$name$SUFFIX")
       return ResultCache(
         file = file,
@@ -144,13 +148,14 @@ internal class ResultCache private constructor(
         .getProperty("java.class.path")
         ?.takeIf(String::isNotEmpty)
         ?.split(File.pathSeparatorChar)
-      val roots = classPath ?: listOfNotNull(
-        ProcessHandle
-          .current()
-          .info()
-          .command()
-          .orElse(null)
-      )
+      val roots = classPath
+        ?: listOfNotNull(
+          ProcessHandle
+            .current()
+            .info()
+            .command()
+            .orElse(null)
+        )
       when {
         roots.isEmpty() -> null
         else -> buildString {
@@ -159,10 +164,11 @@ internal class ResultCache private constructor(
           roots
             .map(::File)
             .forEach { root ->
-              root
-                .walkTopDown()
+              root.walkTopDown()
                 .filter(File::isFile)
-                .forEach { appendLine("${it.path} ${it.length()} ${it.lastModified()}") }
+                .forEach {
+                  appendLine("${it.path} ${it.length()} ${it.lastModified()}")
+                }
             }
         }
       }
@@ -181,7 +187,9 @@ internal class ResultCache private constructor(
     private val cacheName = Regex("[0-9a-f]{32}\\.cache")
     private val temporaryName = Regex("[0-9a-f]{32}\\.cache.*\\.tmp")
 
-    private val digests = ThreadLocal.withInitial { MessageDigest.getInstance("SHA-256") }
+    private val digests = ThreadLocal.withInitial {
+      MessageDigest.getInstance("SHA-256")
+    }
 
     private fun read(file: File): List<Entry> = try {
       val buffer = ByteBuffer.wrap(file.readBytes())
@@ -190,7 +198,10 @@ internal class ResultCache private constructor(
         else -> {
           val count = buffer.getInt()
           when {
-            count < 0 || buffer.remaining().toLong() != count.toLong() * ENTRY_BYTES -> emptyList()
+            count < 0 ||
+                buffer
+                  .remaining()
+                  .toLong() != count.toLong() * ENTRY_BYTES -> emptyList()
             else -> List(count) {
               Entry(
                 high = buffer.getLong(),

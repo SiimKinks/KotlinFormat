@@ -15,7 +15,10 @@ import java.io.PrintStream
  * element whose class is missing from the reflection metadata fails here. Run with `./gradlew :cli:nativeImageTest`.
  */
 @Tag("native")
-@EnabledIfSystemProperty(named = "kotlinformat.native", matches = ".+")
+@EnabledIfSystemProperty(
+  named = "kotlinformat.native",
+  matches = ".+"
+)
 class NativeImageTest {
   @TempDir
   lateinit var root: File
@@ -25,24 +28,32 @@ class NativeImageTest {
     val executable = System.getProperty("kotlinformat.native")
     val runs = mapOf(
       "jvm" to ::runOnJvm,
-      "native" to { args -> runProcess(listOf(executable) + args) }
-    ).mapValues { (_, run) ->
+      "native" to { args ->
+        runProcess(listOf(executable) + args)
+      }
+    )
+    .mapValues { (_, run) ->
       writeInputs()
       val check = run(listOf("--no-cache", "--check", root.path))
       val format = run(listOf("--no-cache", root.path))
       val files = root
         .walkTopDown()
         .filter(File::isFile)
-        .associate { it.relativeTo(root).path to it.readText() }
+        .associate {
+          it.relativeTo(root)
+            .path to it.readText()
+        }
       Triple(check, format, files)
     }
 
-    assertThat(runs["native"]).isEqualTo(runs["jvm"])
+    assertThat(runs["native"])
+      .isEqualTo(runs["jvm"])
   }
 
   private fun writeInputs() {
     root.deleteRecursively()
-    File(root, ".git").mkdirs()
+    File(root, ".git")
+      .mkdirs()
     val fixtures = File(System.getProperty("kotlinformat.fixtures"))
       .listFiles()
       .orEmpty()
@@ -57,8 +68,10 @@ class NativeImageTest {
           .firstOrNull { it.name == "$name.kotlinformat" }
           ?.copyTo(File(directory, ".kotlinformat"))
       }
-    val rare = checkNotNull(javaClass.getResource("/native/rare-constructs.kt.txt")).readText()
-    File(root, "Rare.kt").writeText(rare)
+    val rare = checkNotNull(javaClass.getResource("/native/rare-constructs.kt.txt"))
+      .readText()
+    File(root, "Rare.kt")
+      .writeText(rare)
   }
 
   private fun runOnJvm(args: List<String>): Result {
@@ -91,7 +104,8 @@ class NativeImageTest {
       exitCode = exitCode,
       out = out.readText(),
       err = err.readText()
-    ).also {
+    )
+    .also {
       out.delete()
       err.delete()
     }

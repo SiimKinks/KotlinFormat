@@ -75,6 +75,7 @@ internal class DocBuilder(
 ) {
   val source: String = file.text
   val parameterGroups = HashMap<ASTNode, GroupId>()
+  val argumentGroups = HashMap<ASTNode, GroupId>()
   val brokenSuperTypes = HashMap<ASTNode, GroupId>()
   val headerMarks = HashMap<ASTNode, MarkId>()
   val shortScriptChains = HashSet<ASTNode>()
