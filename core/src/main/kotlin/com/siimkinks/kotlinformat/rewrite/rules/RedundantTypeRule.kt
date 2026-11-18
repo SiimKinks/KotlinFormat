@@ -5,7 +5,6 @@ import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import java.math.BigInteger
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -28,12 +27,13 @@ import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
 import org.jetbrains.kotlin.psi.KtUserType
+import java.math.BigInteger
 
 /**
- * Removes a declared type that the declaration's expression infers to anyway: the expression body of a function,
- * the initializer of a property, or the expression-body getter of a `val` without an initializer. [typeInference]
- * sets which expressions count. With [explicitApi], public and protected declarations keep their types. Delegated
- * properties and explicit backing fields always keep theirs.
+ * Removes a declared type that the declaration's expression infers to anyway: the expression body of a function, the
+ * initializer of a property, or the expression-body getter of a `val` without an initializer. [typeInference] sets
+ * which expressions count. With [explicitApi], public and protected declarations keep their types. Delegated properties
+ * and explicit backing fields always keep theirs.
  */
 internal class RedundantTypeRule(
   private val typeInference: TypeInference,
@@ -42,7 +42,9 @@ internal class RedundantTypeRule(
   override val id = "redundantType"
 
   override fun edits(file: KtFile): List<TextEdit> {
-    val shadowed = lazy(LazyThreadSafetyMode.NONE) { shadowedNames(file) }
+    val shadowed = lazy(LazyThreadSafetyMode.NONE) {
+      shadowedNames(file)
+    }
     return file
       .elementsOfType<KtCallableDeclaration>()
       .flatMap {
@@ -53,11 +55,24 @@ internal class RedundantTypeRule(
       }
   }
 
-  private fun edits(declaration: KtCallableDeclaration, shadowed: Lazy<Set<String>?>): List<TextEdit> {
+  private fun edits(
+    declaration: KtCallableDeclaration,
+    shadowed: Lazy<Set<String>?>
+  ): List<TextEdit> {
     val typeReference = declaration.typeReference ?: return emptyList()
-    val expression = typedExpression(declaration) ?: return emptyList()
-    if (explicitApi && !declaration.isLocal() && !declaration.isNonPublic()) return emptyList()
-    val colon = declaration.node.findChildByType(KtTokens.COLON) ?: return emptyList()
+    val expression = typedExpression(declaration)
+      ?: return emptyList()
+    if (
+      explicitApi &&
+      !declaration.isLocal() &&
+      !declaration.isNonPublic()
+    ) {
+      return emptyList()
+    }
+    val colon = declaration
+      .node
+      .findChildByType(KtTokens.COLON)
+      ?: return emptyList()
     val removeType = TextEdit(
       start = colon.startOffset,
       end = typeReference.textRange.endOffset,
@@ -70,10 +85,13 @@ internal class RedundantTypeRule(
         typeReference = typeReference,
         expression = expression,
         shadowed = shadowed,
-        trustExpressions = typeInference >= TypeInference.EXPRESSIONS && (declaration as? KtProperty)?.isVar != true
+        trustExpressions = typeInference >= TypeInference.EXPRESSIONS &&
+            (declaration as? KtProperty)?.isVar != true
       )
-        ?.let { listOfNotNull(removeType, it.typeArguments) }
-        ?: expressionEdits(declaration, expression, removeType)
+      ?.let {
+        listOfNotNull(removeType, it.typeArguments)
+      }
+      ?: expressionEdits(declaration, expression, removeType)
       else -> expressionEdits(declaration, expression, removeType)
     }
   }
@@ -83,7 +101,8 @@ internal class RedundantTypeRule(
     expression: KtExpression,
     removeType: TextEdit
   ): List<TextEdit> = when {
-    typeInference >= TypeInference.EXPRESSIONS && infersFromItself(declaration, expression) -> listOf(removeType)
+    typeInference >= TypeInference.EXPRESSIONS &&
+        infersFromItself(declaration, expression) -> listOf(removeType)
     else -> emptyList()
   }
 
@@ -103,26 +122,38 @@ internal class RedundantTypeRule(
     val call = when (expression) {
       is KtDotQualifiedExpression -> expression.selectorExpression as? KtCallExpression
       else -> expression
-    } as? KtCallExpression ?: return null
+    } as? KtCallExpression
+      ?: return null
     val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
     val name = callee.getReferencedName()
     if (name in (shadowed.value ?: return null)) return null
     val calledPath = when (expression) {
       is KtDotQualifiedExpression -> "${expression.receiverExpression.text}.$name"
       else -> name
-    }.collapseWhitespace()
-    val typePath = type.text
+    }
+    .collapseWhitespace()
+    val typePath = type
+      .text
       .substringBefore('<')
       .collapseWhitespace()
-    val isFactory = expression !is KtDotQualifiedExpression && collectionFactories[name] == typePath
+    val isFactory = expression !is KtDotQualifiedExpression &&
+        collectionFactories[name] == typePath
     if (calledPath != typePath && !isFactory) return null
-    val declaredArguments = type.typeArgumentList?.text?.collapseWhitespace()
-    val callArguments = call.typeArgumentList?.text?.collapseWhitespace()
-    val elementsInferExactly = isFactory && callArguments == null && argumentsInfer(
-      call = call,
-      elementTypes = type.typeArguments.map { it.text.collapseWhitespace() },
-      trustExpressions = trustExpressions
-    )
+    val declaredArguments = type
+      .typeArgumentList
+      ?.text
+      ?.collapseWhitespace()
+    val callArguments = call
+      .typeArgumentList
+      ?.text
+      ?.collapseWhitespace()
+    val elementsInferExactly = isFactory &&
+        callArguments == null &&
+        argumentsInfer(
+          call = call,
+          elementTypes = type.typeArguments.map { it.text.collapseWhitespace() },
+          trustExpressions = trustExpressions
+        )
     return when {
       callArguments == declaredArguments || elementsInferExactly -> NamedCall(typeArguments = null)
       callArguments == null && declaredArguments != null -> NamedCall(
@@ -137,8 +168,8 @@ internal class RedundantTypeRule(
   }
 
   /**
-   * Names a call in this file might not mean what it says: functions declared or explicitly imported here, and
-   * classes with an `invoke` operator. Null when the file has `*` imports, which could bring in any name.
+   * Names a call in this file might not mean what it says: functions declared or explicitly imported here, and classes
+   * with an `invoke` operator. Null when the file has `*` imports, which could bring in any name.
    */
   private fun shadowedNames(file: KtFile): Set<String>? {
     val imports = file.importDirectives
@@ -147,7 +178,11 @@ internal class RedundantTypeRule(
     val declaredFunctions = functions.mapNotNull(KtNamedFunction::getName)
     val invokable = functions
       .filter { it.name == "invoke" && it.hasModifier(KtTokens.OPERATOR_KEYWORD) }
-      .mapNotNull { PsiTreeUtil.getParentOfType(it, KtClass::class.java)?.name }
+      .mapNotNull {
+        PsiTreeUtil
+          .getParentOfType(it, KtClass::class.java)
+          ?.name
+      }
     val importedFunctions = imports
       .filterNot { it.importedFqName?.asString() == "kotlin.collections.${it.importedName}" }
       .filter { it.importedName?.asString() in collectionFactories }
@@ -155,38 +190,53 @@ internal class RedundantTypeRule(
     return (declaredFunctions + invokable + importedFunctions).toSet()
   }
 
-  private fun typedExpression(declaration: KtCallableDeclaration): KtExpression? = when (declaration) {
-    is KtNamedFunction -> declaration.bodyExpression?.takeUnless { declaration.hasBlockBody() }
+  private fun typedExpression(
+    declaration: KtCallableDeclaration
+  ): KtExpression? = when (declaration) {
+    is KtNamedFunction -> declaration.bodyExpression?.takeUnless {
+      declaration.hasBlockBody()
+    }
     is KtProperty -> when {
       declaration.hasDelegate() || declaration.fieldDeclaration != null -> null
       declaration.getter?.typeReference != null -> null
       declaration.initializer != null -> declaration.initializer
       declaration.isVar -> null
-      else -> declaration.getter
+      else -> declaration
+        .getter
         ?.takeIf { it.hasBody() && !it.hasBlockBody() }
         ?.bodyExpression
     }
     else -> null
   }
 
-  private fun KtCallableDeclaration.isLocal() = (this as? KtNamedFunction)?.isLocal == true ||
-    (this as? KtProperty)?.isLocal == true
+  private fun KtCallableDeclaration.isLocal() =
+      (this as? KtNamedFunction)?.isLocal == true ||
+      (this as? KtProperty)?.isLocal == true
 
-  private fun KtCallableDeclaration.isNonPublic() = hasModifier(KtTokens.PRIVATE_KEYWORD) ||
-    hasModifier(KtTokens.INTERNAL_KEYWORD)
+  private fun KtCallableDeclaration.isNonPublic() =
+      hasModifier(KtTokens.PRIVATE_KEYWORD) ||
+      hasModifier(KtTokens.INTERNAL_KEYWORD)
 
   /**
-   * Whether [expression]'s type is determined without the declared type. Calls, chains and references qualify;
-   * anything whose type may depend on the expected type, could widen to a supertype, or refers back to the
-   * declaration does not.
+   * Whether [expression]'s type is determined without the declared type. Calls, chains and references qualify; anything
+   * whose type may depend on the expected type, could widen to a supertype, or refers back to the declaration does not.
    */
-  private fun infersFromItself(declaration: KtCallableDeclaration, expression: KtExpression): Boolean {
-    if ((declaration as? KtProperty)?.isVar == true || declaration.typeReference?.typeElement is KtNullableType) {
+  private fun infersFromItself(
+    declaration: KtCallableDeclaration,
+    expression: KtExpression
+  ): Boolean {
+    if (
+      (declaration as? KtProperty)?.isVar == true ||
+      declaration.typeReference?.typeElement is KtNullableType
+    ) {
       return false
     }
     val name = declaration.name
     val refersToItself = PsiTreeUtil
-      .collectElementsOfType(expression, KtNameReferenceExpression::class.java)
+      .collectElementsOfType(
+        expression,
+        KtNameReferenceExpression::class.java
+      )
       .any { it.getReferencedName() == name }
     return !refersToItself && isSelfTyped(expression)
   }
@@ -199,14 +249,16 @@ internal class RedundantTypeRule(
     }
     return when (last) {
       is KtCallExpression -> last.valueArguments.isNotEmpty() || last.typeArgumentList != null
-      is KtNameReferenceExpression, is KtThisExpression, is KtArrayAccessExpression -> true
+      is KtNameReferenceExpression,
+      is KtThisExpression,
+      is KtArrayAccessExpression -> true
       else -> false
     }
   }
 
   /**
-   * Whether a collection factory's arguments infer exactly [elementTypes]: literals of exactly those types, `to`
-   * pairs of them for maps, or with [trustExpressions] also self-typed expressions for non-nullable element types.
+   * Whether a collection factory's arguments infer exactly [elementTypes]: literals of exactly those types, `to` pairs
+   * of them for maps, or with [trustExpressions] also self-typed expressions for non-nullable element types.
    */
   private fun argumentsInfer(
     call: KtCallExpression,
@@ -214,10 +266,21 @@ internal class RedundantTypeRule(
     trustExpressions: Boolean
   ): Boolean {
     val arguments = call.valueArguments
-    if (arguments.isEmpty() || call.lambdaArguments.isNotEmpty()) return false
-    if (arguments.any { it.getSpreadElement() != null || it.isNamed() }) return false
+    if (arguments.isEmpty() || call.lambdaArguments.isNotEmpty()) {
+      return false
+    }
+    if (arguments.any { it.getSpreadElement() != null || it.isNamed() }) {
+      return false
+    }
     fun infers(expression: KtExpression?, type: String) = expression != null &&
-      (literalType(expression) == type || trustExpressions && !type.endsWith("?") && isSelfTyped(expression))
+        (
+          literalType(expression) == type ||
+          (
+            trustExpressions &&
+            !type.endsWith("?") &&
+            isSelfTyped(expression)
+          )
+        )
     return arguments.all { argument ->
       val expression = argument.getArgumentExpression()
       when (elementTypes.size) {
@@ -225,18 +288,24 @@ internal class RedundantTypeRule(
         2 -> (expression as? KtBinaryExpression)
           ?.takeIf { it.operationReference.getReferencedName() == "to" }
           ?.let {
-            infers(it.left, elementTypes[0]) && infers(it.right, elementTypes[1])
+            infers(it.left, elementTypes[0]) &&
+                infers(it.right, elementTypes[1])
           } == true
         else -> false
       }
     }
   }
 
-  private fun literalType(expression: KtExpression): String? = when (expression) {
+  private fun literalType(
+    expression: KtExpression
+  ): String? = when (expression) {
     is KtStringTemplateExpression -> "String"
-    is KtPrefixExpression -> expression.baseExpression?.takeIf { expression.operationToken == KtTokens.MINUS }?.let {
-      (it as? KtConstantExpression)?.let(::numberType)
-    }
+    is KtPrefixExpression -> expression
+      .baseExpression
+      ?.takeIf { expression.operationToken == KtTokens.MINUS }
+      ?.let {
+        (it as? KtConstantExpression)?.let(::numberType)
+      }
     is KtConstantExpression -> when (expression.node.elementType) {
       KtNodeTypes.BOOLEAN_CONSTANT -> "Boolean"
       KtNodeTypes.CHARACTER_CONSTANT -> "Char"
@@ -258,13 +327,18 @@ internal class RedundantTypeRule(
   }
 
   private fun integerType(text: String): String? {
-    val (prefix, digits, suffix) = integerLiteral.matchEntire(text)?.destructured ?: return null
+    val (prefix, digits, suffix) = integerLiteral
+      .matchEntire(text)
+      ?.destructured
+      ?: return null
     val radix = when (prefix.lowercase()) {
       "0x" -> 16
       "0b" -> 2
       else -> 10
     }
-    val value = digits.toBigIntegerOrNull(radix) ?: return null
+    val value = digits
+      .toBigIntegerOrNull(radix)
+      ?: return null
     return when (suffix) {
       "L" -> "Long".takeIf { value <= BigInteger.valueOf(Long.MAX_VALUE) }
       "" -> "Int".takeIf { value <= BigInteger.valueOf(Int.MAX_VALUE.toLong()) }

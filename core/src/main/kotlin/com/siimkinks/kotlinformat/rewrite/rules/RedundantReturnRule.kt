@@ -23,12 +23,30 @@ internal object RedundantReturnRule : Rule {
 
   private fun edit(declaration: KtDeclarationWithBody): TextEdit? {
     val block = declaration.bodyBlockExpression ?: return null
-    val returned = block.statements.lastOrNull() as? KtReturnExpression ?: return null
-    if (returned.returnedExpression != null || returned.labelQualifier != null) return null
-    val previous = generateSequence(returned.prevSibling) { it.prevSibling }.firstOrNull { !it.isSeparator() }
+    val returned = block
+      .statements
+      .lastOrNull() as? KtReturnExpression
+      ?: return null
+    if (
+      returned.returnedExpression != null ||
+      returned.labelQualifier != null
+    ) {
+      return null
+    }
+    val previous = generateSequence(returned.prevSibling) { it.prevSibling }
+      .firstOrNull { !it.isSeparator() }
     val following = generateSequence(returned.nextSibling) { it.nextSibling }
     val next = following.firstOrNull { !it.isSeparator() }
-    if (previous is PsiComment || next is PsiComment || returned.node.comments().isNotEmpty()) return null
+    if (
+      previous is PsiComment ||
+      next is PsiComment ||
+      returned
+        .node
+        .comments()
+        .isNotEmpty()
+    ) {
+      return null
+    }
     val terminator = following
       .firstOrNull { it !is PsiWhiteSpace }
       ?.takeIf { it.node.elementType == KtTokens.SEMICOLON }

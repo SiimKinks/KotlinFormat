@@ -66,9 +66,15 @@ internal object NegatedOperatorsRule : Rule {
       .mapNotNull(::negation)
     val structural = matches.flatMap { it.edits(file.text) }
     val lineBreaks = matches
-      .flatMap { it.inner.node.lineBreaksToSpaces() }
+      .flatMap {
+        it.inner
+          .node
+          .lineBreaksToSpaces()
+      }
       .distinct()
-      .filter { space -> structural.none { it.start < space.end && space.start < it.end } }
+      .filter { space ->
+        structural.none { it.start < space.end && space.start < it.end }
+      }
     return structural + lineBreaks
   }
 
@@ -81,17 +87,25 @@ internal object NegatedOperatorsRule : Rule {
       else -> return null
     }
     val negated = negations[operation.getReferencedNameElementType()] ?: return null
-    val safe = prefix.node.comments().isEmpty() && prefix.isInSafePosition() && inner.startsPlainly() &&
-      inner.isClosedOnTheRight() && !inner.exposesTypeArguments(prefix) && !inner.endsInTypeBeforeArrow(prefix)
+    val safe = prefix
+          .node
+          .comments()
+          .isEmpty() &&
+        prefix.isInSafePosition() &&
+        inner.startsPlainly() &&
+        inner.isClosedOnTheRight() &&
+        !inner.exposesTypeArguments(prefix) &&
+        !inner.endsInTypeBeforeArrow(prefix)
     return Negation(
       prefix = prefix,
       inner = inner,
       operation = operation,
       negated = negated
-    ).takeIf { safe }
+    )
+    .takeIf { safe }
   }
 
-  private fun Negation.edits(text: String): List<TextEdit> = listOf(
+  private fun Negation.edits(text: String) = listOf<TextEdit>(
     TextEdit(
       start = prefix.textRange.startOffset,
       end = inner.textRange.startOffset,
@@ -104,12 +118,14 @@ internal object NegatedOperatorsRule : Rule {
       start = operation.textRange.startOffset,
       end = operation.textRange.endOffset,
       replacement = space(
-        text = text,
-        index = operation.textRange.startOffset - 1
-      ) + negated + space(
-        text = text,
-        index = operation.textRange.endOffset
-      )
+            text = text,
+            index = operation.textRange.startOffset - 1
+          ) +
+          negated +
+          space(
+            text = text,
+            index = operation.textRange.endOffset
+          )
     ),
     TextEdit(
       start = inner.textRange.endOffset,
@@ -122,13 +138,15 @@ internal object NegatedOperatorsRule : Rule {
   )
 
   private fun space(text: String, index: Int) = when {
-    text.getOrNull(index)?.isWhitespace() == true -> ""
+    text.getOrNull(index)
+      ?.isWhitespace() == true -> ""
     else -> " "
   }
 
   private fun KtPrefixExpression.isInSafePosition(): Boolean = when (val parent = parent) {
     is KtBinaryExpression -> when (parent.operationToken) {
-      KtTokens.ANDAND, KtTokens.OROR -> true
+      KtTokens.ANDAND,
+      KtTokens.OROR -> true
       in KtTokens.ALL_ASSIGNMENTS -> parent.right == this
       else -> false
     }
@@ -141,20 +159,41 @@ internal object NegatedOperatorsRule : Rule {
     is KtProperty -> parent.initializer == this
     is KtDestructuringDeclaration -> parent.initializer == this
     is KtDeclarationWithBody -> parent !is KtFunctionLiteral && parent.bodyExpression == this
-    is KtReturnExpression, is KtBlockExpression, is KtParenthesizedExpression, is KtBlockStringTemplateEntry -> true
+    is KtReturnExpression,
+    is KtBlockExpression,
+    is KtParenthesizedExpression,
+    is KtBlockStringTemplateEntry -> true
     else -> false
   }
 
   private fun KtExpression.startsPlainly(): Boolean {
-    val leftEdge = generateSequence<PsiElement>(this) { it.firstChild }.toList()
+    val leftEdge = generateSequence<PsiElement>(this) { it.firstChild }
+      .toList()
     return leftEdge.none { it is KtAnnotatedExpression || it is KtLabeledExpression } &&
-      leftEdge.last().node.elementType != KtTokens.LBRACE
+        leftEdge
+          .last()
+          .node
+          .elementType != KtTokens.LBRACE
   }
 
-  private fun KtExpression.exposesTypeArguments(prefix: KtPrefixExpression): Boolean =
-    hasAngleBrackets() && (prefix.codeLeafBefore().isListSeparator() || prefix.codeLeafAfter().isListSeparator())
+  private fun KtExpression.exposesTypeArguments(
+    prefix: KtPrefixExpression
+  ): Boolean = hasAngleBrackets() &&
+      (
+        prefix
+          .codeLeafBefore()
+          .isListSeparator() ||
+        prefix
+          .codeLeafAfter()
+          .isListSeparator()
+      )
 
-  private fun KtExpression.endsInTypeBeforeArrow(prefix: KtPrefixExpression): Boolean =
-    this is KtIsExpression && typeReference?.clashesWithArrow() == true &&
-      prefix.codeLeafAfter()?.node?.elementType == KtTokens.ARROW
+  private fun KtExpression.endsInTypeBeforeArrow(
+    prefix: KtPrefixExpression
+  ): Boolean = this is KtIsExpression &&
+      typeReference?.clashesWithArrow() == true &&
+      prefix
+        .codeLeafAfter()
+        ?.node
+        ?.elementType == KtTokens.ARROW
 }

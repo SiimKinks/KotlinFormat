@@ -24,13 +24,22 @@ internal object UnusedImportsRule : Rule {
   private val implicitNames = (OperatorConventions.CONVENTION_NAMES + OperatorConventions.ASSIGN_METHOD)
     .map(Name::asString)
     .toSet()
+
   private val word = Regex("[\\p{L}\\p{N}_]+")
   private val backticked = Regex("`([^`\n]+)`")
 
   override fun edits(file: KtFile): List<TextEdit> {
     val importList = file.importList ?: return emptyList()
     val imports = importList.imports
-    if (imports.isEmpty() || importList.node.comments().isNotEmpty()) return emptyList()
+    if (
+      imports.isEmpty() ||
+      importList
+        .node
+        .comments()
+        .isNotEmpty()
+    ) {
+      return emptyList()
+    }
     val names = imports.map { it.namesToFind() }
     val candidates = names.flatMapTo(HashSet()) { it.orEmpty() }
     if (candidates.isEmpty()) return emptyList()
@@ -47,10 +56,11 @@ internal object UnusedImportsRule : Rule {
       }
       unused = names.map { it != null && it.none(used::contains) }
     }
-    return unused.indices
+    return unused
+      .indices
       .filter { unused[it] && (it == 0 || !unused[it - 1]) }
       .map { first ->
-        val last = (first..imports.lastIndex)
+        val last = (first .. imports.lastIndex)
           .takeWhile(unused::get)
           .last()
         TextEdit(
@@ -74,29 +84,48 @@ internal object UnusedImportsRule : Rule {
     }
     val original = (segment as? KtSimpleNameExpression)?.getReferencedName()
     if (isAllUnder || original == null) return null
-    val alias = alias?.nameIdentifier?.text?.let(KtPsiUtil::unquoteIdentifier)
+    val alias = alias
+      ?.nameIdentifier
+      ?.text
+      ?.let(KtPsiUtil::unquoteIdentifier)
     return listOfNotNull(original, alias).takeUnless { names ->
-      names.any { it in implicitNames || OperatorNameConventions.COMPONENT_REGEX.matches(it) }
+      names.any {
+        it in implicitNames ||
+            OperatorNameConventions.COMPONENT_REGEX.matches(it)
+      }
     }
   }
 
-  private fun usedNames(root: ASTNode, candidates: Set<String>, kdocs: MutableList<ASTNode>): MutableSet<String> {
+  private fun usedNames(
+    root: ASTNode,
+    candidates: Set<String>,
+    kdocs: MutableList<ASTNode>
+  ): MutableSet<String> {
     val used = HashSet<String>()
     val lengths = BooleanArray(candidates.maxOf(String::length) + 1)
-    for (candidate in candidates) lengths[candidate.length] = true
+    for (candidate in candidates) {
+      lengths[candidate.length] = true
+    }
     fun visit(node: ASTNode, header: Boolean): Boolean {
       when {
         node.psi is KDoc -> kdocs += node
         node.psi is PsiComment -> Unit
         node.elementType == KtTokens.IDENTIFIER -> {
           val length = node.textLength
-          if (header || !(lengths.getOrElse(length) { false } || lengths.getOrElse(length - 2) { false })) return false
+          if (
+            header ||
+            !(lengths.getOrElse(length) { false } || lengths.getOrElse(length - 2) { false })
+          ) {
+            return false
+          }
           val name = KtPsiUtil.unquoteIdentifier(node.text)
           if (name in candidates) used += name
           return used.size == candidates.size
         }
         else -> {
-          val inHeader = header || node.psi is KtImportList || node.psi is KtPackageDirective
+          val inHeader = header ||
+              node.psi is KtImportList ||
+              node.psi is KtPackageDirective
           var child = node.firstChildNode
           while (child != null) {
             val done = visit(

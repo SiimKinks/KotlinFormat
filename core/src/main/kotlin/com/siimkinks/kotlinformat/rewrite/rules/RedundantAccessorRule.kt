@@ -52,7 +52,10 @@ internal object RedundantAccessorRule : Rule {
     .flatMap { property ->
       removalEdits(
         property = property,
-        redundant = property.accessors.filter { it.restatesDefault() || it.isBodyless() && it.modifierList == null },
+        redundant = property.accessors.filter {
+          it.restatesDefault() ||
+              (it.isBodyless() && it.modifierList == null)
+        },
         keepsModifiers = { it.modifierList != null }
       )
     }
@@ -73,11 +76,13 @@ internal object RedundantAccessorRule : Rule {
     return applied.map { accessor ->
       val next = accessors.getOrNull(accessors.indexOf(accessor) + 1)
       when {
-        accessor !in removed && next != null && next !in removed -> TextEdit(
-          start = accessor.namePlaceholder.textRange.endOffset,
-          end = next.textRange.startOffset,
-          replacement = "\n"
-        )
+        accessor !in removed &&
+            next != null &&
+            next !in removed -> TextEdit(
+              start = accessor.namePlaceholder.textRange.endOffset,
+              end = next.textRange.startOffset,
+              replacement = "\n"
+            )
         accessor !in removed -> TextEdit(
           start = accessor.namePlaceholder.textRange.endOffset,
           end = (accessor.bodyExpression ?: accessor).textRange.endOffset,
@@ -89,8 +94,14 @@ internal object RedundantAccessorRule : Rule {
           replacement = ""
         )
         else -> TextEdit(
-          start = accessor.codeBefore().textRange.endOffset,
-          end = accessor.lastCode().textRange.endOffset,
+          start = accessor
+            .codeBefore()
+            .textRange
+            .endOffset,
+          end = accessor
+            .lastCode()
+            .textRange
+            .endOffset,
           replacement = ""
         )
       }
@@ -98,25 +109,40 @@ internal object RedundantAccessorRule : Rule {
   }
 
   private fun KtPropertyAccessor.restatesDefault(): Boolean = when {
-    isGetter -> returnedExpression().isField()
+    isGetter -> returnedExpression()
+      .isField()
     else -> {
-      val assignment = (bodyExpression as? KtBlockExpression)?.statements?.singleOrNull() as? KtBinaryExpression
+      val assignment = (bodyExpression as? KtBlockExpression)
+        ?.statements
+        ?.singleOrNull() as? KtBinaryExpression
       val assigned = assignment?.right as? KtNameReferenceExpression
       val name = parameter?.name
-      assignment?.operationToken == KtTokens.EQ && assignment.left.isField() && name != null && name != "field" &&
-        assigned?.getReferencedName() == name
+      assignment?.operationToken == KtTokens.EQ &&
+          assignment.left.isField() &&
+          name != null &&
+          name != "field" &&
+          assigned?.getReferencedName() == name
     }
   }
 
-  private fun skipReason(accessor: KtPropertyAccessor, whole: Boolean): String? {
-    val body = bodyReason(accessor).takeUnless { accessor.isBodyless() }
-    return hiddenErrorReason(accessor) ?: body ?: tokenReason(
-      accessor = accessor,
-      whole = whole
-    )
+  private fun skipReason(
+    accessor: KtPropertyAccessor,
+    whole: Boolean
+  ): String? {
+    val body = bodyReason(accessor).takeUnless {
+      accessor.isBodyless()
+    }
+    return hiddenErrorReason(accessor)
+      ?: body
+      ?: tokenReason(
+        accessor = accessor,
+        whole = whole
+      )
   }
 
-  private fun hiddenErrorReason(accessor: KtPropertyAccessor): String? {
+  private fun hiddenErrorReason(
+    accessor: KtPropertyAccessor
+  ): String? {
     val property = accessor.property
     return when {
       property.isLocal && property.parent?.parent !is KtScript -> "local property"
@@ -135,14 +161,21 @@ internal object RedundantAccessorRule : Rule {
       property.hasDelegate() -> "delegated property"
       property.receiverTypeReference != null -> "extension property"
       propertyModifiers.any(property::hasModifier) -> "lateinit, abstract, expect, external or inline property"
-      owner != null && (owner.isInterface() || owner.hasModifier(KtTokens.EXPECT_KEYWORD) ||
-        owner.hasModifier(KtTokens.EXTERNAL_KEYWORD)) -> "interface, expect or external class"
-      accessor.hasModifier(KtTokens.INLINE_KEYWORD) || accessor.hasModifier(KtTokens.EXTERNAL_KEYWORD) ->
-        "inline or external accessor"
+      owner != null &&
+          (
+            owner.isInterface() ||
+            owner.hasModifier(KtTokens.EXPECT_KEYWORD) ||
+            owner.hasModifier(KtTokens.EXTERNAL_KEYWORD)
+          ) -> "interface, expect or external class"
+      accessor.hasModifier(KtTokens.INLINE_KEYWORD) ||
+          accessor.hasModifier(KtTokens.EXTERNAL_KEYWORD) -> "inline or external accessor"
       accessor.contractDescription != null -> "contract"
-      accessor.isGetter && !property.isVar && !property.isOpenMember(owner) -> "val getter"
-      accessor.isGetter && accessor.typeReference != null &&
-        !accessor.typeReference.sameTypeAs(property.typeReference) -> "getter type"
+      accessor.isGetter &&
+          !property.isVar &&
+          !property.isOpenMember(owner) -> "val getter"
+      accessor.isGetter &&
+          accessor.typeReference != null &&
+          !accessor.typeReference.sameTypeAs(property.typeReference) -> "getter type"
       accessor.isSetter && accessor.parameter?.modifierList != null -> "setter parameter modifiers"
       accessor.isSetter && property.initializer == null -> "setter without initializer"
       accessor.isSetter && !accessor.hasRedundantParameterType() -> "setter type may differ in annotations"
@@ -150,16 +183,29 @@ internal object RedundantAccessorRule : Rule {
     }
   }
 
-  private fun tokenReason(accessor: KtPropertyAccessor, whole: Boolean): String? {
+  private fun tokenReason(
+    accessor: KtPropertyAccessor,
+    whole: Boolean
+  ): String? {
     val property = accessor.property
     val next = property.accessors.getOrNull(property.accessors.indexOf(accessor) + 1)
     val before = when {
       whole -> accessor.codeBefore()
       else -> accessor.namePlaceholder
     }
-    val checked = TextRange(before.textRange.endOffset, next?.textRange?.startOffset ?: accessor.textRange.endOffset)
+    val checked = TextRange(
+      before.textRange.endOffset,
+      next?.textRange
+        ?.startOffset
+        ?: accessor.textRange.endOffset
+    )
     return when {
-      property.node.comments().any { checked.intersects(it.textRange) } -> "comment"
+      property
+        .node
+        .comments()
+        .any {
+          checked.intersects(it.textRange)
+        } -> "comment"
       property.joinsNext() -> "next statement could join"
       else -> null
     }
@@ -176,34 +222,57 @@ internal object RedundantAccessorRule : Rule {
 
   private fun KtProperty.isOpenMember(owner: KtClass?): Boolean {
     val open = hasModifier(KtTokens.OPEN_KEYWORD) ||
-      hasModifier(KtTokens.OVERRIDE_KEYWORD) && !hasModifier(KtTokens.FINAL_KEYWORD)
-    val subclassable = owner != null && !owner.isInterface() && !owner.isEnum() &&
-      listOf(KtTokens.OPEN_KEYWORD, KtTokens.ABSTRACT_KEYWORD, KtTokens.SEALED_KEYWORD).any(owner::hasModifier)
+        (hasModifier(KtTokens.OVERRIDE_KEYWORD) && !hasModifier(KtTokens.FINAL_KEYWORD))
+    val subclassable = owner != null &&
+        !owner.isInterface() &&
+        !owner.isEnum() &&
+        listOf(
+          KtTokens.OPEN_KEYWORD,
+          KtTokens.ABSTRACT_KEYWORD,
+          KtTokens.SEALED_KEYWORD
+        )
+        .any(owner::hasModifier)
     return open && subclassable
   }
 
   private fun PsiElement.codeBefore(): PsiElement = generateSequence(PsiTreeUtil.prevLeaf(this)) {
     PsiTreeUtil.prevLeaf(it)
-  }.first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
+  }
+  .first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
 
   private fun PsiElement.lastCode(): PsiElement = generateSequence(PsiTreeUtil.lastChild(this)) {
     PsiTreeUtil.prevLeaf(it)
-  }.first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
+  }
+  .first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
 
   private fun KtProperty.joinsNext(): Boolean {
-    val following = generateSequence(PsiTreeUtil.nextLeaf(this)) { PsiTreeUtil.nextLeaf(it) }
-      .filter(PsiElement::isCode)
-      .dropWhile { it.node.elementType == KtTokens.SEMICOLON }
-    val next = following.firstOrNull() ?: return false
-    val afterModifiers = following.firstOrNull {
-      PsiTreeUtil.getParentOfType(it, false, KtModifierList::class.java, KtAnnotationEntry::class.java) == null
+    val following = generateSequence(PsiTreeUtil.nextLeaf(this)) {
+      PsiTreeUtil.nextLeaf(it)
     }
-    return next.node.elementType in joiningTokens || afterModifiers?.text == "get" || afterModifiers?.text == "set"
+    .filter(PsiElement::isCode)
+    .dropWhile { it.node.elementType == KtTokens.SEMICOLON }
+    val next = following
+      .firstOrNull()
+      ?: return false
+    val afterModifiers = following.firstOrNull {
+      PsiTreeUtil.getParentOfType(
+        it,
+        false,
+        KtModifierList::class.java,
+        KtAnnotationEntry::class.java
+      ) == null
+    }
+    return next.node.elementType in joiningTokens ||
+        afterModifiers?.text == "get" ||
+        afterModifiers?.text == "set"
   }
 }
 
-internal fun KtPropertyAccessor.isBodyless() = bodyExpression == null && parameterList == null &&
-  typeReference == null
+internal fun KtPropertyAccessor.isBodyless() =
+    bodyExpression == null &&
+    parameterList == null &&
+    typeReference == null
 
-private fun PsiElement.isCode() = this !is PsiWhiteSpace && textLength > 0 &&
-  PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
+private fun PsiElement.isCode() = this !is PsiWhiteSpace &&
+    textLength > 0 &&
+    PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null

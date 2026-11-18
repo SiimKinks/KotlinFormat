@@ -336,6 +336,28 @@ val prev: Node get() = correctPrev() ?: findPrevious(_prev.value)
 public actual val previousNode: Node
   get() = correctPrev() ?: findPrevNonRemoved(_prev.value)
 
+fun elvisAfterCast(
+  block: KtBlockExpression
+): KtReturnExpression? {
+  val returned = block
+    .statements
+    .singleOrNull() as? KtReturnExpression
+    ?: return null
+  val inner = statements
+    .singleOrNull() as? KtIfExpression
+    ?: return null
+  val short = list.first() as T ?: x
+  val view = finder(id) as V? ?: return null
+  val longer = findViewWithIdentifier(identifier) as? DispatchedContinuation<Unit>
+    ?: return null
+  val property = declaration.bodyBlockExpression as? KtBlockExpression ?: return null
+  val both = cache
+    .get(key) as? Entry
+    ?: database.load(key) as? Entry
+    ?: return null
+  return returned
+}
+
 fun veryShortChains(file: File, router: Router) {
   val rules = list().toSet()
   val atLimit = verify(router).onDetach()

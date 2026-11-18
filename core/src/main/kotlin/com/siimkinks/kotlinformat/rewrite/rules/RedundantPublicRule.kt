@@ -54,48 +54,66 @@ internal object RedundantPublicRule : Rule {
 
   private fun removableKeyword(list: KtModifierList): PsiElement? {
     val keywords = list.node.getChildren(KtTokens.MODIFIER_KEYWORDS)
-    val public = keywords.singleOrNull { it.elementType == KtTokens.PUBLIC_KEYWORD } ?: return null
+    val public = keywords
+      .singleOrNull { it.elementType == KtTokens.PUBLIC_KEYWORD }
+      ?: return null
     val owner = list.parent as? KtModifierListOwner ?: return null
     val conflicting = keywords.any {
-      it.elementType in otherVisibilities || it.elementType == KtTokens.OVERRIDE_KEYWORD
+      it.elementType in otherVisibilities ||
+          it.elementType == KtTokens.OVERRIDE_KEYWORD
     }
     return public.psi.takeIf { !conflicting && owner.defaultsToPublic() }
   }
 
   private fun KtModifierListOwner.defaultsToPublic(): Boolean = when (this) {
     is KtEnumEntry -> false
-    is KtClassOrObject, is KtNamedFunction, is KtProperty, is KtTypeAlias -> isMemberOrTopLevel()
-    is KtPrimaryConstructor -> getContainingClassOrObject().allowsPublicConstructors()
-    is KtSecondaryConstructor -> parent is KtClassBody && getContainingClassOrObject().allowsPublicConstructors()
+    is KtClassOrObject,
+    is KtNamedFunction,
+    is KtProperty,
+    is KtTypeAlias -> isMemberOrTopLevel()
+    is KtPrimaryConstructor -> getContainingClassOrObject()
+      .allowsPublicConstructors()
+    is KtSecondaryConstructor -> parent is KtClassBody &&
+        getContainingClassOrObject()
+          .allowsPublicConstructors()
     is KtParameter -> hasValOrVar() && parent?.parent is KtPrimaryConstructor
     is KtPropertyAccessor -> property.isMemberOrTopLevel() && property.isPublic()
     else -> false
   }
 
   private fun KtModifierListOwner.isMemberOrTopLevel(): Boolean = when (val container = parent) {
-    is KtFile, is KtClassBody -> true
+    is KtFile,
+    is KtClassBody -> true
     is KtBlockExpression -> container.parent is KtScript
     else -> false
   }
 
   private fun KtClassOrObject.allowsPublicConstructors() =
-    this is KtClass && !isEnum() && !hasModifier(KtTokens.SEALED_KEYWORD)
+      this is KtClass &&
+      !isEnum() &&
+      !hasModifier(KtTokens.SEALED_KEYWORD)
 
-  private fun KtProperty.isPublic() = otherVisibilities.none(::hasModifier) &&
-    (!hasModifier(KtTokens.OVERRIDE_KEYWORD) || hasModifier(KtTokens.PUBLIC_KEYWORD))
+  private fun KtProperty.isPublic() =
+      otherVisibilities.none(::hasModifier) &&
+      (!hasModifier(KtTokens.OVERRIDE_KEYWORD) || hasModifier(KtTokens.PUBLIC_KEYWORD))
 
   private fun PsiElement.emptiesAccessor(): Boolean {
     val accessor = parent.parent as? KtPropertyAccessor ?: return false
-    val onlyKeyword = accessor.modifierList
+    val onlyKeyword = accessor
+      .modifierList
       ?.node
       ?.getChildren(null)
       ?.singleOrNull { it.psi !is PsiWhiteSpace }
       ?.psi == this
-    return onlyKeyword && accessor.isBodyless() && nextLeaf()?.isComment() != true
+    return onlyKeyword &&
+        accessor.isBodyless() &&
+        nextLeaf()?.isComment() != true
   }
 
   private fun edits(keyword: PsiElement): List<TextEdit> {
-    val next = keyword.nextLeaf() ?: return emptyList()
+    val next = keyword
+      .nextLeaf()
+      ?: return emptyList()
     if (!next.isComment()) {
       return listOf(
         TextEdit(
@@ -108,7 +126,7 @@ internal object RedundantPublicRule : Rule {
     val whitespace = PsiTreeUtil.prevLeaf(keyword) as? PsiWhiteSpace
     val previous = keyword.previousLeaf()
     val endsLine = next.node.elementType == KtTokens.EOL_COMMENT ||
-      (PsiTreeUtil.nextLeaf(next) as? PsiWhiteSpace)?.textContains('\n') == true
+        (PsiTreeUtil.nextLeaf(next) as? PsiWhiteSpace)?.textContains('\n') == true
     val owner = keyword.parent.parent
     val separator = when {
       previous == null -> ""
@@ -116,12 +134,19 @@ internal object RedundantPublicRule : Rule {
       owner is KtPrimaryConstructor && endsLine -> return emptyList()
       owner is KtParameter && endsLine -> "\n"
       owner is KtPrimaryConstructor || owner is KtParameter -> " "
-      whitespace?.text.orEmpty().count { it == '\n' } >= 2 -> "\n\n"
+      whitespace
+        ?.text
+        .orEmpty()
+        .count { it == '\n' } >= 2 -> "\n\n"
       else -> "\n"
     }
     val blankLines = generateSequence(next, PsiTreeUtil::nextLeaf)
       .takeWhile { it is PsiWhiteSpace || it.isComment() }
-      .filter { it is PsiWhiteSpace && !it.isComment() && it.text.count { char -> char == '\n' } >= 2 }
+      .filter {
+        it is PsiWhiteSpace &&
+            !it.isComment() &&
+            it.text.count { char -> char == '\n' } >= 2
+      }
       .map {
         TextEdit(
           start = it.textRange.startOffset,
@@ -129,18 +154,28 @@ internal object RedundantPublicRule : Rule {
           replacement = "\n"
         )
       }
-    return blankLines.toList() + TextEdit(
-      start = whitespace?.textRange?.startOffset ?: keyword.textRange.startOffset,
-      end = next.textRange.startOffset,
-      replacement = separator
-    )
+    return blankLines.toList() +
+        TextEdit(
+          start = whitespace
+            ?.textRange
+            ?.startOffset
+            ?: keyword.textRange.startOffset,
+          end = next.textRange.startOffset,
+          replacement = separator
+        )
   }
 }
 
-private fun PsiElement.nextLeaf(): PsiElement? = generateSequence(PsiTreeUtil.nextLeaf(this), PsiTreeUtil::nextLeaf)
-  .firstOrNull { it !is PsiWhiteSpace && it.textLength > 0 }
+private fun PsiElement.nextLeaf(): PsiElement? = generateSequence(
+  PsiTreeUtil.nextLeaf(this),
+  PsiTreeUtil::nextLeaf
+)
+.firstOrNull { it !is PsiWhiteSpace && it.textLength > 0 }
 
-private fun PsiElement.previousLeaf(): PsiElement? = generateSequence(PsiTreeUtil.prevLeaf(this), PsiTreeUtil::prevLeaf)
-  .firstOrNull { it !is PsiWhiteSpace && it.textLength > 0 }
+private fun PsiElement.previousLeaf(): PsiElement? = generateSequence(
+  PsiTreeUtil.prevLeaf(this),
+  PsiTreeUtil::prevLeaf
+)
+.firstOrNull { it !is PsiWhiteSpace && it.textLength > 0 }
 
 private fun PsiElement.isComment() = PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) != null

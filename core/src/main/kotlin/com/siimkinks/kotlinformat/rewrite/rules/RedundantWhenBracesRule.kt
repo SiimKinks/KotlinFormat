@@ -29,13 +29,18 @@ internal object RedundantWhenBracesRule : Rule {
 
   private fun edits(entry: KtWhenEntry): List<TextEdit> {
     val block = entry.expression as? KtBlockExpression ?: return emptyList()
-    val statement = block.statements.singleOrNull() ?: return emptyList()
+    val statement = block
+      .statements
+      .singleOrNull()
+      ?: return emptyList()
     val open = block.lBrace ?: return emptyList()
     val close = block.rBrace ?: return emptyList()
     val hasComments = generateSequence(open.nextSibling) { it.nextSibling }
       .takeWhile { it != close }
       .any { it is PsiComment }
-    if (hasComments || !statement.canStandAlone(entry)) return emptyList()
+    if (hasComments || !statement.canStandAlone(entry)) {
+      return emptyList()
+    }
     return listOf(
       TextEdit(
         start = open.textRange.startOffset,
@@ -50,24 +55,33 @@ internal object RedundantWhenBracesRule : Rule {
     )
   }
 
-  private fun KtExpression.canStandAlone(entry: KtWhenEntry): Boolean = when (val base = unwrapped()) {
-    is KtLambdaExpression, is KtDeclaration -> false
+  private fun KtExpression.canStandAlone(
+    entry: KtWhenEntry
+  ): Boolean = when (val base = unwrapped()) {
+    is KtLambdaExpression,
+    is KtDeclaration -> false
     is KtBinaryExpression -> base.operationToken !in KtTokens.ALL_ASSIGNMENTS ||
-      (entry.parent as KtWhenExpression).isStatement()
+        (entry.parent as KtWhenExpression).isStatement()
     is KtLoopExpression -> (entry.parent as KtWhenExpression).isStatement()
     else -> true
   }
 
   private fun KtExpression.unwrapped(): KtExpression = when (this) {
-    is KtLabeledExpression -> baseExpression?.unwrapped() ?: this
-    is KtAnnotatedExpression -> baseExpression?.unwrapped() ?: this
+    is KtLabeledExpression -> baseExpression
+      ?.unwrapped()
+      ?: this
+    is KtAnnotatedExpression -> baseExpression
+      ?.unwrapped()
+      ?: this
     else -> this
   }
 
   private fun KtWhenExpression.isStatement(): Boolean {
     val block = parent as? KtBlockExpression ?: return false
     val owner = block.parent
-    return block.statements.lastOrNull() != this || owner is KtDeclarationWithBody || owner is KtClassInitializer ||
-      owner is KtContainerNodeForControlStructureBody && owner.parent is KtLoopExpression
+    return block.statements.lastOrNull() != this ||
+        owner is KtDeclarationWithBody ||
+        owner is KtClassInitializer ||
+        (owner is KtContainerNodeForControlStructureBody && owner.parent is KtLoopExpression)
   }
 }

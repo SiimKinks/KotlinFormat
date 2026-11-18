@@ -26,13 +26,24 @@ internal object EmptyCallParenthesesRule : Rule {
 
   private fun edit(call: KtCallExpression): TextEdit? {
     val arguments = call.valueArgumentList ?: return null
-    val lambda = call.lambdaArguments.firstOrNull() ?: return null
+    val lambda = call
+      .lambdaArguments
+      .firstOrNull()
+      ?: return null
     val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
-    if (arguments.arguments.isNotEmpty() || callee.text in keywords) return null
-    if (lambda.getArgumentExpression() !is KtLambdaExpression) return null
+    if (arguments.arguments.isNotEmpty() || callee.text in keywords) {
+      return null
+    }
+    if (lambda.getArgumentExpression() !is KtLambdaExpression) {
+      return null
+    }
     val hasComments = generateSequence<PsiElement>(arguments) { it.nextSibling }
       .takeWhile { it != lambda }
-      .any { it.node.comments().isNotEmpty() }
+      .any {
+        it.node
+          .comments()
+          .isNotEmpty()
+      }
     if (hasComments) return null
     return TextEdit(
       start = arguments.textRange.startOffset,

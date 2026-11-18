@@ -24,8 +24,8 @@ import org.jetbrains.kotlin.psi.KtWhenEntry
 
 /**
  * Removes semicolons that only end a statement, declaration or `when` entry. A semicolon followed by more code on the
- * same line becomes a line break. The one ending an enum's entries is kept when members follow it, as are ones before
- * a token that could otherwise continue the previous statement or entry.
+ * same line becomes a line break. The one ending an enum's entries is kept when members follow it, as are ones before a
+ * token that could otherwise continue the previous statement or entry.
  */
 internal object RedundantSemicolonsRule : Rule {
   override val id = "redundantSemicolons"
@@ -51,7 +51,9 @@ internal object RedundantSemicolonsRule : Rule {
   override fun edits(file: KtFile): List<TextEdit> {
     val text = file.text
     val semicolons = mutableListOf<ASTNode>()
-    visit(file.node) { if (isRemovable(it)) semicolons += it }
+    visit(file.node) {
+      if (isRemovable(it)) semicolons += it
+    }
     val removable = semicolons
       .map(ASTNode::getStartOffset)
       .toSet()
@@ -59,7 +61,8 @@ internal object RedundantSemicolonsRule : Rule {
       val offset = semicolon.startOffset
       val line = text.lineAround(offset)
       val lineSemicolons = line.filter { text[it] == ';' }
-      val alone = line.all { text[it] in " \t;" } && lineSemicolons.all(removable::contains)
+      val alone = line.all { text[it] in " \t;" } &&
+          lineSemicolons.all(removable::contains)
       when {
         !alone -> TextEdit(
           start = offset,
@@ -69,7 +72,8 @@ internal object RedundantSemicolonsRule : Rule {
               text = text,
               index = offset + 1
             )
-            endsLine(semicolon) || (line.first until offset).all { text[it] in " \t" } -> ""
+            endsLine(semicolon) ||
+                (line.first until offset).all { text[it] in " \t" } -> ""
             else -> "\n"
           }
         )
@@ -86,15 +90,19 @@ internal object RedundantSemicolonsRule : Rule {
   private fun isRemovable(semicolon: ASTNode): Boolean {
     val parent = semicolon.treeParent
     if (semicolon.endsEmptyBody()) return false
-    val next = generateSequence(TreeUtil.nextLeaf(semicolon), TreeUtil::nextLeaf).firstOrNull(ASTNode::isCode)
+    val next = generateSequence(
+      TreeUtil.nextLeaf(semicolon),
+      TreeUtil::nextLeaf
+    )
+    .firstOrNull(ASTNode::isCode)
     return when {
       parent.isEnumBody() && semicolon.endsEnumEntries() -> next?.closes(parent) == true
       parent.elementType == KtNodeTypes.THEN -> true
       parent.elementType == KtNodeTypes.PROPERTY_ACCESSOR -> next?.startsAccessorOf(parent.treeParent) == true
       parent.elementType == KtNodeTypes.ENUM_ENTRY -> next?.closes(parent.treeParent) == true
       parent.elementType == KtNodeTypes.WHEN -> next?.startsLambda() != true
-      parent.elementType in removableParents || parent.psi is KtFile ->
-        next?.elementType !in continuingTokens && next?.startsLambda() != true
+      parent.elementType in removableParents || parent.psi is KtFile -> next?.elementType !in continuingTokens &&
+          next?.startsLambda() != true
       else -> false
     }
   }
@@ -102,24 +110,35 @@ internal object RedundantSemicolonsRule : Rule {
   private fun ASTNode.isEnumBody() = (treeParent?.psi as? KtClass)?.isEnum() == true
 
   private fun ASTNode.endsEnumEntries(): Boolean = treeParent.findChildByType(KtNodeTypes.ENUM_ENTRY) == null &&
-    generateSequence(treePrev, ASTNode::getTreePrev).none {
-      it.psi is KtDeclaration || it.elementType == KtTokens.SEMICOLON
-    }
+      generateSequence(treePrev, ASTNode::getTreePrev)
+        .none { it.psi is KtDeclaration || it.elementType == KtTokens.SEMICOLON }
 
-  private fun ASTNode.startsLambda() = generateSequence(psi, PsiElement::getParent)
-    .takeWhile { it.textRange.startOffset == startOffset && it !is KtWhenEntry }
-    .any(PsiElement::isLambda)
+  private fun ASTNode.startsLambda() = generateSequence(
+    psi,
+    PsiElement::getParent
+  )
+  .takeWhile { it.textRange.startOffset == startOffset && it !is KtWhenEntry }
+  .any(PsiElement::isLambda)
 
   private fun ASTNode.closes(body: ASTNode) = elementType == KtTokens.RBRACE && treeParent == body
 
-  private fun ASTNode.startsAccessorOf(property: ASTNode): Boolean {
-    val accessor = PsiTreeUtil.getParentOfType(psi, KtPropertyAccessor::class.java) ?: return false
-    return accessor.node.treeParent == property && accessor.textRange.startOffset == startOffset
+  private fun ASTNode.startsAccessorOf(
+    property: ASTNode
+  ): Boolean {
+    val accessor = PsiTreeUtil
+      .getParentOfType(psi, KtPropertyAccessor::class.java)
+      ?: return false
+    return accessor.node.treeParent == property &&
+        accessor.textRange.startOffset == startOffset
   }
 
   private fun ASTNode.endsEmptyBody(): Boolean {
-    val previous = generateSequence(TreeUtil.prevLeaf(this), TreeUtil::prevLeaf).firstOrNull(ASTNode::isCode)
-      ?: return false
+    val previous = generateSequence(
+      TreeUtil.prevLeaf(this),
+      TreeUtil::prevLeaf
+    )
+    .firstOrNull(ASTNode::isCode)
+    ?: return false
     return when (val owner = previous.treeParent.psi) {
       is KtLoopExpression -> previous.elementType == KtTokens.RPAR && owner.body == null
       is KtIfExpression -> when (previous.elementType) {
@@ -132,14 +151,24 @@ internal object RedundantSemicolonsRule : Rule {
   }
 
   private fun endsLine(semicolon: ASTNode): Boolean {
-    val next = generateSequence(TreeUtil.nextLeaf(semicolon), TreeUtil::nextLeaf).firstOrNull {
-      it.elementType != KtTokens.BLOCK_COMMENT && (it.elementType != TokenType.WHITE_SPACE || '\n' in it.text)
+    val next = generateSequence(
+      TreeUtil.nextLeaf(semicolon),
+      TreeUtil::nextLeaf
+    )
+    .firstOrNull {
+      it.elementType != KtTokens.BLOCK_COMMENT &&
+          (it.elementType != TokenType.WHITE_SPACE || '\n' in it.text)
     }
-    return next == null || next.elementType == TokenType.WHITE_SPACE || next.elementType == KtTokens.EOL_COMMENT ||
-      next.elementType == KtTokens.RBRACE
+    return next == null ||
+        next.elementType == TokenType.WHITE_SPACE ||
+        next.elementType == KtTokens.EOL_COMMENT ||
+        next.elementType == KtTokens.RBRACE
   }
 
-  private fun visit(node: ASTNode, onSemicolon: (ASTNode) -> Unit) {
+  private fun visit(
+    node: ASTNode,
+    onSemicolon: (ASTNode) -> Unit
+  ) {
     if (node.elementType == KtTokens.SEMICOLON) onSemicolon(node)
     var child = node.firstChildNode
     while (child != null) {
@@ -156,8 +185,9 @@ private fun PsiElement.isLambda(): Boolean = when (this) {
   else -> false
 }
 
-private fun ASTNode.isCode() = elementType != TokenType.WHITE_SPACE &&
-  PsiTreeUtil.getParentOfType(psi, PsiComment::class.java, false) == null
+private fun ASTNode.isCode() =
+    elementType != TokenType.WHITE_SPACE &&
+    PsiTreeUtil.getParentOfType(psi, PsiComment::class.java, false) == null
 
 private fun String.lineAround(offset: Int): IntRange {
   val start = lastIndexOf('\n', startIndex = offset - 1) + 1

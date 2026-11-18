@@ -57,24 +57,34 @@ internal object RedundantAnyBoundRule : Rule {
       }
   }
 
-  private fun edits(owner: KtTypeParameterListOwner, isNullableAny: (KtTypeReference) -> Boolean): List<TextEdit> {
+  private fun edits(
+    owner: KtTypeParameterListOwner,
+    isNullableAny: (KtTypeReference) -> Boolean
+  ): List<TextEdit> {
     val constraints = owner.typeConstraints
     val redundant = owner.typeParameters.filter { parameter ->
-      val bounds = listOfNotNull(parameter.extendsBound) + constraints
-        .filter { it.subjectTypeParameterName?.getReferencedName() == parameter.name }
-        .map { it.boundTypeReference }
-      bounds.singleOrNull()?.let(isNullableAny) == true
+      val bounds = listOfNotNull(parameter.extendsBound) +
+          constraints
+            .filter { it.subjectTypeParameterName?.getReferencedName() == parameter.name }
+            .map { it.boundTypeReference }
+      bounds
+        .singleOrNull()
+        ?.let(isNullableAny) == true
     }
-    val names = redundant.map(KtTypeParameter::getName).toSet()
+    val names = redundant
+      .map(KtTypeParameter::getName)
+      .toSet()
     val inline = redundant.mapNotNull(::inlineEdit)
     val list = owner.typeConstraintList ?: return inline
     val removed = constraints.filter {
-      it.firstChild is KtSimpleNameExpression && it.subjectTypeParameterName?.getReferencedName() in names
+      it.firstChild is KtSimpleNameExpression &&
+          it.subjectTypeParameterName?.getReferencedName() in names
     }
-    return inline + constraintEdits(
-      list = list,
-      removed = removed
-    )
+    return inline +
+        constraintEdits(
+          list = list,
+          removed = removed
+        )
   }
 
   private fun inlineEdit(parameter: KtTypeParameter): TextEdit? {
@@ -86,7 +96,10 @@ internal object RedundantAnyBoundRule : Rule {
     )
   }
 
-  private fun constraintEdits(list: KtTypeConstraintList, removed: List<KtTypeConstraint>): List<TextEdit> {
+  private fun constraintEdits(
+    list: KtTypeConstraintList,
+    removed: List<KtTypeConstraint>
+  ): List<TextEdit> {
     if (removed.isEmpty()) return emptyList()
     val constraints = list.constraints
     val kept = constraints - removed.toSet()
@@ -121,35 +134,62 @@ internal object RedundantAnyBoundRule : Rule {
     }
   }
 
-  private fun clauseRemoval(list: KtTypeConstraintList): TextEdit? {
+  private fun clauseRemoval(
+    list: KtTypeConstraintList
+  ): TextEdit? {
     val owner = list.parent
-    val keyword = owner.node.findChildByType(KtTokens.WHERE_KEYWORD) ?: return null
-    val previous = keyword.psi.codeLeafBefore() ?: return null
+    val keyword = owner
+      .node
+      .findChildByType(KtTokens.WHERE_KEYWORD)
+      ?: return null
+    val previous = keyword
+      .psi
+      .codeLeafBefore()
+      ?: return null
     val next = list
       .codeLeafAfter()
       ?.takeIf { it.textRange.endOffset <= owner.textRange.endOffset }
-    if (next == null && owner is KtClass && owner.absorbsFollower()) return null
+    if (next == null && owner is KtClass && owner.absorbsFollower()) {
+      return null
+    }
     return removal(
       scope = owner,
-      range = TextRange(previous.textRange.endOffset, next?.textRange?.startOffset ?: list.textRange.endOffset),
-      replacement = next?.let { " " }.orEmpty()
+      range = TextRange(
+        previous.textRange.endOffset,
+        next?.textRange
+          ?.startOffset
+          ?: list.textRange.endOffset
+      ),
+      replacement = next
+        ?.let { " " }
+        .orEmpty()
     )
   }
 
   private fun KtClass.absorbsFollower(): Boolean {
-    val next = siblings(withItself = false).firstOrNull { it !is PsiWhiteSpace && it !is PsiComment }
+    val next = siblings(withItself = false)
+      .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment }
     return when (next) {
       null -> codeLeafAfter() != null
-      is KtSecondaryConstructor, is KtScriptInitializer -> true
+      is KtSecondaryConstructor,
+      is KtScriptInitializer -> true
       is KtDeclaration -> false
       else -> next.node.elementType != KtTokens.RBRACE
     }
   }
 
-  private fun removal(scope: PsiElement, range: TextRange, replacement: String = ""): TextEdit? {
-    val hasComments = scope.parent.node
+  private fun removal(
+    scope: PsiElement,
+    range: TextRange,
+    replacement: String = ""
+  ): TextEdit? {
+    val hasComments = scope
+      .parent
+      .node
       .comments()
-      .any { range.intersectsStrict(it.textRange) }
+      .any {
+        range.intersectsStrict(it.textRange)
+      }
     if (hasComments) return null
     return TextEdit(
       start = range.startOffset,

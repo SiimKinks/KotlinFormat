@@ -14,8 +14,8 @@ import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtTypeReference
 
 /**
- * Removes the parameter type of a setter, which always equals the property's type, and the return type of a getter
- * when the property declares the same type.
+ * Removes the parameter type of a setter, which always equals the property's type, and the return type of a getter when
+ * the property declares the same type.
  */
 internal object RedundantAccessorTypeRule : Rule {
   override val id = "redundantAccessorType"
@@ -35,22 +35,30 @@ internal object RedundantAccessorTypeRule : Rule {
   private fun skipReason(accessor: KtPropertyAccessor): String? {
     val range = removedRange(accessor) ?: return "no type"
     return when {
-      accessor.node.comments().any { range.intersects(it.textRange) } -> "comment"
+      accessor
+        .node
+        .comments()
+        .any {
+          range.intersects(it.textRange)
+        } -> "comment"
       accessor.isSetter && accessor.parameter?.defaultValue != null -> "default value"
       accessor.isSetter && !accessor.hasRedundantParameterType() -> "setter type may differ in annotations"
       accessor.isGetter && accessor.property.typeReference == null -> "getter type defines the property type"
-      accessor.isGetter && !accessor.typeReference.sameTypeAs(accessor.property.typeReference) ->
-        "getter type written differently"
+      accessor.isGetter &&
+          !accessor.typeReference.sameTypeAs(accessor.property.typeReference) -> "getter type written differently"
       accessor.isGetter && !accessor.hasBody() -> "getter without body"
       else -> null
     }
   }
 
-  private fun removedRange(accessor: KtPropertyAccessor): TextRange? {
+  private fun removedRange(
+    accessor: KtPropertyAccessor
+  ): TextRange? {
     val (before, type) = when {
       accessor.isSetter -> accessor.parameter?.let { it.nameIdentifier to it.typeReference }
       else -> accessor.parameterList?.rightParenthesis to accessor.typeReference
-    } ?: return null
+    }
+    ?: return null
     if (before == null || type == null) return null
     return TextRange(before.textRange.endOffset, type.textRange.endOffset)
   }
@@ -59,11 +67,19 @@ internal object RedundantAccessorTypeRule : Rule {
 internal fun KtPropertyAccessor.hasRedundantParameterType(): Boolean {
   val type = parameter?.typeReference ?: return true
   val propertyType = property.typeReference ?: property.getter?.typeReference
-  return type.sameTypeAs(propertyType) || !type.mayCarryAnnotations() && propertyType?.mayCarryAnnotations() != true
+  return type.sameTypeAs(propertyType) ||
+      (!type.mayCarryAnnotations() && propertyType?.mayCarryAnnotations() != true)
 }
 
-internal fun KtTypeReference?.sameTypeAs(other: KtTypeReference?): Boolean =
-  this != null && other != null && text.collapseWhitespace() == other.text.collapseWhitespace()
+internal fun KtTypeReference?.sameTypeAs(
+  other: KtTypeReference?
+): Boolean = this != null &&
+    other != null &&
+    text.collapseWhitespace() == other.text.collapseWhitespace()
 
-private fun KtTypeReference.mayCarryAnnotations() =
-  PsiTreeUtil.findChildOfAnyType(this, false, KtAnnotationEntry::class.java, KtFunctionType::class.java) != null
+private fun KtTypeReference.mayCarryAnnotations() = PsiTreeUtil.findChildOfAnyType(
+  this,
+  false,
+  KtAnnotationEntry::class.java,
+  KtFunctionType::class.java
+) != null

@@ -14,7 +14,9 @@ internal object ClarifyingParenthesesRule : Rule {
   override fun edits(file: KtFile): List<TextEdit> = file
     .elementsOfType<KtBinaryExpression>()
     .filter { it.operationToken == KtTokens.OROR }
-    .flatMap { listOfNotNull(it.left, it.right) }
+    .flatMap {
+      listOfNotNull(it.left, it.right)
+    }
     .filter { (it as? KtBinaryExpression)?.operationToken == KtTokens.ANDAND }
     .flatMap { operand ->
       listOf(

@@ -19,10 +19,11 @@ internal object RedundantUnitRule : Rule {
     val edits = file
       .elementsOfType<KtNamedFunction>()
       .mapNotNull(::edit)
-    val shadowed = edits.isNotEmpty() && file.shadows(
-      name = "Unit",
-      fqName = "kotlin.Unit"
-    )
+    val shadowed = edits.isNotEmpty() &&
+        file.shadows(
+          name = "Unit",
+          fqName = "kotlin.Unit"
+        )
     return when {
       shadowed -> emptyList()
       else -> edits
@@ -36,7 +37,11 @@ internal object RedundantUnitRule : Rule {
     if (type.text != "Unit") return null
     val hasComments = generateSequence(parameters.nextSibling) { it.nextSibling }
       .takeWhile { it != type.nextSibling }
-      .any { it.node.comments().isNotEmpty() }
+      .any {
+        it.node
+          .comments()
+          .isNotEmpty()
+      }
     if (hasComments || function.returnsValue(body)) return null
     return TextEdit(
       start = parameters.textRange.endOffset,
@@ -45,12 +50,18 @@ internal object RedundantUnitRule : Rule {
     )
   }
 
-  private fun KtNamedFunction.returnsValue(body: KtBlockExpression): Boolean {
+  private fun KtNamedFunction.returnsValue(
+    body: KtBlockExpression
+  ): Boolean {
     val labels = generateSequence(parent as? KtLabeledExpression) { it.parent as? KtLabeledExpression }
-      .mapNotNull(KtLabeledExpression::getLabelName)
-      .toSet() + listOfNotNull(name)
+          .mapNotNull(KtLabeledExpression::getLabelName)
+          .toSet() +
+        listOfNotNull(name)
     return PsiTreeUtil
       .collectElementsOfType(body, KtReturnExpression::class.java)
-      .any { it.returnedExpression != null && (it.getLabelName() == null || it.getLabelName() in labels) }
+      .any {
+        it.returnedExpression != null &&
+            (it.getLabelName() == null || it.getLabelName() in labels)
+      }
   }
 }

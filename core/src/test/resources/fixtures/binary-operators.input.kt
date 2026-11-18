@@ -108,6 +108,17 @@ class BinaryOperators {
     return next == null || next.elementType in listClosers || next.elementType == KtTokens.SEMICOLON
   }
 
+  fun PsiElement.isKeywordName(): Boolean = (unwrapped() as? KtNameReferenceExpression)?.getReferencedName() in keywordNames
+
+  val unchanged: Boolean = formattedSourceOfTheWholeFileAfterLayout.withoutTrailingWhitespaceAndLineBreaks() == originalSource
+
+  fun chainBeforeComparison(): Boolean {
+    val fits = formattedSourceOfTheWholeFile.withoutTrailingWhitespace() == originalSource
+    val allowed = request.headers["X-Requested-Role"]?.lowercase() in configuration.security.allowedRolesForEndpoint(request.path)
+    val sum = formattedSourceOfTheWholeFileAfterLayout.withoutTrailingWhitespaceAndLineBreaks().length + trailingLength
+    return templateModules.count { invocationRootPackageFile.findChild(it.packageName) != null } < registeredModules.size
+  }
+
   fun wideLogicalPairs(): Boolean {
     val pairAtLimit = firstOperandIsHereAndItIsLong && secondOperandIsHereAtTheLimitXXX
     val pairOverLimit = firstOperandIsHereAndItIsLong && secondOperandIsHereOverTheLimitXX

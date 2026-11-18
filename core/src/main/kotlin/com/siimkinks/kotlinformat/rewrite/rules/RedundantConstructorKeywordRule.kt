@@ -18,15 +18,23 @@ internal object RedundantConstructorKeywordRule : Rule {
     .mapNotNull(::edit)
 
   private fun edit(constructor: KtPrimaryConstructor): TextEdit? {
-    constructor.getConstructorKeyword() ?: return null
+    constructor
+      .getConstructorKeyword()
+      ?: return null
     val parameters = constructor.valueParameterList ?: return null
     if (constructor.modifierList != null) return null
     val hasComments = generateSequence(constructor.firstChild) { it.nextSibling }
       .takeWhile { it != parameters }
-      .any { it.node.comments().isNotEmpty() }
+      .any {
+        it.node
+          .comments()
+          .isNotEmpty()
+      }
     if (hasComments) return null
     return TextEdit(
-      start = constructor.removalStart() ?: return null,
+      start = constructor
+        .removalStart()
+        ?: return null,
       end = parameters.textRange.startOffset,
       replacement = ""
     )
@@ -35,7 +43,8 @@ internal object RedundantConstructorKeywordRule : Rule {
 
 internal fun KtPrimaryConstructor.removalStart(): Int? {
   val previous = PsiTreeUtil.prevLeaf(this)
-  val code = generateSequence(previous, PsiTreeUtil::prevLeaf).firstOrNull { it !is PsiWhiteSpace }
+  val code = generateSequence(previous, PsiTreeUtil::prevLeaf)
+    .firstOrNull { it !is PsiWhiteSpace }
   return when {
     PsiTreeUtil.getParentOfType(code, PsiComment::class.java, false) != null -> null
     previous is PsiWhiteSpace -> previous.textRange.startOffset

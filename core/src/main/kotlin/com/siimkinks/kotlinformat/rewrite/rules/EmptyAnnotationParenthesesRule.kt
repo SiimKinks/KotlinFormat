@@ -34,24 +34,41 @@ internal object EmptyAnnotationParenthesesRule : Rule {
       }
   }
 
-  private fun edit(entry: KtAnnotationEntry, text: String): TextEdit? {
+  private fun edit(
+    entry: KtAnnotationEntry,
+    text: String
+  ): TextEdit? {
     val arguments = entry.valueArgumentList ?: return null
     val callee = entry.calleeExpression ?: return null
-    if (arguments.arguments.isNotEmpty() || entry.lambdaArguments.isNotEmpty()) return null
+    if (
+      arguments.arguments.isNotEmpty() ||
+      entry.lambdaArguments.isNotEmpty()
+    ) {
+      return null
+    }
     val start = callee.textRange.endOffset
     val end = arguments.textRange.endOffset
-    val hasComments = entry.node
+    val hasComments = entry
+      .node
       .comments()
       .any { it.startOffset in start until end }
     if (hasComments) return null
     val next = entry.codeLeafAfter()
-    val nextType = next?.node?.elementType
-    if (nextType in continuingTokens || nextType == KtTokens.LPAR && !next.startsFunctionType()) return null
+    val nextType = next
+      ?.node
+      ?.elementType
+    if (
+      nextType in continuingTokens ||
+      (nextType == KtTokens.LPAR && !next.startsFunctionType())
+    ) {
+      return null
+    }
     return TextEdit(
       start = start,
       end = end,
       replacement = when {
-        text.getOrNull(end)?.let { it.isWhitespace() || it == ']' } != false -> ""
+        text.getOrNull(end)
+          ?.let { it.isWhitespace() || it == ']' } != false -> ""
         else -> " "
       }
     )
@@ -59,6 +76,7 @@ internal object EmptyAnnotationParenthesesRule : Rule {
 
   private fun PsiElement.startsFunctionType(): Boolean {
     val parameters = parent as? KtParameterList ?: return false
-    return parameters.parent is KtFunctionType && parameters.firstChild == this
+    return parameters.parent is KtFunctionType &&
+        parameters.firstChild == this
   }
 }

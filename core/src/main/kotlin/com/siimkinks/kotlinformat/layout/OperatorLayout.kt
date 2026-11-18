@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
+import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -25,7 +26,8 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
  * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines, and always when
  * the first operand is a call or a chain with a call and the whole expression is wider than [VERY_SHORT]. A single
  * `?:` after a call with no receiver, other than as a call argument, breaks instead when its line holds more than
- * [SHORT_SIGNATURE] columns after its indentation. A first operand that is a chain breaks with it. After a call whose
+ * [SHORT_SIGNATURE] columns after its indentation. A first operand that is a chain breaks with it. A cast around the
+ * first operand counts as part of its last line. After a call whose
  * arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line, at the column of that
  * `}`.
  */
@@ -44,8 +46,23 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     first = children.first()
   }
   val id = GroupId()
-  val (firstDoc, firstArguments) = when (first.psi) {
-    is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
+  val subject = first
+    .takeIf { it.psi is KtBinaryExpressionWithTypeRHS }
+    ?.wrappedOperand()
+    ?: first
+  val (firstDoc, firstArguments) = when {
+    subject != first && subject.psi is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
+      val children = first.significantChildren()
+      concat(
+        chain(
+          node = subject,
+          breakWith = id
+        ).first,
+        text(" ${children[1].text} "),
+        typeReference(children[2])
+      ) to null
+    }
+    first.psi is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
       chain(
         node = first,
         breakWith = id
@@ -71,7 +88,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     after.any { comments -> !comments.all { it.leadsItem } }
   val flatRest = Doc.Concat(rest.map { concat(text(" "), it) })
   val restWidth = flatRest.flatWidth() ?: Int.MAX_VALUE
-  val afterPlainCall = first.psi is KtCallExpression && node.treeParent?.psi !is KtValueArgument && !commented &&
+  val afterPlainCall = subject.psi is KtCallExpression && node.treeParent?.psi !is KtValueArgument && !commented &&
     operands.size == 1 && restWidth < SHORT_SIGNATURE
   val shortLineMeasure = when {
     afterPlainCall -> Doc.IfGroupBreaks(
@@ -103,7 +120,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
       )
     ),
     forceBreak = commented || operands.size + first.parenthesizedElvisCount() >= 2 ||
-      !afterPlainCall && first.makesCall() && (concat(firstDoc, flatRest).flatWidth() ?: Int.MAX_VALUE) > VERY_SHORT,
+      !afterPlainCall && subject.makesCall() && (concat(firstDoc, flatRest).flatWidth() ?: Int.MAX_VALUE) > VERY_SHORT,
     id = id
   )
 }
@@ -138,7 +155,7 @@ internal fun ASTNode.precedence(): Int? = when ((psi as? KtBinaryExpression)?.op
   KtTokens.MUL, KtTokens.DIV, KtTokens.PERC -> 1
   KtTokens.PLUS, KtTokens.MINUS -> ADDITIVE
   KtTokens.RANGE, KtTokens.RANGE_UNTIL -> RANGE
-  KtTokens.IDENTIFIER -> 4
+  KtTokens.IDENTIFIER -> INFIX
   KtTokens.IN_KEYWORD, KtTokens.NOT_IN -> 5
   KtTokens.LT, KtTokens.GT, KtTokens.LTEQ, KtTokens.GTEQ -> 6
   KtTokens.EQEQ, KtTokens.EXCLEQ, KtTokens.EQEQEQ, KtTokens.EXCLEQEQEQ -> 7
@@ -250,6 +267,10 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       docs[1]
     )
   }
+  val chainFirst = level > INFIX && operands.size == 2 && !attached &&
+    operands.first().psi is KtQualifiedExpression &&
+    (operatorComments + commentsBeforeOperator).flatten().isEmpty() &&
+    operands[1].isPlainValue()
   val firstMark = MarkId()
   val tail = Doc.Concat(
     operators.mapIndexed { index, operator ->
@@ -274,7 +295,7 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       )
     }
   )
-  return when {
+  val whole = when {
     attached -> concat(
       Doc.Group(
         doc = text(""),
@@ -303,6 +324,36 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       id = operationId
     )
   }
+  if (!chainFirst) return whole
+  val chainBreaks = GroupId()
+  val first = supportedOr({ verbatim(operands.first()) }) {
+    chain(
+      node = operands.first(),
+      breakWith = chainBreaks
+    ).first
+  }
+  return Doc.IfFits(
+    measure = concat(docs.first(), text(" ${operators.first()} "), docs[1]).flat(),
+    flatDoc = whole,
+    breakDoc = concat(
+      Doc.Group(
+        doc = text(""),
+        forceBreak = true,
+        id = chainBreaks
+      ),
+      first,
+      text(" ${operators.first()}"),
+      Doc.IfFits(
+        measure = concat(text(" "), docs[1]),
+        flatDoc = text(" "),
+        breakDoc = indent(
+          config.continuationIndent,
+          Doc.HardLine
+        )
+      ),
+      docs[1]
+    )
+  )
 }
 
 private fun ASTNode.isPlainValue(): Boolean = when (val expression = psi) {

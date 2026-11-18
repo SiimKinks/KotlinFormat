@@ -1669,6 +1669,8 @@ when parameters break: `val worker = parkedWorkersStackPop() ?: return false` st
 before `?:`. What the line holds before the call counts, so a getter on its property's line moves to its own line
 first, and a lambda breaks before the `?:` in it does. As a call argument such a `?:` keeps the rule for chains and
 breaks past 25 characters, so `add(findMetadata(declaration) ?: return null)` puts the argument on its own lines.
+An `as` or `as?` cast between the chain or call and `?:` doesn't change any of this. The cast stays on the last
+link's line, the way `!!` does: `.singleOrNull() as? KtReturnExpression` above `?: return null`.
 The `?:` are indented
 like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines up with the first
 `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line at
@@ -1682,6 +1684,10 @@ val unknown = rules
   .firstOrNull { it !in ruleIds }
   ?: return rules
 val worker = parkedWorkersStackPop() ?: return false
+val returned = block
+  .statements
+  .singleOrNull() as? KtReturnExpression
+  ?: return null
 val retried = getOrPromoteCancellingList(state)
   ?: return COMPLETING_RETRY
 val previousNode: Node
@@ -1838,6 +1844,11 @@ on the first one's last line when it fits there, as in `.count { it == '\n' } + 
 takes no extra indent, since no operand follows on a line of its own. A second operand that makes a call is a step of
 its own and breaks as usual, and so does one that doesn't fit: it goes on the next line at the continuation indent.
 
+`in`, a comparison or equality between a chain and a plain value that doesn't fit breaks the chain instead of the
+operator, so the value doesn't dangle on a line of its own: the links go on their own lines, and the operator and the
+value stay on the last link's line, as in `.withoutTrailingWhitespace() == originalSource`. One that fits stays on
+its line, and a second operand that makes a call breaks after the operator as usual.
+
 Assignments keep their operator on the target's line and lay out the value like a property initializer.
 
 ```kotlin
@@ -1850,6 +1861,8 @@ val position = header.height +
     paddingTop
 val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
     layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
+val unchanged: Boolean = formattedSourceOfTheWholeFileAfterLayout
+  .withoutTrailingWhitespaceAndLineBreaks() == originalSource
 val all = localUsers
       .filter { it.active }
       .map(User::id) +

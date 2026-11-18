@@ -81,10 +81,18 @@ internal object RedundantParenthesesRule : Rule {
     val exposed = mutableSetOf<ASTNode>()
     val edits = mutableListOf<TextEdit>()
     for (outer in file.elementsOfType<KtParenthesizedExpression>()) {
-      if (outer.parent is KtParenthesizedExpression || outer.node.lastChildNode in exposed) continue
+      if (
+        outer.parent is KtParenthesizedExpression ||
+        outer.node.lastChildNode in exposed
+      ) {
+        continue
+      }
       val chain = generateSequence(outer) { it.expression as? KtParenthesizedExpression }
         .toList()
-      val content = chain.last().expression ?: continue
+      val content = chain
+        .last()
+        .expression
+        ?: continue
       when {
         outer.isRedundant(content) -> {
           exposed += content.node.unnestedLeaves(allBrackets)
@@ -104,27 +112,35 @@ internal object RedundantParenthesesRule : Rule {
     return edits
   }
 
-  private fun unwrap(outer: KtParenthesizedExpression, content: KtExpression, text: String?): List<TextEdit> {
+  private fun unwrap(
+    outer: KtParenthesizedExpression,
+    content: KtExpression,
+    text: String?
+  ): List<TextEdit> {
     val separators = listOf(
       TextEdit(
         start = outer.textRange.startOffset,
         end = content.textRange.startOffset,
-        replacement = text?.let {
-          wordSeparator(
-            text = it,
-            index = outer.textRange.startOffset - 1
-          )
-        }.orEmpty()
+        replacement = text
+          ?.let {
+            wordSeparator(
+              text = it,
+              index = outer.textRange.startOffset - 1
+            )
+          }
+          .orEmpty()
       ),
       TextEdit(
         start = content.textRange.endOffset,
         end = outer.textRange.endOffset,
-        replacement = text?.let {
-          wordSeparator(
-            text = it,
-            index = outer.textRange.endOffset
-          )
-        }.orEmpty()
+        replacement = text
+          ?.let {
+            wordSeparator(
+              text = it,
+              index = outer.textRange.endOffset
+            )
+          }
+          .orEmpty()
       )
     )
     return when (text) {
@@ -133,40 +149,54 @@ internal object RedundantParenthesesRule : Rule {
     }
   }
 
-  private fun KtParenthesizedExpression.isRedundant(content: KtExpression): Boolean {
+  private fun KtParenthesizedExpression.isRedundant(
+    content: KtExpression
+  ): Boolean {
     val position = position() ?: return false
     val leftEdge = content.leftEdge()
     val plain = leftEdge.none { it is KtAnnotatedExpression || it is KtLabeledExpression } &&
-      !(content is KtBinaryExpression && content.operationToken in KtTokens.ALL_ASSIGNMENTS) &&
-      !hasCommentsAround(content) && content.node.unnestedLeaves(allBrackets).none { it.psi is PsiComment } &&
-      !exposesTypeArguments(content)
-    return plain && when (position) {
-      Position.DELIMITED -> true
-      Position.VALUE -> content.closesBefore(this)
-      Position.WHEN_CONDITION -> content.closesBefore(this) && startsStatementSafely(
-        content = content,
-        leftEdge = leftEdge,
-        previous = previousEntryBody(),
-        next = null
-      )
-      Position.STATEMENT -> content.closesBefore(this) && !content.hasOpenResult() && startsStatementSafely(
-        content = content,
-        leftEdge = leftEdge,
-        previous = previousStatement(),
-        next = statementSibling(forward = true)
-      )
-    }
+        !(content is KtBinaryExpression && content.operationToken in KtTokens.ALL_ASSIGNMENTS) &&
+        !hasCommentsAround(content) &&
+        content
+          .node
+          .unnestedLeaves(allBrackets)
+          .none { it.psi is PsiComment } &&
+        !exposesTypeArguments(content)
+    return plain &&
+        when (position) {
+          Position.DELIMITED -> true
+          Position.VALUE -> content.closesBefore(this)
+          Position.WHEN_CONDITION -> content.closesBefore(this) &&
+              startsStatementSafely(
+                content = content,
+                leftEdge = leftEdge,
+                previous = previousEntryBody(),
+                next = null
+              )
+          Position.STATEMENT -> content.closesBefore(this) &&
+              !content.hasOpenResult() &&
+              startsStatementSafely(
+                content = content,
+                leftEdge = leftEdge,
+                previous = previousStatement(),
+                next = statementSibling(forward = true)
+              )
+        }
   }
 
   private fun KtExpression.position(): Position? = when (val parent = parent) {
     is KtValueArgument -> Position.DELIMITED.takeIf { parent !is KtLambdaArgument }
     is KtContainerNode -> when (parent.node.elementType) {
-      KtNodeTypes.INDICES, KtNodeTypes.CONDITION, KtNodeTypes.LOOP_RANGE -> Position.DELIMITED
-      KtNodeTypes.THEN, KtNodeTypes.ELSE -> Position.STATEMENT
+      KtNodeTypes.INDICES,
+      KtNodeTypes.CONDITION,
+      KtNodeTypes.LOOP_RANGE -> Position.DELIMITED
+      KtNodeTypes.THEN,
+      KtNodeTypes.ELSE -> Position.STATEMENT
       else -> null
     }
     is KtWhenExpression -> Position.DELIMITED.takeIf { parent.subjectExpression == this }
-    is KtWhenConditionWithExpression, is KtWhenConditionInRange -> Position.WHEN_CONDITION
+    is KtWhenConditionWithExpression,
+    is KtWhenConditionInRange -> Position.WHEN_CONDITION
     is KtWhenEntry -> Position.STATEMENT.takeIf { parent.expression == this }
     is KtParameter -> Position.DELIMITED.takeIf { parent.defaultValue == this }
     is KtBlockStringTemplateEntry -> Position.DELIMITED
@@ -174,56 +204,95 @@ internal object RedundantParenthesesRule : Rule {
     is KtDestructuringDeclaration -> Position.VALUE.takeIf { parent.initializer == this }
     is KtDeclarationWithBody -> Position.VALUE.takeIf { parent !is KtFunctionLiteral && parent.bodyExpression == this }
     is KtBinaryExpression -> Position.VALUE.takeIf {
-      parent.operationToken in KtTokens.ALL_ASSIGNMENTS && parent.right == this
+      parent.operationToken in KtTokens.ALL_ASSIGNMENTS &&
+          parent.right == this
     }
-    is KtPropertyDelegate, is KtReturnExpression, is KtThrowExpression -> Position.VALUE
-    is KtBlockExpression, is KtScriptInitializer -> Position.STATEMENT
+    is KtPropertyDelegate,
+    is KtReturnExpression,
+    is KtThrowExpression -> Position.VALUE
+    is KtBlockExpression,
+    is KtScriptInitializer -> Position.STATEMENT
     else -> null
   }
 
-  private fun KtParenthesizedExpression.hasCommentsAround(content: KtExpression): Boolean =
-    node.comments().any { !content.textRange.contains(it.textRange) }
+  private fun KtParenthesizedExpression.hasCommentsAround(
+    content: KtExpression
+  ): Boolean = node
+    .comments()
+    .any {
+      !content.textRange.contains(it.textRange)
+    }
 
-  private fun KtParenthesizedExpression.exposesTypeArguments(content: KtExpression): Boolean {
-    val comparisons = content.node
+  private fun KtParenthesizedExpression.exposesTypeArguments(
+    content: KtExpression
+  ): Boolean {
+    val comparisons = content
+      .node
       .leaves()
       .filter { it.treeParent.psi is KtOperationReferenceExpression }
       .map { it.elementType }
       .toSet()
-    val before = codeLeafBefore()?.takeIf { it.isListSeparator() }
-    val after = codeLeafAfter()?.takeIf { it.isListSeparator() }
+    val before = codeLeafBefore()
+      ?.takeIf { it.isListSeparator() }
+    val after = codeLeafAfter()
+      ?.takeIf { it.isListSeparator() }
     val opensBefore = KtTokens.GT in comparisons &&
-      before?.parent?.hasAngleBracket { it.textRange.endOffset <= before.textRange.startOffset } == true
+        before
+          ?.parent
+          ?.hasAngleBracket { it.textRange.endOffset <= before.textRange.startOffset } == true
     val closesAfter = KtTokens.LT in comparisons &&
-      after?.parent?.hasAngleBracket { it.textRange.startOffset >= after.textRange.endOffset } == true
+        after
+          ?.parent
+          ?.hasAngleBracket { it.textRange.startOffset >= after.textRange.endOffset } == true
     return opensBefore || closesAfter
   }
 
-  private fun PsiElement.hasAngleBracket(inRange: (PsiElement) -> Boolean): Boolean = node
+  private fun PsiElement.hasAngleBracket(
+    inRange: (PsiElement) -> Boolean
+  ): Boolean = node
     .leaves()
-    .any { (it.elementType == KtTokens.LT || it.elementType == KtTokens.GT) && inRange(it.psi) }
+    .any {
+      (it.elementType == KtTokens.LT || it.elementType == KtTokens.GT) &&
+          inRange(it.psi)
+    }
 
-  private fun KtExpression.closesBefore(outer: KtParenthesizedExpression): Boolean {
+  private fun KtExpression.closesBefore(
+    outer: KtParenthesizedExpression
+  ): Boolean {
     val rightEdge = rightEdge()
-    val after = outer.codeLeafAfter() ?: return true
+    val after = outer
+      .codeLeafAfter()
+      ?: return true
     val next = generateSequence(after, PsiElement::codeLeafAfter)
       .firstOrNull { !it.isSemicolon() }
-    val attachesElse = next?.node?.elementType == KtTokens.ELSE_KEYWORD &&
-      next.codeLeafAfter()?.node?.elementType != KtTokens.ARROW &&
-      rightEdge.any { it is KtIfExpression && it.`else` == null }
-    val attachesCatch = next?.node?.elementType == KtTokens.IDENTIFIER && next.text in tryContinuations &&
-      rightEdge.any { it is KtTryExpression && it.finallyBlock == null }
+    val attachesElse = next
+          ?.node
+          ?.elementType == KtTokens.ELSE_KEYWORD &&
+        next
+          .codeLeafAfter()
+          ?.node
+          ?.elementType != KtTokens.ARROW &&
+        rightEdge.any { it is KtIfExpression && it.`else` == null }
+    val attachesCatch = next
+          ?.node
+          ?.elementType == KtTokens.IDENTIFIER &&
+        next.text in tryContinuations &&
+        rightEdge.any { it is KtTryExpression && it.finallyBlock == null }
     val attachesLambda = after.startsLambda() && rightEdge.any { it is KtCallExpression }
     val functionType = after.node.elementType == KtTokens.ARROW &&
-      rightEdge.any { it is KtTypeReference && it.clashesWithArrow() }
-    return !attachesElse && !attachesCatch && !attachesLambda && !functionType
+        rightEdge.any { it is KtTypeReference && it.clashesWithArrow() }
+    return !attachesElse &&
+        !attachesCatch &&
+        !attachesLambda &&
+        !functionType
   }
 
   private fun PsiElement.startsLambda(): Boolean {
     val start = textRange.startOffset
-    return node.elementType == KtTokens.LBRACE || generateSequence(parent, PsiElement::getParent)
-      .takeWhile { it.textRange.startOffset == start }
-      .any { it.unlabeled() is KtLambdaExpression }
+    return node.elementType == KtTokens.LBRACE ||
+        generateSequence(parent, PsiElement::getParent)
+          .takeWhile { it.textRange.startOffset == start }
+          .any { it.unlabeled() is KtLambdaExpression }
   }
 
   private fun PsiElement.unlabeled(): PsiElement? = when (this) {
@@ -240,26 +309,42 @@ internal object RedundantParenthesesRule : Rule {
   ): Boolean {
     val first = leftEdge.last()
     val function = leftEdge.firstNotNullOfOrNull { it as? KtNamedFunction }
-    val keyword = first.text.takeIf { first.node.elementType == KtTokens.IDENTIFIER && it in keywordNames }
+    val keyword = first.text.takeIf {
+      first.node.elementType == KtTokens.IDENTIFIER &&
+          it in keywordNames
+    }
     val afterKeyword = when (content) {
       is KtNameReferenceExpression -> codeLeafAfter()
       else -> first.codeLeafAfter()
-    }?.node?.elementType
-    val continuesPrevious = keyword != null && when {
-      previous is KtClassOrObject -> true
-      previous is KtDeclaration -> keyword in declarationContinuations || content is KtNameReferenceExpression ||
-        afterKeyword == KtTokens.IDENTIFIER || afterKeyword == KtTokens.AT
-      keyword in tryContinuations -> previous
-        ?.unwrapped()
-        ?.rightEdge()
-        .orEmpty()
-        .any { it is KtTryExpression }
-      else -> false
     }
-    val modifiesNext = keyword != null && content is KtNameReferenceExpression &&
-      next?.leftEdge().orEmpty().any { it is KtDeclaration || it is KtObjectLiteralExpression }
-    return first.node.elementType != KtTokens.LBRACE && !continuesPrevious && !modifiesNext &&
-      (function == null || function == content && function.nameIdentifier == null)
+    ?.node
+    ?.elementType
+    val continuesPrevious = keyword != null &&
+        when {
+          previous is KtClassOrObject -> true
+          previous is KtDeclaration -> keyword in declarationContinuations ||
+              content is KtNameReferenceExpression ||
+              afterKeyword == KtTokens.IDENTIFIER ||
+              afterKeyword == KtTokens.AT
+          keyword in tryContinuations -> previous
+            ?.unwrapped()
+            ?.rightEdge()
+            .orEmpty()
+            .any { it is KtTryExpression }
+          else -> false
+        }
+    val modifiesNext = keyword != null &&
+        content is KtNameReferenceExpression &&
+        next?.leftEdge()
+          .orEmpty()
+          .any { it is KtDeclaration || it is KtObjectLiteralExpression }
+    return first.node.elementType != KtTokens.LBRACE &&
+        !continuesPrevious &&
+        !modifiesNext &&
+        (
+          function == null ||
+          (function == content && function.nameIdentifier == null)
+        )
   }
 
   private fun PsiElement.unwrapped(): PsiElement? = when (this) {
@@ -269,16 +354,24 @@ internal object RedundantParenthesesRule : Rule {
   }
 
   private fun KtExpression.hasOpenResult(): Boolean = when (this) {
-    is KtIfExpression -> `else` == null || then?.hasOpenResult() == true || `else`?.hasOpenResult() == true
-    is KtWhenExpression -> elseExpression == null || entries.any { it.expression?.hasOpenResult() == true }
-    is KtTryExpression -> tryBlock.hasOpenResult() || catchClauses.any { it.catchBody?.hasOpenResult() == true }
-    is KtBlockExpression -> statements.lastOrNull()?.hasOpenResult() == true
+    is KtIfExpression -> `else` == null ||
+        then?.hasOpenResult() == true ||
+        `else`?.hasOpenResult() == true
+    is KtWhenExpression -> elseExpression == null ||
+        entries.any { it.expression?.hasOpenResult() == true }
+    is KtTryExpression -> tryBlock.hasOpenResult() ||
+        catchClauses.any { it.catchBody?.hasOpenResult() == true }
+    is KtBlockExpression -> statements
+      .lastOrNull()
+      ?.hasOpenResult() == true
     is KtAnnotatedExpression -> baseExpression?.hasOpenResult() == true
     is KtLabeledExpression -> baseExpression?.hasOpenResult() == true
     else -> false
   }
 
-  private fun PsiElement.statementSibling(forward: Boolean): PsiElement? {
+  private fun PsiElement.statementSibling(
+    forward: Boolean
+  ): PsiElement? {
     val step = when {
       forward -> PsiElement::getNextSibling
       else -> PsiElement::getPrevSibling
@@ -295,18 +388,24 @@ internal object RedundantParenthesesRule : Rule {
 
   private fun PsiElement.previousStatement(): PsiElement? {
     val candidates = generateSequence(statementSibling(forward = false)) { statement ->
-      statement.statementSibling(forward = false).takeIf { statement.isKeywordName() }
+      statement
+        .statementSibling(forward = false)
+        .takeIf {
+          statement.isKeywordName()
+        }
     }
     return candidates.firstOrNull { !it.isKeywordName() }
   }
 
-  private fun PsiElement.isKeywordName(): Boolean =
-    (unwrapped() as? KtNameReferenceExpression)?.getReferencedName() in keywordNames
+  private fun PsiElement.isKeywordName(): Boolean = (unwrapped() as? KtNameReferenceExpression)
+    ?.getReferencedName() in keywordNames
 
   private fun KtParenthesizedExpression.previousEntryBody(): PsiElement? {
     val entry = parent.parent as? KtWhenEntry ?: return null
     if (entry.conditions.firstOrNull() != parent) return null
-    return PsiTreeUtil.getPrevSiblingOfType(entry, KtWhenEntry::class.java)?.expression
+    return PsiTreeUtil
+      .getPrevSiblingOfType(entry, KtWhenEntry::class.java)
+      ?.expression
   }
 
   private fun PsiElement.isSemicolon() = node.elementType == KtTokens.SEMICOLON
@@ -315,14 +414,17 @@ internal object RedundantParenthesesRule : Rule {
     generateSequence(element.firstChild, PsiElement::getNextSibling)
       .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment }
   }
-    .toList()
+  .toList()
 
   private fun PsiElement.rightEdge(): List<PsiElement> = generateSequence(this) { element ->
     when {
       element is KtBlockExpression && element.isSingleStatementBranch() -> element.statements.single()
-      else -> generateSequence(element.lastChild, PsiElement::getPrevSibling)
-        .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment && !it.isSemicolon() }
+      else -> generateSequence(
+        element.lastChild,
+        PsiElement::getPrevSibling
+      )
+      .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment && !it.isSemicolon() }
     }
   }
-    .toList()
+  .toList()
 }

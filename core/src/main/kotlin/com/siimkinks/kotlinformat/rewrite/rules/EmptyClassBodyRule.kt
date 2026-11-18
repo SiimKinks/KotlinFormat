@@ -18,9 +18,13 @@ internal object EmptyClassBodyRule : Rule {
     .mapNotNull(::edit)
 
   private fun edit(body: KtClassBody): TextEdit? {
-    if ((body.parent as? KtObjectDeclaration)?.isObjectLiteral() == true) return null
+    if ((body.parent as? KtObjectDeclaration)?.isObjectLiteral() == true) {
+      return null
+    }
     val isEmpty = generateSequence(body.firstChild) { it.nextSibling }.all {
-      it is PsiWhiteSpace || it.node.elementType == KtTokens.LBRACE || it.node.elementType == KtTokens.RBRACE
+      it is PsiWhiteSpace ||
+          it.node.elementType == KtTokens.LBRACE ||
+          it.node.elementType == KtTokens.RBRACE
     }
     if (!isEmpty) return null
     val start = (body.prevSibling as? PsiWhiteSpace) ?: body

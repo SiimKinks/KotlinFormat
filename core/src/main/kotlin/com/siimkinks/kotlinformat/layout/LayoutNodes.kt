@@ -198,6 +198,7 @@ internal fun Doc.flatWidth(): Int? = when (this) {
 
 internal const val ADDITIVE = 2
 internal const val RANGE = 3
+internal const val INFIX = 4
 
 internal val ASTNode.hasLineBreakAfter get() = treeNext?.let { it.isWhitespace && '\n' in it.text } == true
 

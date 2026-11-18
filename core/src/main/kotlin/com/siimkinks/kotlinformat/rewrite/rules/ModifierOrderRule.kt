@@ -46,12 +46,21 @@ internal object ModifierOrderRule : Rule {
     .flatMap(::edits)
 
   private fun edits(list: KtModifierList): List<TextEdit> {
-    if (list.node.comments().isNotEmpty()) return emptyList()
-    val keywords = list.node
+    if (
+      list.node
+        .comments()
+        .isNotEmpty()
+    ) {
+      return emptyList()
+    }
+    val keywords = list
+      .node
       .getChildren(KtTokens.MODIFIER_KEYWORDS)
       .filter { it.elementType != KtTokens.FUN_KEYWORD }
     if (keywords.any { it.text !in order }) return emptyList()
-    val sorted = keywords.sortedBy { order.indexOf(it.text) }
+    val sorted = keywords.sortedBy {
+      order.indexOf(it.text)
+    }
     return keywords
       .zip(sorted)
       .filter { (slot, keyword) -> slot.text != keyword.text }

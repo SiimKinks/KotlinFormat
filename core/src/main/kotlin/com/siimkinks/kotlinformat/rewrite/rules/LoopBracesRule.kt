@@ -23,14 +23,19 @@ internal object LoopBracesRule : Rule {
 
   private fun KtLoopExpression.needsBraces(): Boolean {
     val body = body ?: return false
-    val container = node.findChildByType(KtNodeTypes.BODY) ?: return false
+    val container = node
+      .findChildByType(KtNodeTypes.BODY)
+      ?: return false
     return body !is KtBlockExpression &&
-      (node.getChildren(null) + container.getChildren(null)).none { it.psi is PsiComment }
+        (node.getChildren(null) + container.getChildren(null)).none { it.psi is PsiComment }
   }
 
-  private fun KtLoopExpression.isInsideLoopNeedingBraces(): Boolean = generateSequence(parent, PsiElement::getParent)
-    .filterIsInstance<KtLoopExpression>()
-    .any { it.needsBraces() }
+  private fun KtLoopExpression.isInsideLoopNeedingBraces(): Boolean = generateSequence(
+    parent,
+    PsiElement::getParent
+  )
+  .filterIsInstance<KtLoopExpression>()
+  .any { it.needsBraces() }
 
   private fun edits(loop: KtLoopExpression): List<TextEdit> {
     val body = loop.body ?: return emptyList()
@@ -59,12 +64,16 @@ internal object LoopBracesRule : Rule {
   }
 
   private fun PsiElement.trailingLineComment(): PsiElement? {
-    val next = TreeUtil.nextLeaf(node) ?: return null
+    val next = TreeUtil
+      .nextLeaf(node)
+      ?: return null
     val candidate = when (next.psi) {
       is PsiWhiteSpace if '\n' in next.text -> return null
       is PsiWhiteSpace -> TreeUtil.nextLeaf(next)
       else -> next
     }
-    return candidate?.takeIf { it.elementType == KtTokens.EOL_COMMENT }?.psi
+    return candidate
+      ?.takeIf { it.elementType == KtTokens.EOL_COMMENT }
+      ?.psi
   }
 }

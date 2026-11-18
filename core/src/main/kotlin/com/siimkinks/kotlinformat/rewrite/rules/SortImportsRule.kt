@@ -8,9 +8,9 @@ import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
 
 /**
- * Sorts imports in IntelliJ's default Kotlin layout and removes duplicates: all other imports, then `java`, `javax`
- * and `kotlin` imports, then alias imports, each group sorted lexicographically. Leaves import lists containing
- * comments alone.
+ * Sorts imports in IntelliJ's default Kotlin layout and removes duplicates: all other imports, then `java`, `javax` and
+ * `kotlin` imports, then alias imports, each group sorted lexicographically. Leaves import lists containing comments
+ * alone.
  */
 internal object SortImportsRule : Rule {
   override val id = "sortImports"
@@ -20,14 +20,25 @@ internal object SortImportsRule : Rule {
   override fun edits(file: KtFile): List<TextEdit> {
     val importList = file.importList ?: return emptyList()
     val imports = importList.imports
-    if (imports.isEmpty() || importList.node.comments().isNotEmpty()) {
+    if (
+      imports.isEmpty() ||
+      importList
+        .node
+        .comments()
+        .isNotEmpty()
+    ) {
       return emptyList()
     }
     val current = imports.map { it.node.compactText() }
     val sorted = imports
       .associateBy { it.node.compactText() }
       .entries
-      .sortedWith(compareBy({ group(it.value) }, { it.key }))
+      .sortedWith(
+        compareBy(
+          { group(it.value) },
+          { it.key }
+        )
+      )
       .map { it.key }
     if (sorted == current) return emptyList()
     return listOf(

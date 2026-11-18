@@ -24,17 +24,34 @@ internal object RedundantTemplateBracesRule : Rule {
       }
   }
 
-  private fun edit(entry: KtBlockStringTemplateEntry, source: String): TextEdit? {
+  private fun edit(
+    entry: KtBlockStringTemplateEntry,
+    source: String
+  ): TextEdit? {
     val expression = entry.expression ?: return null
-    val isSimple = expression is KtNameReferenceExpression && '`' !in expression.text ||
-      expression is KtThisExpression && expression.text == "this"
+    val isSimple =
+        (expression is KtNameReferenceExpression && '`' !in expression.text) ||
+        (expression is KtThisExpression && expression.text == "this")
     val next = source.getOrNull(entry.textRange.endOffset)
     val joinsNext = next != null && (next.isLetterOrDigit() || next == '_')
-    if (!isSimple || joinsNext || entry.node.comments().isNotEmpty()) return null
+    if (
+      !isSimple ||
+      joinsNext ||
+      entry
+        .node
+        .comments()
+        .isNotEmpty()
+    ) {
+      return null
+    }
     return TextEdit(
       start = entry.textRange.startOffset,
       end = entry.textRange.endOffset,
-      replacement = entry.node.firstChildNode.text.dropLast(1) + expression.text
+      replacement = entry
+        .node
+        .firstChildNode
+        .text
+        .dropLast(1) + expression.text
     )
   }
 }

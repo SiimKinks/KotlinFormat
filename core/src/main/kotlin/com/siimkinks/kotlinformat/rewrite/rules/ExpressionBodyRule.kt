@@ -23,22 +23,30 @@ internal object ExpressionBodyRule : Rule {
     .filter(::hasExplicitType)
     .mapNotNull(::edit)
 
-  private fun hasExplicitType(declaration: KtDeclarationWithBody) = when (declaration) {
+  private fun hasExplicitType(
+    declaration: KtDeclarationWithBody
+  ) = when (declaration) {
     is KtNamedFunction -> declaration.typeReference != null
     is KtPropertyAccessor -> declaration.isGetter &&
-      (declaration.typeReference != null || (declaration.parent as? KtProperty)?.typeReference != null)
+        (declaration.typeReference != null || (declaration.parent as? KtProperty)?.typeReference != null)
     else -> false
   }
 
   private fun edit(declaration: KtDeclarationWithBody): TextEdit? {
     val block = declaration.bodyBlockExpression ?: return null
-    val returned = block.statements.singleOrNull() as? KtReturnExpression ?: return null
+    val returned = block
+      .statements
+      .singleOrNull() as? KtReturnExpression
+      ?: return null
     if (returned.getTargetLabel() != null) return null
     val expression = returned.returnedExpression ?: return null
     val expressionRange = expression.textRange
-    val hasComments = block.node
+    val hasComments = block
+      .node
       .comments()
-      .any { !expressionRange.contains(it.textRange) }
+      .any {
+        !expressionRange.contains(it.textRange)
+      }
     if (hasComments) return null
     return TextEdit(
       start = block.textRange.startOffset,

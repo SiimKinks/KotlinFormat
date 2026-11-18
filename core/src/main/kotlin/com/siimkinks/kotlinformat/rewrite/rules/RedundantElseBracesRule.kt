@@ -39,18 +39,41 @@ internal object RedundantElseBracesRule : Rule {
 
   override fun edits(file: KtFile): List<TextEdit> = file
     .elementsOfType<KtIfExpression>()
-    .flatMap { edits(outer = it, text = file.text) }
+    .flatMap {
+      edits(
+        outer = it,
+        text = file.text
+      )
+    }
 
-  private fun edits(outer: KtIfExpression, text: String): List<TextEdit> {
+  private fun edits(
+    outer: KtIfExpression,
+    text: String
+  ): List<TextEdit> {
     val block = outer.`else` as? KtBlockExpression ?: return emptyList()
-    val inner = block.unwrappableIf() ?: return emptyList()
+    val inner = block
+      .unwrappableIf()
+      ?: return emptyList()
     val leavesAfter = outer.leavesAfterUnwrapping()
     val following = leavesAfter.firstOrNull { it.node.elementType != KtTokens.SEMICOLON }
-    val afterSemicolon = leavesAfter.firstOrNull()?.node?.elementType == KtTokens.SEMICOLON
-    val elseCanAttach = following?.node?.elementType == KtTokens.ELSE_KEYWORD &&
-      (afterSemicolon || following.codeLeafAfter()?.node?.elementType != KtTokens.ARROW)
-    val safe = outer.isInSafePosition() && !(elseCanAttach && inner.dangles()) &&
-      (inner.isExhaustive() || !outer.isImplicitResult()) && !(inner.hasAngleBrackets() && following.isListSeparator())
+    val afterSemicolon = leavesAfter
+      .firstOrNull()
+      ?.node
+      ?.elementType == KtTokens.SEMICOLON
+    val elseCanAttach = following
+          ?.node
+          ?.elementType == KtTokens.ELSE_KEYWORD &&
+        (
+          afterSemicolon ||
+          following
+            .codeLeafAfter()
+            ?.node
+            ?.elementType != KtTokens.ARROW
+        )
+    val safe = outer.isInSafePosition() &&
+        !(elseCanAttach && inner.dangles()) &&
+        (inner.isExhaustive() || !outer.isImplicitResult()) &&
+        !(inner.hasAngleBrackets() && following.isListSeparator())
     if (!safe) return emptyList()
     return listOf(
       TextEdit(
@@ -74,31 +97,55 @@ internal object RedundantElseBracesRule : Rule {
 
   private fun KtBlockExpression.unwrappableIf(): KtIfExpression? {
     val parent = parent as? KtContainerNodeForControlStructureBody ?: return null
-    if ((parent.parent as? KtIfExpression)?.`else` != this || lBrace == null || rBrace == null) return null
-    val inner = statements.singleOrNull() as? KtIfExpression ?: return null
+    if (
+      (parent.parent as? KtIfExpression)?.`else` != this ||
+      lBrace == null ||
+      rBrace == null
+    ) {
+      return null
+    }
+    val inner = statements
+      .singleOrNull() as? KtIfExpression
+      ?: return null
     val innerRange = inner.textRange
-    return inner.takeIf { node.comments().all { innerRange.contains(it.textRange) } }
+    return inner.takeIf {
+      node.comments()
+        .all {
+          innerRange.contains(it.textRange)
+        }
+    }
   }
 
   private fun KtIfExpression.leavesAfterUnwrapping(): Sequence<PsiElement> = generateSequence(codeLeafAfter()) {
     it.codeLeafAfter()
-  }.filterNot { leaf ->
-    leaf.node.elementType == KtTokens.RBRACE && (leaf.parent as? KtBlockExpression)?.unwrappableIf() != null
+  }
+  .filterNot { leaf ->
+    leaf.node.elementType == KtTokens.RBRACE &&
+        (leaf.parent as? KtBlockExpression)?.unwrappableIf() != null
   }
 
   private fun PsiElement.dangles(): Boolean = when (this) {
     is KtIfExpression if `else` == null -> true
-    is KtBlockExpression -> unwrappableIf()?.dangles() == true
-    else -> lastCodeChild()?.dangles() == true
+    is KtBlockExpression -> unwrappableIf()
+      ?.dangles() == true
+    else -> lastCodeChild()
+      ?.dangles() == true
   }
 
   private fun PsiElement.lastCodeChild(): PsiElement? = generateSequence(lastChild) { it.prevSibling }
-    .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment && it.node.elementType != KtTokens.SEMICOLON }
+    .firstOrNull {
+      it !is PsiWhiteSpace &&
+          it !is PsiComment &&
+          it.node.elementType != KtTokens.SEMICOLON
+    }
 
   private fun KtIfExpression.isExhaustive(): Boolean = when (val branch = `else`?.unlabeled()) {
     null -> false
     is KtIfExpression -> branch.isExhaustive()
-    is KtBlockExpression -> branch.unwrappableIf()?.isExhaustive() ?: true
+    is KtBlockExpression -> branch
+      .unwrappableIf()
+      ?.isExhaustive()
+      ?: true
     else -> true
   }
 
@@ -109,28 +156,36 @@ internal object RedundantElseBracesRule : Rule {
   }
 
   private fun KtIfExpression.isInSafePosition(): Boolean = when (val parent = parent) {
-    is KtBinaryExpression -> parent.operationToken in KtTokens.ALL_ASSIGNMENTS && parent.right == this
+    is KtBinaryExpression -> parent.operationToken in KtTokens.ALL_ASSIGNMENTS &&
+        parent.right == this
     is KtValueArgument -> parent.getSpreadElement() == null
     is KtWhenEntry -> parent.expression == this
     is KtProperty -> parent.initializer == this
     is KtDestructuringDeclaration -> parent.initializer == this
     is KtDeclarationWithBody -> parent !is KtFunctionLiteral && parent.bodyExpression == this
-    is KtBlockExpression, is KtContainerNodeForControlStructureBody, is KtReturnExpression,
+    is KtBlockExpression,
+    is KtContainerNodeForControlStructureBody,
+    is KtReturnExpression,
     is KtParenthesizedExpression -> true
     else -> false
   }
 
   private fun KtExpression.isImplicitResult(): Boolean = when (val parent = parent) {
-    is KtBlockExpression -> parent.statements.lastOrNull() == this && when (val owner = parent.parent) {
-      is KtFunctionLiteral, is KtScript -> true
-      is KtTryExpression -> owner.isImplicitResult()
-      is KtCatchClause -> (owner.parent as KtTryExpression).isImplicitResult()
-      else -> parent.isImplicitResult()
-    }
+    is KtBlockExpression -> parent.statements.lastOrNull() == this &&
+        when (val owner = parent.parent) {
+          is KtFunctionLiteral,
+          is KtScript -> true
+          is KtTryExpression -> owner.isImplicitResult()
+          is KtCatchClause -> (owner.parent as KtTryExpression).isImplicitResult()
+          else -> parent.isImplicitResult()
+        }
     is KtContainerNodeForControlStructureBody -> (parent.parent as? KtIfExpression)?.isImplicitResult() == true
-    is KtWhenEntry -> parent.expression == this && (parent.parent as KtWhenExpression).isImplicitResult()
-    is KtParenthesizedExpression, is KtLabeledExpression, is KtAnnotatedExpression, is KtScriptInitializer ->
-      (parent as KtExpression).isImplicitResult()
+    is KtWhenEntry -> parent.expression == this &&
+        (parent.parent as KtWhenExpression).isImplicitResult()
+    is KtParenthesizedExpression,
+    is KtLabeledExpression,
+    is KtAnnotatedExpression,
+    is KtScriptInitializer -> (parent as KtExpression).isImplicitResult()
     else -> false
   }
 }
