@@ -145,6 +145,108 @@ class BinaryOperators {
         )
   }
 
+  fun trailingValues() {
+    val line = substring(0, offset)
+      .count { it == '\n' } + 1
+    val children = node
+      .childNodes()
+      .filter(ASTNode::isCommentNextToAnnotation)
+      .toList() + braced
+    val capacity = size
+      .coerceAtLeast(MIN_CAPACITY / 4)
+      .takeHighestOneBit() * 4
+    val modules = generated
+      .submoduleNames
+      .orEmpty()
+      .asList() - release.databaseId
+    val message = try {
+      toAwait.await()
+    } catch (e: TestException) {
+      e.message!!
+    } + "K"
+    val arguments = listOf(
+      namedArgument(
+        name = "connection",
+        value = "connection"
+      ),
+      namedArgument(
+        name = "schema",
+        value = "this"
+      )
+    ) + extra
+    val inputs = fixture
+          .task
+          .committedInputs
+          .toSet() -
+        originalInputs.toSet()
+    val three = items
+          .filter { it.active }
+          .map(User::id) +
+        first +
+        second
+    val commented = items
+          .filter { it.active }
+          .map(User::id) +
+        /* why */ extra
+    val tooLong = items
+      .filter { it.active }
+      .map { it.identifierOfTheUserWithAVeryLongPropertyNameThatFillsTheLineAlmostCompletely } +
+        additionalIdentifiersOfUsers
+  }
+
+  fun wideLogical(): Boolean {
+    val small = a == null || b == null || c
+    val two = builder.hasKDocAfterCode && outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
+    val atLimit = firstOperandIsHere && secondOperandIsHere && thirdOperandIsHereAt
+    val overLimit = firstOperandIsHere &&
+        secondOperandIsHere &&
+        thirdOperandIsHereAtX
+    val cancelled = state is CompletedExceptionally ||
+        (state is Finishing && state.isCancelling)
+    val notNull = notNull ||
+        (id && (sqlType == INTEGER.name || table.isWithoutRowId))
+    val valid = (
+          user.active &&
+          user.verified &&
+          user.email.endsWith("@example.com")
+        ) ||
+        user.isAdmin
+    val latest = files.filter { file ->
+      file.isFile &&
+          file.name.startsWith("latest_") &&
+          file.name.endsWith(".struct")
+    }
+    check(
+      segment === receiveSegment.value ||
+          segment === sendSegment.value ||
+          segment === bufferEndSegment.value
+    )
+    if (
+      newContext == this.context &&
+      newCapacity == this.capacity &&
+      newOverflow == this.onBufferOverflow
+    ) {
+      return true
+    }
+    if (
+      state !is Incomplete ||
+      (state is Finishing && state.isCompleting) ||
+      somethingElseThatMakesItWide
+    ) {
+      skip()
+    }
+    if (seconds < limit || (seconds == limit && nano < maxNanos)) {
+      return false
+    }
+    return next == null ||
+        next.elementType in listClosers ||
+        next.elementType == KtTokens.SEMICOLON
+  }
+
+  val shouldGenerate get() = tables.isNotEmpty() ||
+      views.isNotEmpty() ||
+      submodules.isNotEmpty()
+
   fun commentsBeforeOperators() {
     val benchmarkTargets = targets.filter {
       it.name != "metadata" &&

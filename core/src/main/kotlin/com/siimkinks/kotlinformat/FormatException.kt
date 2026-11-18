@@ -19,7 +19,7 @@ public sealed class FormatException(message: String) : RuntimeException(message)
     public val outputLine: String
   ) : FormatException(
     "Formatter produced invalid output for this file (internal formatter error, file left unchanged): " +
-      "$description at line $line, column $column of the formatted output: ${outputLine.trim()}"
+        "$description at line $line, column $column of the formatted output: ${outputLine.trim()}"
   )
 
   /**
@@ -35,7 +35,7 @@ public sealed class FormatException(message: String) : RuntimeException(message)
     public val inputLine: String
   ) : FormatException(
     "Rewrite rule '$ruleId' failed for this file (internal formatter error, file left unchanged): " +
-      "$description at line $line, column $column of the input: ${inputLine.trim()}"
+        "$description at line $line, column $column of the input: ${inputLine.trim()}"
   )
 
   /** The formatted output does not parse to the same tree as the input. This is always a formatter bug. */

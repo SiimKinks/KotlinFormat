@@ -57,14 +57,16 @@ fun unchanged() {
     .trim()
   val thread = Thread {
     work()
-  }.also {
+  }
+  .also {
     register(it)
   }
   val handler = object : Runnable {
     override fun run() {
       work()
     }
-  }.also {
+  }
+  .also {
     register(it)
   }
 }
@@ -190,7 +192,8 @@ fun suffixedReceivers() {
   val kept = flow {
     emit(1)
     emit(2)
-  }!!.also {
+  }!!
+  .also {
     log(it)
   }
   val short = items[0]!!

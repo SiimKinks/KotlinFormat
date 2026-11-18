@@ -48,7 +48,7 @@ formatted as a .kt file with the config file for the current directory. Without 
 
 Exit status: 0 on success, 1 when --check finds files that need formatting, 2 on any error."""
 
-private const val WORKER_STACK_SIZE = 16L * 1024 * 1024
+internal const val WORKER_STACK_SIZE = 16L * 1024 * 1024
 
 public fun main(args: Array<String>) {
   val err = utf8(FileDescriptor.err)
@@ -75,7 +75,8 @@ internal class Cli(
   private val cacheDirectory: File?,
   private val input: InputStream,
   private val out: PrintStream,
-  private val err: PrintStream
+  private val err: PrintStream,
+  private val workerStackSize: Long = WORKER_STACK_SIZE
 ) {
   fun run(args: List<String>): Int {
     val arguments = Arguments.parse(args)
@@ -147,7 +148,11 @@ internal class Cli(
       out.print(source)
       return 0
     }
-    val outcome = Workers(count = 1).use { workers ->
+    val outcome = Workers(
+      count = 1,
+      stackSize = workerStackSize
+    )
+    .use { workers ->
       workers
         .submit { formatters ->
           formatters.format(
@@ -184,8 +189,7 @@ internal class Cli(
     cache: ResultCache?
   ): Int {
     val missing = paths.filterNot {
-      File(it)
-        .exists()
+      File(it).exists()
     }
     if (missing.isNotEmpty()) {
       missing.forEach {
@@ -198,7 +202,8 @@ internal class Cli(
     Workers(
       count = Runtime
         .getRuntime()
-        .availableProcessors()
+        .availableProcessors(),
+      stackSize = workerStackSize
     )
     .use { workers ->
       val collected = CompletableFuture<Boolean>()
@@ -498,7 +503,7 @@ private class SourceDirectory(
   val prefix: String
 )
 
-private class Workers(count: Int) : AutoCloseable {
+private class Workers(count: Int, stackSize: Long) : AutoCloseable {
   private val all = ConcurrentLinkedQueue<Formatters>()
 
   private val formatters = ThreadLocal.withInitial {
@@ -513,7 +518,7 @@ private class Workers(count: Int) : AutoCloseable {
     TimeUnit.MILLISECONDS,
     PriorityBlockingQueue()
   ) { task ->
-    Thread(null, task, "kotlinformat", WORKER_STACK_SIZE)
+    Thread(null, task, "kotlinformat", stackSize)
   }
 
   fun submit(

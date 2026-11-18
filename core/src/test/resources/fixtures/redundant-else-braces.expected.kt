@@ -26,7 +26,11 @@ fun value(a: Boolean, b: Boolean): Int {
 
 fun selected(a: Boolean, b: Boolean) = if (a) "a" else if (b) "b" else "c"
 
-fun mapped(a: Boolean, b: Boolean, items: List<Int>) = items.map {
+fun mapped(
+  a: Boolean,
+  b: Boolean,
+  items: List<Int>
+) = items.map {
   if (a) 1 else if (b) 2 else 3
 }
 

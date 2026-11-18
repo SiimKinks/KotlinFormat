@@ -61,7 +61,8 @@ class RuleEngineTest {
           source = "  fun f() {\n  foo(); /* note */ bar()\n}\n",
           isScript = false
         )
-      }.message
+      }
+      .message
     }
 
     val prefix = "Rewrite rule 'test' failed for this file (internal formatter error, file left unchanged): "
@@ -200,7 +201,8 @@ class RuleEngineTest {
         source = "fun f() {\n  foo(); /* note */ bar()\n}\n",
         isScript = false
       )
-    }.message
+    }
+    .message
 
     assertThat(message)
       .isEqualTo(

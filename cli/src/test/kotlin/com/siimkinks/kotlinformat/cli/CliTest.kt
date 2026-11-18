@@ -365,7 +365,7 @@ class CliTest {
       text = UNFORMATTED
     )
 
-    val result = run(root.path)
+    val result = run(root.path, workerStackSize = SHALLOW_STACK)
 
     assertThat(
       listOf(
@@ -396,7 +396,10 @@ class CliTest {
       text = UNFORMATTED
     )
 
-    assertThat(run("--check", root.path)).isEqualTo(
+    assertThat(
+      run("--check", root.path, workerStackSize = SHALLOW_STACK)
+    )
+    .isEqualTo(
       Result(
         exitCode = 2,
         out = "${file.path}\n",
@@ -428,8 +431,8 @@ class CliTest {
           .filterIndexed { index, _ -> index % 3 == 1 }
           .joinToString("") { "${it.path}\n" },
         err = files
-              .filterIndexed { index, _ -> index % 3 == 0 }
-              .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
+          .filterIndexed { index, _ -> index % 3 == 0 }
+          .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
             "8 files need formatting. To fix, run: kotlinformat ${root.path}\n"
       )
     )
@@ -598,8 +601,7 @@ class CliTest {
       val format = run(*options, root.path)
       return listOf(check, format) +
           inputs.keys.map {
-            File(root, it)
-              .readText()
+            File(root, it).readText()
           }
     }
 
@@ -627,7 +629,13 @@ class CliTest {
       text = DEEPLY_NESTED
     )
 
-    run("--cache-dir", cacheDirectory.path, "--check", root.path)
+    run(
+      "--cache-dir",
+      cacheDirectory.path,
+      "--check",
+      root.path,
+      workerStackSize = SHALLOW_STACK
+    )
 
     val cache = checkNotNull(ResultCache.open(cacheDirectory))
     assertThat(
@@ -797,7 +805,8 @@ class CliTest {
 
   private fun run(
     vararg args: String,
-    stdin: String = ""
+    stdin: String = "",
+    workerStackSize: Long = WORKER_STACK_SIZE
   ): Result {
     val out = ByteArrayOutputStream()
     val err = ByteArrayOutputStream()
@@ -806,7 +815,8 @@ class CliTest {
       cacheDirectory = defaultCacheDirectory,
       input = stdin.byteInputStream(),
       out = PrintStream(out),
-      err = PrintStream(err)
+      err = PrintStream(err),
+      workerStackSize = workerStackSize
     )
     return Result(
       exitCode = cli.run(args.toList()),
@@ -815,7 +825,9 @@ class CliTest {
     )
   }
 
-  private fun ResultCache.isFormatted(text: String): Boolean = lookup(
+  private fun ResultCache.isFormatted(
+    text: String
+  ): Boolean = lookup(
     bytes = text.toByteArray(),
     config = FormatConfig(),
     isScript = false
@@ -833,5 +845,6 @@ class CliTest {
     const val FORMATTED = "val range = 0 .. 9\n"
     const val TIGHT_RANGES = "val range = 0..9\n"
     val DEEPLY_NESTED = "val x = ${"(".repeat(100_000)}1${")".repeat(100_000)}\n"
+    const val SHALLOW_STACK = 1L * 1024 * 1024
   }
 }

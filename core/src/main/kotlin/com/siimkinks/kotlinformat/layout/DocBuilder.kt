@@ -19,6 +19,7 @@ import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
 import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtDoubleColonExpression
 import org.jetbrains.kotlin.psi.KtEnumEntry
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFileAnnotationList
 import org.jetbrains.kotlin.psi.KtForExpression
@@ -49,6 +50,7 @@ import org.jetbrains.kotlin.psi.KtThrowExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtValueArgumentList
 import org.jetbrains.kotlin.psi.KtWhenExpression
 import org.jetbrains.kotlin.psi.KtWhileExpression
 
@@ -79,6 +81,7 @@ internal class DocBuilder(
   val brokenSuperTypes = HashMap<ASTNode, GroupId>()
   val headerMarks = HashMap<ASTNode, MarkId>()
   val shortScriptChains = HashSet<ASTNode>()
+  val veryShortChains = HashSet<ASTNode>()
   val claimedComments = HashSet<ASTNode>()
   val ifComments = HashMap<ASTNode, Boolean>()
   val tooWide = text(" ".repeat(config.maxLineLength + 1))
@@ -308,9 +311,14 @@ internal class DocBuilder(
 
   fun ASTNode.forcesBreak(): Boolean {
     val arguments = significantChildren().mapNotNull { it.psi as? KtValueArgument }
-    val named = arguments.count(KtValueArgument::isNamed)
-    return config.namedArgumentsOnSeparateLines && named > 1 ||
-      arguments.size > 1 && arguments.any { it.getArgumentExpression()?.node?.isActionLambda() == true }
+    val named = arguments.filter(KtValueArgument::isNamed)
+    val nestedNamed = named.isNotEmpty() &&
+      (named.any { it.getArgumentExpression().hasNamedArgument() } || isOnlyNamedArgumentValue())
+    return config.namedArgumentsOnSeparateLines && (named.size > 1 || nestedNamed) ||
+      arguments.size > 1 && arguments.any { argument ->
+        val value = argument.getArgumentExpression()?.node
+        value?.isActionLambda() == true || value in veryShortChains
+      }
   }
 
   fun atom(node: ASTNode): Doc = when {
@@ -379,4 +387,21 @@ internal inline fun <T> supportedOr(fallback: () -> T, layout: () -> T): T = try
   layout()
 } catch (_: Unsupported) {
   fallback()
+}
+
+private fun KtExpression?.hasNamedArgument(): Boolean = when (this) {
+  is KtCallExpression -> valueArguments.any { it.isNamed() }
+  is KtQualifiedExpression -> selectorExpression.hasNamedArgument()
+  else -> false
+}
+
+private fun ASTNode.isOnlyNamedArgumentValue(): Boolean {
+  val call = treeParent.psi as? KtCallExpression ?: return false
+  val qualified = call.parent as? KtQualifiedExpression
+  val value = when (call) {
+    qualified?.selectorExpression -> qualified
+    else -> call
+  }
+  val argument = value.parent as? KtValueArgument ?: return false
+  return argument.isNamed() && (argument.parent as? KtValueArgumentList)?.arguments?.size == 1
 }

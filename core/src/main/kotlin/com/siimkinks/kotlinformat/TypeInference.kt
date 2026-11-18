@@ -11,11 +11,11 @@ public enum class TypeInference {
 
   /**
    * Also calls whose name says what they create: constructors of exactly the declared type, such as
-   * `val parser: Parser = Parser()`, and Kotlin's collection factories, such as `val items: List<String> = emptyList()`.
-   * For generic calls, the declared type arguments move onto the call: `val items = emptyList<String>()`. Files that
-   * could shadow the name are skipped: ones declaring or explicitly importing a function with that name, declaring
-   * an `invoke` operator, or using `*` imports. A shadowing function elsewhere in the same package would still be
-   * trusted.
+   * `val parser: Parser = Parser()`, and Kotlin's collection factories, such as
+   * `val items: List<String> = emptyList()`. For generic calls, the declared type arguments move onto the call:
+   * `val items = emptyList<String>()`. Files that could shadow the name are skipped: ones declaring or explicitly
+   * importing a function with that name, declaring an `invoke` operator, or using `*` imports. A shadowing function
+   * elsewhere in the same package would still be trusted.
    */
   NAMED_CALLS,
 

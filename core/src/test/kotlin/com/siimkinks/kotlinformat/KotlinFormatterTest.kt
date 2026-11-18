@@ -25,7 +25,8 @@ class KotlinFormatterTest {
     .mapValues { (_, source) ->
       assertThrows<FormatException.SyntaxError> {
         formatter.format(source)
-      }.message
+      }
+      .message
     }
 
     assertThat(messages).isEqualTo(
@@ -55,7 +56,8 @@ class KotlinFormatterTest {
     .mapValues { (_, source) ->
       assertThrows<FormatException.SyntaxError> {
         formatter.format(source)
-      }.message
+      }
+      .message
     }
 
     assertThat(messages).isEqualTo(

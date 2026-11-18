@@ -97,7 +97,8 @@ fun alignedArguments() {
   val assertedSingle = findUserById(
     id = userId,
     includeDeleted = false
-  )!!.toDomain()
+  )!!
+  .toDomain()
   val loaded = findUser(userId)!!
     .toDomain()
     .validate()
@@ -260,4 +261,108 @@ fun elvisCount(alias: String?, declaration: Declaration) {
   val direct = (alias ?: declaration.name)
     ?: ""
   val called = alias?.let(::quote) ?: ""
+}
+
+fun elvisCalls(
+  reader: Reader,
+  rules: List<String>,
+  queue: Queue,
+  value: String
+): Boolean {
+  val line = reader.next() ?: break
+  val hash = id?.hashCode() ?: 0
+  val atLimit = names.first() ?: fallback
+  val overLimit = names
+    .first()
+    ?: fallbacks
+  val unknown = rules
+    .firstOrNull { it !in ruleIds }
+    ?: return rules
+  val task = queue
+    .removeFirstOrNull()
+    ?: return false
+  val worker = parkedWorkersStackPop() ?: return false
+  val parsed = value
+    .toLongOrNull()
+    ?: error("unrecognized value")
+  val view = dialog
+    ?.findViewById(id)
+    ?: view?.findViewById(id)
+  val property = user.profile.displayName ?: "unknown user name"
+  return true
+}
+
+fun elvisAfterPlainCall(
+  state: State,
+  cause: Throwable
+): Boolean {
+  val list = getOrPromoteCancellingList(state) ?: return false
+  val token = tryResume(Unit, null, onCancellation) ?: return false
+  val tokens = tryResume(Unit, null, onCancellation)
+    ?: return false
+  val retried = getOrPromoteCancellingList(state)
+    ?: return COMPLETING_RETRY
+  val handle = installParentHandle() ?: return false // fast path -- don't do anything without parent
+  val either = cached()
+    ?: loaded()
+    ?: return false
+  val alias = tag<TypeAliasTag>()
+    ?.abbreviatedType
+    ?: this
+  add(
+    getSubmoduleMetadata(submoduleDeclaration)
+      ?: return null
+  )
+  add(find(id) ?: return null)
+  if (state.isActive) {
+    while (true) {
+      val token = tryResume(Unit, null, onCancellation) ?: return false
+    }
+  }
+  val copies = causes.map { tryCopyException(it) ?: it }
+  val copied = causes.mapNotNull { cause ->
+    tryCopyException(cause) ?: recoverFromStackFrame(cause)
+  }
+  return true
+}
+
+fun swing() = toStringInternalImpl() ?: "Swing"
+
+override fun toString(): String = toStringInternalImpl()
+  ?: "Swing.immediate"
+
+val prev: Node get() = correctPrev() ?: findPrevious(_prev.value)
+
+public actual val previousNode: Node
+  get() = correctPrev() ?: findPrevNonRemoved(_prev.value)
+
+fun veryShortChains(file: File, router: Router) {
+  val rules = list().toSet()
+  val atLimit = verify(router).onDetach()
+  val overLimit = verify(routers)
+    .onDetach()
+  val property = list()
+    .toSet()
+    .size
+  val configs = Configs()
+    .configIn(workingDirectory)
+  val existing = names.filter {
+    File(it).exists()
+  }
+  verify(mock).dispose()
+  assertThat(open().isFormatted(A))
+  assertEquals(
+    0,
+    flowOf<Int>().count()
+  )
+  listOf(
+    known,
+    open().isFormatted(A),
+    open().isFormatted(B)
+  )
+  render(
+    title = name,
+    exists = File(name).exists()
+  )
+  if (File(name).exists()) return
 }

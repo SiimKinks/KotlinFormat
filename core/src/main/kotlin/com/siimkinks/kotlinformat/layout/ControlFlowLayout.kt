@@ -404,12 +404,12 @@ private fun DocBuilder.logicalWhenGroup(node: ASTNode, wrap: (Doc) -> Doc): Doc 
   return Doc.Group(
     doc = wrap(operands),
     forceBreak = node.logicalOperandCount() > 2 &&
-      (operands.flatWidth() ?: Int.MAX_VALUE) > SHORT_WHEN_CONDITION,
+      (operands.flatWidth() ?: Int.MAX_VALUE) > VERY_SHORT,
     id = id
   )
 }
 
-private fun ASTNode.logicalOperandCount(): Int = when {
+internal fun ASTNode.logicalOperandCount(): Int = when {
   isLogical() -> significantChildren().filterNot(ASTNode::isComment).let {
     it.first().logicalOperandCount() + it.last().logicalOperandCount()
   }

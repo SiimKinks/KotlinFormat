@@ -22,10 +22,8 @@ class ResultCacheTest {
     assertThat(
       listOf(
         before,
-        open()
-          .isFormatted(A),
-        open()
-          .isFormatted(B)
+        open().isFormatted(A),
+        open().isFormatted(B)
       )
     )
     .isEqualTo(listOf(false, true, false))
@@ -41,8 +39,7 @@ class ResultCacheTest {
 
     assertThat(
       mapOf(
-        "same" to open()
-          .isFormatted(A),
+        "same" to open().isFormatted(A),
         "other options" to open().isFormatted(
           bytes = A,
           config = FormatConfig(maxLineLength = 100)
@@ -120,10 +117,8 @@ class ResultCacheTest {
       reopened.save()
       listOf(
         known,
-        open()
-          .isFormatted(A),
-        open()
-          .isFormatted(B)
+        open().isFormatted(A),
+        open().isFormatted(B)
       )
     }
 
@@ -199,10 +194,8 @@ class ResultCacheTest {
 
     assertThat(
       listOf(
-        open()
-          .isFormatted(A),
-        open()
-          .isFormatted(B)
+        open().isFormatted(A),
+        open().isFormatted(B)
       )
     )
     .isEqualTo(listOf(true, true))

@@ -21,19 +21,24 @@ import org.jetbrains.kotlin.com.intellij.psi.tree.IFileElementType
 import org.jetbrains.kotlin.com.intellij.testFramework.LightVirtualFile
 import org.jetbrains.kotlin.idea.KotlinFileType
 import org.jetbrains.kotlin.idea.KotlinLanguage
-import org.jetbrains.kotlin.parsing.KotlinParser as CompilerParser
 import org.jetbrains.kotlin.parsing.KotlinParserDefinition
 import org.jetbrains.kotlin.parsing.parseEagerly
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.parsing.KotlinParser as CompilerParser
 
 internal class KotlinParser : AutoCloseable {
   private val disposable = Disposer.newDisposable("kotlinformat")
+
   private val fileFactory = PsiFileFactory.getInstance(
     CoreProjectEnvironment(disposable, application).project
   ) as PsiFileFactoryImpl
 
-  fun parse(source: String, isScript: Boolean = false, indexed: Boolean = false): KtFile {
+  fun parse(
+    source: String,
+    isScript: Boolean = false,
+    indexed: Boolean = false
+  ): KtFile {
     val file = file(
       source = source,
       isScript = isScript,
@@ -50,14 +55,20 @@ internal class KotlinParser : AutoCloseable {
       isScript = isScript,
       lazy = true
     )
-    val error = lazyFile.findError(indexed) ?: return lazyFile
+    val error = lazyFile
+      .findError(indexed)
+      ?: return lazyFile
     throw ParseError(
       offset = error.textOffset,
       description = error.errorDescription
     )
   }
 
-  private fun file(source: String, isScript: Boolean, lazy: Boolean): KtFile {
+  private fun file(
+    source: String,
+    isScript: Boolean,
+    lazy: Boolean
+  ): KtFile {
     val virtualFile = LightVirtualFile(
       when {
         isScript -> "Input.kts"
@@ -68,7 +79,12 @@ internal class KotlinParser : AutoCloseable {
     )
     SingleRootFileViewProvider.doNotCheckFileSizeLimit(virtualFile)
     if (lazy) virtualFile.putUserData(lazyKey, true)
-    return fileFactory.trySetupPsiForFile(virtualFile, KotlinLanguage.INSTANCE, false, false) as KtFile
+    return fileFactory.trySetupPsiForFile(
+      virtualFile,
+      KotlinLanguage.INSTANCE,
+      false,
+      false
+    ) as KtFile
   }
 
   private fun KtFile.findError(indexed: Boolean) = when {
@@ -89,11 +105,19 @@ internal class ParseError(
 private val application by lazy {
   setIdeaIoUseFallback()
   setupIdeaStandaloneExecution()
-  CoreApplicationEnvironment(Disposer.newDisposable("kotlinformat application"), false).apply {
+  CoreApplicationEnvironment(
+    Disposer.newDisposable("kotlinformat application"),
+    false
+  )
+  .apply {
     registerFileType(KotlinFileType.INSTANCE, "kt")
     registerFileType(KotlinFileType.INSTANCE, "kts")
     registerParserDefinition(EagerParserDefinition())
-    addExplicitExtension(LanguageASTFactory.INSTANCE, KotlinLanguage.INSTANCE, EagerAstFactory)
+    addExplicitExtension(
+      LanguageASTFactory.INSTANCE,
+      KotlinLanguage.INSTANCE,
+      EagerAstFactory
+    )
   }
 }
 
@@ -104,7 +128,10 @@ private class EagerParserDefinition : KotlinParserDefinition() {
 }
 
 private object EagerFileElementType : IFileElementType("kotlinformat.FILE", KotlinLanguage.INSTANCE) {
-  override fun doParseContents(chameleon: ASTNode, psi: PsiElement): ASTNode {
+  override fun doParseContents(
+    chameleon: ASTNode,
+    psi: PsiElement
+  ): ASTNode {
     val file = psi.containingFile
     val builder = PsiBuilderFactory
       .getInstance()
@@ -116,7 +143,9 @@ private object EagerFileElementType : IFileElementType("kotlinformat.FILE", Kotl
         chameleon.chars
       )
     if (file.viewProvider.virtualFile.getUserData(lazyKey) == true) {
-      return CompilerParser.parse(builder, file).firstChildNode
+      return CompilerParser
+        .parse(builder, file)
+        .firstChildNode
     }
     parseEagerly(
       builder = builder,
@@ -127,7 +156,9 @@ private object EagerFileElementType : IFileElementType("kotlinformat.FILE", Kotl
 }
 
 private object EagerAstFactory : ASTFactory() {
-  override fun createComposite(type: IElementType): CompositeElement? = when (type) {
+  override fun createComposite(
+    type: IElementType
+  ): CompositeElement? = when (type) {
     KtNodeTypes.LAMBDA_EXPRESSION -> KtLambdaExpression(null)
     else -> null
   }

@@ -50,8 +50,7 @@ class ConfigFileAgreementTest {
       "nested/a/b"
     )
     .forEach {
-      File(root, it)
-        .mkdirs()
+      File(root, it).mkdirs()
     }
     listOf("outer", "outer/inner/deep", "nested", "nested/a").forEach {
       File(root, "$it/${ConfigFile.NAME}")

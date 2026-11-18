@@ -114,3 +114,19 @@ class LongNames {
 }
 
 fun <H : Any, R, E : SqlNullability, RN : SqlNullability> EncodingType<H, R, E, RN>.nullBypassParameterEncoding() = nullBypassEncoding()
+
+fun observe(table: Table<*>, tables: Array<out Table<*>>) = copy(tables = tables, primary = table)
+
+fun observed(table: Table<*>, tables: Array<out Table<*>>) = copy(tables = tables, primary = table)
+
+fun AppComponents.start(app: Application): AppComponent = apply {
+  inject(app)
+  lifecycleManager()
+}
+
+fun AnAppComponent.start(app: Application): AppComponent = apply {
+  inject(app)
+  lifecycleManager()
+}
+
+fun fail(description: String): Nothing = throw InvalidConfigException(line = line, description = description)

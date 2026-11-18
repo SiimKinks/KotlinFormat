@@ -34,3 +34,13 @@ fun examples() {
 }
 
 fun fail(): Nothing = throw IllegalStateException(message())
+
+fun nestedNamedArguments(setting: Setting) {
+  copy(config = config.copy(maxLineLength = setting.positiveNumber()))
+  copy(config = FormatConfig(maxLineLength = 100))
+  copy(config = FormatConfig(100))
+  copy(wrap(config = config))
+  itemsStructure(key = keyColumn(sqlType = "INTEGER"), withoutRowId = false)
+  table(name = "items", structure = itemsStructure(key = keyColumn(sqlType = "INTEGER")))
+  copy(config = config.copy(maxLineLength = 100).validated())
+}

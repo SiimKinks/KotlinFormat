@@ -11,8 +11,8 @@ public data class FormatConfig(
   /** Puts every argument of a call with more than one named argument on its own line. */
   val namedArgumentsOnSeparateLines: Boolean = true,
   /**
-   * Ends parameter and argument lists that are broken across lines with a trailing comma. Lists on one line never
-   * have one. The input's trailing commas are ignored either way, so they never decide whether a list breaks.
+   * Ends parameter and argument lists that are broken across lines with a trailing comma. Lists on one line never have
+   * one. The input's trailing commas are ignored either way, so they never decide whether a list breaks.
    */
   val trailingCommas: Boolean = false,
   /** Writes `..` and `..<` with a space on each side, as in `0 .. 9`. Without it, ranges are tight: `0..9`. */

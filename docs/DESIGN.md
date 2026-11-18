@@ -900,8 +900,7 @@ lines:
 - **Call body.** When that call's arguments or trailing lambda, laid out flat up to the lambda's first statement,
   wouldn't fit on the signature line, the parameter list breaks first, and the call then breaks only if it still
   doesn't fit after `)`. This only happens when the signature line up to and including the call's `(` or `{` is longer
-  than 65 characters, not counting indentation, so short signatures stay whole. Arguments that break anyway, such as
-  more than one named argument, don't count.
+  than 65 characters, not counting indentation, so short signatures stay whole.
 - **Chain body.** When the expression body is a chain that puts every link on its own line, the parameters break
   whenever its first line, up to the end of the receiver, is longer than 65 characters. A chain body that breaks only
   because it doesn't fit on the signature line follows the same rule when its receiver fits on that line: the
@@ -913,7 +912,9 @@ lines:
   first line, up to and including `{`, is longer than 65 characters. The same goes for a chain whose receiver always
   spans lines: a `when` or `try`, an `if` with block branches, an object literal, or a call whose trailing lambda
   always breaks, such as `flow {` with a body that does work. Only the first line up to and including the receiver's
-  `{` counts, whatever links follow the `}`.
+  `{` counts, whatever links follow the `}`. A call body follows the same rule when its arguments always break, such
+  as more than one named argument, or when its trailing lambda always breaks: the first line counts up to and
+  including that `(` or `{`.
 - **Measuring the first line.** Each of these counts the first line as it is printed with the parameters on it,
   including the `(` or `{` it ends with, so a `when` body, a call with arguments and a call with a trailing lambda all
   keep their parameters on a first line of 65 characters and break them on one of 66.
@@ -968,6 +969,14 @@ fun structure(
   parentColumns: List<ColumnStructure>,
   childParent: ColumnStructure
 ) = DatabaseStructure(parentColumns.map(ColumnStructure::table), childParent)
+
+fun observed(
+  table: Table<*>,
+  tables: Array<out Table<*>>
+) = copy(
+  tables = tables,
+  primary = table
+)
 
 fun readerConnections(count: Int) = apply {
   require(count >= 0) { "Reader connection count cannot be negative: $count" }
@@ -1283,7 +1292,9 @@ constructor(
 ### Properties
 
 The getter of a computed `val` stays on the property's line when it is the only accessor, has an expression body and
-no modifiers or comments before it, and its first line fits there. Its continuation lines indent under the property. Otherwise accessors
+no modifiers or comments before it, and its first line fits there. Its continuation lines indent under the property.
+A getter whose value is a [`?:` after a call](#elvis) moves to its own line when the property's line would hold more
+than 65 characters. Otherwise accessors
 and explicit backing fields go on their own lines, indented under the property, and accessor bodies are laid out like
 function bodies. A backing field's initializer is laid out like a property's. A `//` comment at the end of the
 property's line stays there, and a comment on its own line before an accessor stays on its own line, indented like
@@ -1445,13 +1456,17 @@ val adapter: EntityDefaultIdentityAdapter<TestEntity> = object :
 
 A call stays on one line when it fits. Otherwise every argument goes on its own line, with `)` on its own line. With
 `FormatConfig.namedArgumentsOnSeparateLines` (on by default), a call with more than one named argument always breaks.
+So does a call with a named argument whose value is a call with a named argument of its own, as in
+`copy(config = FormatConfig(maxLineLength = 100))`. When that value is the outer call's only argument, the inner call
+breaks too, so the two read as one nested structure. Next to other arguments the inner call keeps its line:
+`key = keyColumn(sqlType = "INTEGER"),`.
 A call with two or more arguments, not counting a trailing lambda, also breaks when it is longer than 65 characters
 from its name through `)`, so `mapOf(…)` with two long pairs or `Files.move(…)` with four arguments puts each
 argument on its own line even when the line fits. A receiver and whatever comes before the call on the line don't
 count, so `nodes[i] = setLinkToPrevious(nodes[i], previous)` keeps its line. Such a call always breaks, like one with
 more than one named argument, so what encloses it breaks too: `assertThat(listOf(…))` puts `listOf(` on its own
 line, a condition opens its parentheses, and an `if` expression gets braces. A chain link that makes such a call
-keeps the exception for links that always break, so `assertThat(rows).isEqualTo(` and `}.verifyLines(` stay together.
+keeps the exception for links that always break, so `assertThat(rows).isEqualTo(` stays together.
 The measure doesn't depend on the line limit. Under a narrow limit these calls break anyway, and only the links
 around them change.
 A call whose arguments hold a call with two or more arguments breaks the same way when it is longer than 60
@@ -1461,6 +1476,8 @@ shorter call, so `check(queue.addLast(Item(producer, index++)))` keeps its line.
 such a call and one of that call's arguments is a call too, the inner call breaks as well:
 `assertThat(listOf(result, file.readText(), formatted.readText()))` puts each element on its own line, while
 `assertThat(run("--cache-dir", cacheDirectory.path, "--check", root.path))` keeps `run(…)` on one line.
+A call with two or more arguments also breaks when one of them is a [very short chain](#call-chains) that starts with
+a call, such as `open().isFormatted(A)`: the chain keeps its line, and each argument gets its own.
 A trailing lambda stays after `)`, and its body breaks before the arguments do. Trailing commas follow
 `trailingCommas`, as in parameter lists.
 
@@ -1470,6 +1487,16 @@ println(a, b)
 configure(
   name = "x",
   enabled = true
+)
+copy(
+  config = config.copy(
+    maxLineLength = setting.positiveNumber()
+  )
+)
+listOf(
+  known,
+  open().isFormatted(A),
+  open().isFormatted(B)
 )
 scope.launch(dispatcher, CoroutineStart.LAZY) {
   repository.refreshEverythingFromTheNetworkAndUpdateTheLocalCache(force = true)
@@ -1483,8 +1510,13 @@ So does a chain with a property after one of its calls, as in `Thread.currentThr
 more links with a call among them, as in `from.structure.columns.mapNotNull {` or `kotlinx.coroutines.guide.main()`.
 For these two a call receiver doesn't count as a call, so `File(root, "a").path` stays on one line, and neither holds
 in a condition, where call receivers don't count either: `if (!done.trySend(true).isSuccess) return` keeps its line.
-A call receiver counts as a call, so `verify(mock).dispose()` breaks before `.dispose()`, unless one of the links
-always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. The exception doesn't
+A call receiver counts as a call, so `verify(disposable).dispose()` breaks before `.dispose()`, unless one of the links
+always breaks, such as a block lambda: `newSingleThreadContext(name).use {` stays together. A call receiver followed
+by a single link doesn't count either when the whole chain is at most 25 characters wide, the same measure that keeps
+a very short [elvis](#elvis) or [`when` condition](#when) whole: `list().toSet()`, `File(it).exists()` and
+`verify(mock).dispose()` stay on one line, while `Configs().configIn(workingDirectory)` breaks. Among several
+arguments such a chain still puts each argument on its own line, see [argument lists](#argument-lists). The block
+lambda exception doesn't
 hold when a link is a call with a trailing lambda whose name is longer than 10 characters, counted without type
 arguments or backticks. A long name reads as a step of its own, so `flowOf(1, 2, 3).collectLatest {` breaks before
 `.collectLatest`, while `getInputStream(entry).use {` and `flowOf(1).mapIndexed {` stay together. A link that always
@@ -1546,14 +1578,14 @@ above its links, while `verify(it.presenter, never())` and `walkRefs(root, false
 depend on the line limit, so a project with a narrow limit never sees short receivers break for this reason.
 
 The same goes for a receiver that ends in a `}` on its own line: a call whose trailing lambda breaks, a lambda, an
-object literal, or an `if`, `when` or `try` expression. Every link starts its own line at the column of the `}`.
-This decides only where the links go once the chain breaks. A chain that doesn't break, such as `}.also {` followed
-by a block lambda, stays on the line of the `}`.
+object literal, or an `if`, `when` or `try` expression. Every link starts its own line at the column of the `}`, also a
+single link that would fit after it and one that is a call with a block lambda: `}` above `.also {`, and `}` above
+`.message`. In a script too, whatever the chain's length.
 
 Both rules also hold when the bracket is followed on its line by one or more `!!`, an index whose brackets stay on
 that line, or the `)` of parentheses around the receiver: after `}!!`, `)[0]` or `})` the links start at the column
-of the first bracket. Such a suffix only moves the links, even after a `)`: `)!!.toDomain()` stays on one line, the
-way `}.also {` does. When the index breaks, its `]` starts the last line and the links are indented as usual.
+of the first bracket, on lines of their own, as in `)!!` above `.toDomain()`. When the index breaks, its `]` starts the
+last line and the links are indented as usual.
 
 ```kotlin
 val names = users
@@ -1583,6 +1615,7 @@ System
   .toString()
 verify(disposable)
   .dispose()
+val rules = list().toSet()
 newSingleThreadContext(name).use {
   testBody(it)
 }
@@ -1612,13 +1645,30 @@ val label = when (state) {
 }
 .uppercase()
 .trim()
+val thread = Thread {
+  work()
+}
+.also {
+  register(it)
+}
 ```
 
 ### Elvis
 
 `a ?: b` stays on one line when it fits and its first operand is on one line. Otherwise, and always when there are two
 or more `?:`, as in `a ?: b ?: c`, every `?:` starts a line. The count includes the `?:` in parentheses that form the
-first operand or start its chain, so `(alias ?: declaration.name)?.let(::quote) ?: ""` breaks. The `?:` are indented
+first operand or start its chain, so `(alias ?: declaration.name)?.let(::quote) ?: ""` breaks. A `?:` after a chain
+with a call in it counts like one more link, so it starts a line as well and the chain breaks with it, unless the whole
+expression is at most 25 characters wide: `reader.next() ?: break` and `id?.hashCode() ?: 0` stay on one line, while
+`queue.removeFirstOrNull() ?: return false` breaks. A chain that starts with a call counts even when its links are
+properties, as in `tag<Alias>()?.abbreviatedType ?: this`.
+A `?:` after a call with no receiver is a guard or a fallback rather than a link, so it stays on the call's line while
+that line holds at most 65 characters, not counting indentation or a comment after it, the same measure that decides
+when parameters break: `val worker = parkedWorkersStackPop() ?: return false` stays, and a line of 66 characters breaks
+before `?:`. What the line holds before the call counts, so a getter on its property's line moves to its own line
+first, and a lambda breaks before the `?:` in it does. As a call argument such a `?:` keeps the rule for chains and
+breaks past 25 characters, so `add(findMetadata(declaration) ?: return null)` puts the argument on its own lines.
+The `?:` are indented
 like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines up with the first
 `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line at
 the column of the `}`, the same rules as for chain links, including a `!!`, index or `)` that follows the bracket, as in
@@ -1626,6 +1676,15 @@ the column of the `}`, the same rules as for chain links, including a `!!`, inde
 
 ```kotlin
 val short = user?.name ?: "unknown"
+val line = reader.next() ?: break
+val unknown = rules
+  .firstOrNull { it !in ruleIds }
+  ?: return rules
+val worker = parkedWorkersStackPop() ?: return false
+val retried = getOrPromoteCancellingList(state)
+  ?: return COMPLETING_RETRY
+val previousNode: Node
+  get() = correctPrevious() ?: findPreviousNonRemoved(previous)
 val cached = cache
   .get(key)
   ?: database.load(key)
@@ -1656,10 +1715,23 @@ val cached = synchronized(lock) {
 
 `&&` and `||` stay on one line when they fit. Otherwise the line breaks after every `&&` and `||`, and the operands that
 follow go at the continuation indent, deeper than chain links and bodies, so they don't read as new statements. Mixed
-chains break all their operators at one level. Operands in parentheses break whenever the chain breaks, with every
-operand inside on its own line at one indent. A first operand that spans lines is indented one extra level, so its
+chains break all their operators at one level. A first operand that spans lines is indented one extra level, so its
 links, or the inside of its `(…)`, sit deeper than the operands that follow, and a `)` lines up with them. Unlike `.`,
 `?.` and `?:`, which start a line, these operators end one, as in ktlint, ktfmt and IntelliJ's default Kotlin style.
+
+An expression with three or more operands, counting those inside parentheses, always breaks when it is wider than 65
+characters from its first operand to its last, even when the line fits, so a test with that much structure reads as a
+list: `return next == null ||` above `next.elementType in listClosers ||` and
+`next.elementType == KtTokens.SEMICOLON`. Shorter ones stay whole, as does any expression with two operands that fits.
+The measure doesn't depend on the line limit. It holds wherever the expression stands: as a value, as an argument,
+whose call then breaks like one with [arguments that always break](#argument-lists), as a lambda body, and as an `if`
+or `while` condition, which then opens its parentheses. A `when` condition has a tighter measure of its own (see
+[When](#when)).
+
+Operands in parentheses follow the same rule on their own: they open, with every operand inside on its own line at one
+indent, when they hold three or more operands wider than 65 characters or don't fit, and otherwise stay on one line, as
+in `(state is Finishing && state.isCancelling)`. Only in an expression that breaks because it doesn't fit, without
+being that wide or having that many operands, do they open whenever it breaks.
 
 ```kotlin
 val ready = configuration
@@ -1686,6 +1758,17 @@ val middle = user.isAdmin ||
       user.email.endsWith("@example.com") &&
       user.createdAt > threshold
     )
+val structuresChanged = changedPublishedNames.isNotEmpty() ||
+    addedPersistentStructure ||
+    removedPersistentStructure
+val cancelled = state is CompletedExceptionally ||
+    (state is Finishing && state.isCancelling)
+val small = a == null || b == null || c
+check(
+  segment === receiveSegment.value ||
+      segment === sendSegment.value ||
+      segment === bufferEndSegment.value
+)
 ```
 
 ### Binary operators
@@ -1725,7 +1808,11 @@ always breaks keep each operator between the operands: after a block, such as a 
 `when` or a call whose named arguments always break, as in `} doReturn 8L` or `) != EntityInsertResult.Ignored`; at
 the end of a broken chain, as in `?.toBoolean() == true`; and before one, with the next operand's receiver or call on
 the operator's line, as in `} and whenCreating(1) {` or `versions == versions` followed by `.distinct()`. Arithmetic
-always breaks after its operators.
+breaks after its operators, with one exception: when it has exactly two operands, the first always spans lines and the
+second is a plain value (a name, a literal, a string or a property path such as `release.databaseId`), the second stays
+on the first one's last line when it fits there, as in `.count { it == '\n' } + 1` or `} + "K"`. The first operand then
+takes no extra indent, since no operand follows on a line of its own. A second operand that makes a call is a step of
+its own and breaks as usual, and so does one that doesn't fit: it goes on the next line at the continuation indent.
 
 Assignments keep their operator on the target's line and lay out the value like a property initializer.
 
@@ -1775,6 +1862,17 @@ val hash = 31 * rowResult +
       else -> cell.hashCode()
     }
 val until = (0 ..< count).toList()
+val line = substring(0, offset)
+  .count { it == '\n' } + 1
+val arguments = listOf(
+  namedArgument("connection", "connection"),
+  namedArgument("schema", "this")
+) + extra
+val inputs = fixture
+      .task
+      .committedInputs
+      .toSet() -
+    originalInputs.toSet()
 ```
 
 ### If
@@ -1791,7 +1889,8 @@ of `=` or `return`. Added braces count like braces in the input for every other 
 `verify(view).attach(` stays together when its `if` argument gets braces.
 
 A condition that doesn't fit breaks inside its parentheses, with `(` ending the `if` line and `) {` starting the line
-after the condition, and an `&&` or `||` condition puts every operand on its own line. A chain condition does the
+after the condition, and an `&&` or `||` condition puts every operand on its own line. So does an `&&` or `||` condition
+that [always breaks](#logical-operators): three or more operands wider than 65 characters. A chain condition does the
 same whenever the chain breaks. A condition that is a single call stays hugged to the parentheses and breaks its
 arguments instead.
 
@@ -1827,6 +1926,13 @@ if (
     .any { !it.isBound() }
 ) {
   attach(entering)
+}
+if (
+  newContext == this.context &&
+  newCapacity == this.capacity &&
+  newOverflow == this.onBufferOverflow
+) {
+  return this
 }
 if (assertReturnTypeSameAsFirstParamType(
   firstMethod = objectToDbValueMethod,
@@ -2189,8 +2295,8 @@ The same rules hold inside parameter lists, argument lists, call chains and `&&`
 - An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression.
 - An own-line comment stays on its own line above the item or link that follows it.
 - An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers. That
-  includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`, and several in a
-  row.
+  includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`, one that starts
+  the line of an operand after a broken operator, and several in a row.
 
 ```kotlin
 fun first() { // after brace
@@ -2425,6 +2531,10 @@ build to another formatter version.
   non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
   layout decisions that don't survive a second pass. Files are formatted in parallel, one formatter per thread, and
   reported in path order.
+- **Internal errors**: the CLI tests that need a file to fail format 100,000 nested parentheses on workers with a
+  1 MiB stack instead of the 16 MiB one. How much stack a level of nesting takes depends on what the JVM has compiled
+  so far, from over 500 bytes down to under 300, so on 16 MiB such a file sometimes formats. On 1 MiB it would need
+  to fit a level in 10 bytes, less than one stack frame.
 - **Native executable**: `./gradlew :cli:nativeImageTest` builds the executable and runs it on every fixture input and
   on a file of rarely used syntax. What it prints, returns and writes must equal what the CLI does on the JVM. The
   parser creates syntax elements by reflection, which an executable can only do for the classes listed in its metadata:

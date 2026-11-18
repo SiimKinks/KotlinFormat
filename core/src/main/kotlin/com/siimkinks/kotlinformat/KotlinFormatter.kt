@@ -12,25 +12,34 @@ import com.siimkinks.kotlinformat.rewrite.defaultRules
 import org.jetbrains.kotlin.psi.KtFile
 
 /**
- * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning,
- * then a layout pass that rebuilds all whitespace from the syntax tree.
+ * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning, then a
+ * layout pass that rebuilds all whitespace from the syntax tree.
  *
  * Instances hold a parser environment, are not thread-safe and must be closed.
  */
 public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) : AutoCloseable {
   private val parser = KotlinParser()
+
   private val ruleEngine = RuleEngine(
     parser = parser,
-    rules = defaultRules(config).filterNot { it.id in config.disabledRules }
+    rules = defaultRules(config)
+      .filterNot { it.id in config.disabledRules }
   )
 
   /** Formats [source]. Set [isScript] for `.kts` files. */
-  public fun format(source: String, isScript: Boolean = false): String = formatWithDiagnostics(
+  public fun format(
+    source: String,
+    isScript: Boolean = false
+  ): String = formatWithDiagnostics(
     source = source,
     isScript = isScript
-  ).output
+  )
+  .output
 
-  internal fun formatWithDiagnostics(source: String, isScript: Boolean = false): FormatResult {
+  internal fun formatWithDiagnostics(
+    source: String,
+    isScript: Boolean = false
+  ): FormatResult {
     val rewritten = ruleEngine.rewrite(
       source = normalize(source),
       isScript = isScript
@@ -42,7 +51,8 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
         config = config,
         file = laidOutFile
       )
-      val printed = DocPrinter(maxWidth = config.maxLineLength).layout(builder.build())
+      val printed = DocPrinter(maxWidth = config.maxLineLength)
+        .layout(builder.build())
       if (laidOutFile === rewritten.file && printed.text == rewritten.text) {
         return FormatResult(
           output = printed.text,
@@ -68,7 +78,9 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
         expected = rewritten.file,
         actual = outputFile
       )
-      if (difference != null) throw FormatException.NonEquivalentOutput(difference)
+      if (difference != null) {
+        throw FormatException.NonEquivalentOutput(difference)
+      }
       return FormatResult(
         output = printed.text,
         rewritten = rewritten.text,
@@ -82,7 +94,10 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     parser.close()
   }
 
-  private fun parseOutput(output: String, isScript: Boolean): KtFile = try {
+  private fun parseOutput(
+    output: String,
+    isScript: Boolean
+  ): KtFile = try {
     parser.parse(
       source = output,
       isScript = isScript

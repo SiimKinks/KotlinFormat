@@ -8,13 +8,20 @@ import org.jetbrains.kotlin.psi.KtFile
 
 internal inline fun <reified T : KtElement> KtFile.elementsOfType(): List<T> = elementsOfType(T::class.java)
 
-internal fun <T : KtElement> KtFile.elementsOfType(type: Class<T>): List<T> {
-  val index = getUserData(indexKey) ?: ElementIndex(node).also { putUserData(indexKey, it) }
+internal fun <T : KtElement> KtFile.elementsOfType(
+  type: Class<T>
+): List<T> {
+  val index = getUserData(indexKey)
+    ?: ElementIndex(node).also {
+      putUserData(indexKey, it)
+    }
   return index.ofType(type)
 }
 
 internal fun KtFile.firstError(): PsiErrorElement? {
-  node.forEachInPreOrder { if (it is PsiErrorElement) return it }
+  node.forEachInPreOrder {
+    if (it is PsiErrorElement) return it
+  }
   return null
 }
 

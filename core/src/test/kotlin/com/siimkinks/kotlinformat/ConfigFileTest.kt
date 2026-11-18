@@ -104,8 +104,13 @@ class ConfigFileTest {
 
   @Test
   fun `options that are not set keep their defaults`() {
-    assertThat(ConfigFile.parse("# nothing set\r\ntrailingCommas = true\r\n"))
-      .isEqualTo(ConfigFile(config = FormatConfig(trailingCommas = true)))
+    assertThat(ConfigFile.parse("# nothing set\r\ntrailingCommas = true\r\n")).isEqualTo(
+      ConfigFile(
+        config = FormatConfig(
+          trailingCommas = true
+        )
+      )
+    )
   }
 
   @Test
@@ -130,7 +135,8 @@ class ConfigFileTest {
     .mapValues { (_, text) ->
       assertThrows<InvalidConfigException> {
         ConfigFile.parse(text)
-      }.message
+      }
+      .message
     }
 
     assertThat(errors).isEqualTo(

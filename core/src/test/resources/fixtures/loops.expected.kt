@@ -88,7 +88,12 @@ class Examples {
       step()
 
       check()
-    } while (running && attemptsSoFar < maximumAttempts && dependentsByReferencedName.isNotEmpty() && ready())
+    } while (
+      running &&
+      attemptsSoFar < maximumAttempts &&
+      dependentsByReferencedName.isNotEmpty() &&
+      ready()
+    )
   }
 
   fun labels() {

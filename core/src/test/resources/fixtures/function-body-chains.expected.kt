@@ -122,7 +122,8 @@ class BraceReceivers {
   ) = when (identifier) {
     1L -> "one"
     else -> "other"
-  }.toString()
+  }
+  .toString()
 
   fun describeAccountStateForUsers(
     identifier: Long,
@@ -132,7 +133,8 @@ class BraceReceivers {
     load(identifier)
   } catch (e: Exception) {
     null
-  }.toString()
+  }
+  .toString()
 
   fun describeAccountStateForUsers(
     identifier: Long,
@@ -142,7 +144,8 @@ class BraceReceivers {
     load(identifier)
   } else {
     null
-  }.toString()
+  }
+  .toString()
 
   fun describeAccountStateForUsers(
     identifier: Long,
@@ -150,7 +153,8 @@ class BraceReceivers {
     timeoutMillis: Long
   ) = object : Foo {
     override fun bar() = 1
-  }.also {
+  }
+  .also {
     register(it)
   }
 

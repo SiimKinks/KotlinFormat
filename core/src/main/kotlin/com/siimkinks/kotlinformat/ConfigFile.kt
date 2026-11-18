@@ -18,20 +18,23 @@ public data class ConfigFile(
   /** Whether `.kts` files are formatted. */
   val formatScripts: Boolean = true,
   /**
-   * Files and directories that are not formatted, as paths relative to the config file's directory. `*` and `?`
-   * match within a name, and `**` matches across directories. A pattern that matches a directory excludes
-   * everything in it.
+   * Files and directories that are not formatted, as paths relative to the config file's directory. `*` and `?` match
+   * within a name, and `**` matches across directories. A pattern that matches a directory excludes everything in it.
    */
   val exclude: List<String> = emptyList()
 ) {
-  private val excluded by lazy { exclude.map(::globRegex) }
+  private val excluded by lazy {
+    exclude.map(::globRegex)
+  }
 
   /** Whether the file at [path] is formatted. The path is relative to the config file's directory and uses `/`. */
   public fun formats(path: String): Boolean = when {
     !formatScripts && path.endsWith(".kts") -> false
     else -> path
       .pathAndParents()
-      .none { candidate -> excluded.any { it.matches(candidate) } }
+      .none { candidate ->
+        excluded.any { it.matches(candidate) }
+      }
   }
 
   public companion object {
@@ -49,7 +52,9 @@ public data class ConfigFile(
           )
         }
         .fold(ConfigFile()) { file, setting ->
-          if (!seen.add(setting.option)) setting.fail("`${setting.option}` is set more than once")
+          if (!seen.add(setting.option)) {
+            setting.fail("`${setting.option}` is set more than once")
+          }
           file.with(setting)
         }
     }
@@ -67,7 +72,10 @@ public data class ConfigFile(
      * Like [find], but remembers the answer for each directory it looks in [found], so that finding the config files
      * for many directories of one tree looks in each directory once.
      */
-    public fun find(directory: File, found: MutableMap<File, File?>): File? = findFrom(
+    public fun find(
+      directory: File,
+      found: MutableMap<File, File?>
+    ): File? = findFrom(
       directory = directory.absoluteFile,
       found = found
     )
@@ -85,7 +93,9 @@ private class Setting(
   val option: String,
   val value: String
 ) {
-  fun fail(description: String): Nothing = throw InvalidConfigException(
+  fun fail(
+    description: String
+  ): Nothing = throw InvalidConfigException(
     line = line,
     description = description
   )
@@ -101,12 +111,16 @@ private class Setting(
     else -> fail("`$option` must be `true` or `false`, not `$value`")
   }
 
-  fun typeInference(): TypeInference = TypeInference.entries.firstOrNull { it.name == value }
+  fun typeInference(): TypeInference = TypeInference
+    .entries
+    .firstOrNull { it.name == value }
     ?: fail("`$option` must be one of ${TypeInference.entries.joinToString()}, not `$value`")
 
   fun rules(): Set<String> {
     val rules = list().toSet()
-    val unknown = rules.firstOrNull { it !in ruleIds } ?: return rules
+    val unknown = rules
+      .firstOrNull { it !in ruleIds }
+      ?: return rules
     fail("Unknown rule `$unknown`. The rules are ${ruleIds.joinToString()}")
   }
 
@@ -124,7 +138,10 @@ private class Setting(
     .filter(String::isNotEmpty)
 }
 
-private val ruleIds by lazy { defaultRules(FormatConfig()).map(Rule::id) }
+private val ruleIds by lazy {
+  defaultRules(FormatConfig())
+    .map(Rule::id)
+}
 
 private val globToken = Regex("""\*\*/|\*\*|\*|\?|[^*?]+""")
 
@@ -142,27 +159,70 @@ private fun parseSetting(line: String, number: Int): Setting? {
       )
       .trim()
   )
-  if (setting.option.isEmpty() || setting.value.isEmpty()) setting.fail("Expected `option = value`, not `$line`")
+  if (setting.option.isEmpty() || setting.value.isEmpty()) {
+    setting.fail("Expected `option = value`, not `$line`")
+  }
   return setting
 }
 
-private fun ConfigFile.with(setting: Setting): ConfigFile = when (setting.option) {
+private fun ConfigFile.with(
+  setting: Setting
+): ConfigFile = when (setting.option) {
   "version" -> copy(version = setting.value)
-  "maxLineLength" -> copy(config = config.copy(maxLineLength = setting.positiveNumber()))
-  "indent" -> copy(config = config.copy(indent = setting.positiveNumber()))
-  "continuationIndent" -> copy(config = config.copy(continuationIndent = setting.positiveNumber()))
-  "namedArgumentsOnSeparateLines" -> copy(config = config.copy(namedArgumentsOnSeparateLines = setting.boolean()))
-  "trailingCommas" -> copy(config = config.copy(trailingCommas = setting.boolean()))
-  "spaceAroundRanges" -> copy(config = config.copy(spaceAroundRanges = setting.boolean()))
-  "typeInference" -> copy(config = config.copy(typeInference = setting.typeInference()))
-  "explicitApi" -> copy(config = config.copy(explicitApi = setting.boolean()))
-  "disabledRules" -> copy(config = config.copy(disabledRules = setting.rules()))
+  "maxLineLength" -> copy(
+    config = config.copy(
+      maxLineLength = setting.positiveNumber()
+    )
+  )
+  "indent" -> copy(
+    config = config.copy(
+      indent = setting.positiveNumber()
+    )
+  )
+  "continuationIndent" -> copy(
+    config = config.copy(
+      continuationIndent = setting.positiveNumber()
+    )
+  )
+  "namedArgumentsOnSeparateLines" -> copy(
+    config = config.copy(
+      namedArgumentsOnSeparateLines = setting.boolean()
+    )
+  )
+  "trailingCommas" -> copy(
+    config = config.copy(
+      trailingCommas = setting.boolean()
+    )
+  )
+  "spaceAroundRanges" -> copy(
+    config = config.copy(
+      spaceAroundRanges = setting.boolean()
+    )
+  )
+  "typeInference" -> copy(
+    config = config.copy(
+      typeInference = setting.typeInference()
+    )
+  )
+  "explicitApi" -> copy(
+    config = config.copy(
+      explicitApi = setting.boolean()
+    )
+  )
+  "disabledRules" -> copy(
+    config = config.copy(
+      disabledRules = setting.rules()
+    )
+  )
   "formatScripts" -> copy(formatScripts = setting.boolean())
   "exclude" -> copy(exclude = setting.globs())
   else -> setting.fail("Unknown option `${setting.option}`")
 }
 
-private fun findFrom(directory: File?, found: MutableMap<File, File?>): File? = when (directory) {
+private fun findFrom(
+  directory: File?,
+  found: MutableMap<File, File?>
+): File? = when (directory) {
   null -> null
   in found -> found[directory]
   else -> {
@@ -174,7 +234,10 @@ private fun findFrom(directory: File?, found: MutableMap<File, File?>): File? = 
         directory = directory.parentFile,
         found = found
       )
-    }.also { found[directory] = it }
+    }
+    .also {
+      found[directory] = it
+    }
   }
 }
 

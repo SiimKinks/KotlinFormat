@@ -34,3 +34,16 @@ fun chains() {
     ?: b
 }
 fun <T>   /* explanation */   convert(value: T, /* target */ type: KClass<T>): T = TODO()
+
+fun commentsLeadingOperands() {
+  val sum = firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough +
+    /* why */ secondOperandWithAVeryLongNameToFill
+  val both = firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough &&
+    /* why */ secondOperandWithAVeryLongNameToFill
+  val short = first +
+    /* why */ second
+  val fallback = first ?:
+    /* why */ second
+  val mixed = firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough + // end
+    /* why */ secondOperandWithAVeryLongNameToFill
+}

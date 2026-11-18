@@ -5,20 +5,29 @@ import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtPostfixExpression
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtTryExpression
 import org.jetbrains.kotlin.psi.KtTypeReference
+import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
- * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines. A first operand
- * that is a chain breaks with it. After a call whose arguments break, every `?:` starts at the column of its `)`, and
- * after a `}` on its own line, at the column of that `}`.
+ * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines, and always when
+ * the first operand is a call or a chain with a call and the whole expression is wider than [VERY_SHORT]. A single
+ * `?:` after a call with no receiver, other than as a call argument, breaks instead when its line holds more than
+ * [SHORT_SIGNATURE] columns after its indentation. A first operand that is a chain breaks with it. After a call whose
+ * arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line, at the column of that
+ * `}`.
  */
 internal fun DocBuilder.elvis(node: ASTNode): Doc {
   val operands = ArrayDeque<ASTNode>()
@@ -59,31 +68,53 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     Doc.Concat(leading[index] + operator + element(operand) + trailing[index + 1])
   }
   val commented = before.any(List<ASTNode>::isNotEmpty) ||
-    after.any { comments -> !comments.all { it.isInlineComment } }
+    after.any { comments -> !comments.all { it.leadsItem } }
+  val flatRest = Doc.Concat(rest.map { concat(text(" "), it) })
+  val restWidth = flatRest.flatWidth() ?: Int.MAX_VALUE
+  val afterPlainCall = first.psi is KtCallExpression && node.treeParent?.psi !is KtValueArgument && !commented &&
+    operands.size == 1 && restWidth < SHORT_SIGNATURE
+  val shortLineMeasure = when {
+    afterPlainCall -> Doc.IfGroupBreaks(
+      id = id,
+      breakDoc = emptyDoc,
+      flatDoc = emptyDoc,
+      undecidedDoc = Doc.IfShortLine(
+        maxWidth = SHORT_SIGNATURE - restWidth,
+        shortDoc = emptyDoc,
+        longDoc = concat(Doc.IfBreak(Doc.HardLine), tooWide),
+        measureExactly = true
+      )
+    )
+    else -> emptyDoc
+  }
   return Doc.Group(
     doc = concat(
       Doc.Concat(listOf(firstDoc) + trailing[0]),
       alignedAfter(
         arguments = firstArguments,
         aligned = rest,
-        otherwise = indent(
-          config.indent,
-          Doc.Concat(rest.map { concat(line, it) })
+        otherwise = concat(
+          shortLineMeasure,
+          indent(
+            config.indent,
+            Doc.Concat(rest.map { concat(line, it) })
+          )
         )
       )
     ),
-    forceBreak = commented || operands.size + first.parenthesizedElvisCount() >= 2,
+    forceBreak = commented || operands.size + first.parenthesizedElvisCount() >= 2 ||
+      !afterPlainCall && first.makesCall() && (concat(firstDoc, flatRest).flatWidth() ?: Int.MAX_VALUE) > VERY_SHORT,
     id = id
   )
 }
 
 /**
- * What goes between an operator and its right operand: [separator] when there are no comments or only inline ones,
- * which stay attached to the operand. Otherwise the comments in order, end-of-line ones on the operator's line and
- * own-line ones on their own lines, then a line break.
+ * What goes between an operator and its right operand: [separator] when there are no comments or only `/* … */` ones
+ * followed by the operand on their line, which stay attached to the operand. Otherwise the comments in order,
+ * end-of-line ones on the operator's line and own-line ones on their own lines, then a line break.
  */
 private fun DocBuilder.commentsBefore(comments: List<ASTNode>, separator: Doc): Doc {
-  if (comments.all { it.isInlineComment }) {
+  if (comments.all { it.leadsItem }) {
     return Doc.Concat(listOf(separator) + comments.map { concat(comment(it), text(" ")) })
   }
   val parts = mutableListOf<Doc>()
@@ -197,6 +228,28 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
     ?.node ?: operands.first()
   val parenthesizedFirst = !attached && firstRoot.psi is KtParenthesizedExpression &&
     !firstRoot.significantChildren()[1].isLogical()
+  val trailingValue = level <= ADDITIVE &&
+    operands.size == 2 &&
+    firstRoot.psi !is KtParenthesizedExpression &&
+    (operatorComments + commentsBeforeOperator).flatten().isEmpty() &&
+    operands[1].isPlainValue() &&
+    docs.first().containsHardBreak() &&
+    !docs[1].containsHardBreak()
+  if (trailingValue) {
+    return concat(
+      docs.first(),
+      text(" ${operators.first()}"),
+      Doc.IfFits(
+        measure = concat(text(" "), docs[1]),
+        flatDoc = text(" "),
+        breakDoc = indent(
+          config.continuationIndent,
+          Doc.HardLine
+        )
+      ),
+      docs[1]
+    )
+  }
   val firstMark = MarkId()
   val tail = Doc.Concat(
     operators.mapIndexed { index, operator ->
@@ -252,6 +305,21 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   }
 }
 
+private fun ASTNode.isPlainValue(): Boolean = when (val expression = psi) {
+  is KtConstantExpression, is KtNameReferenceExpression, is KtThisExpression, is KtStringTemplateExpression -> true
+  is KtDotQualifiedExpression -> expression.receiverExpression.node.isPlainValue() &&
+    expression.selectorExpression is KtNameReferenceExpression
+  else -> false
+}
+
+private fun ASTNode.makesCall(): Boolean = when (val expression = psi) {
+  is KtQualifiedExpression -> expression.selectorExpression is KtCallExpression ||
+    expression.receiverExpression.node.makesCall()
+  is KtCallExpression -> true
+  is KtPostfixExpression -> expression.baseExpression?.node?.makesCall() == true
+  else -> false
+}
+
 private fun ASTNode.parenthesizedElvisCount(): Int {
   val root = (psi as? KtQualifiedExpression)?.chainRoot() ?: psi
   val inner = (root as? KtParenthesizedExpression)?.expression ?: return 0
@@ -268,10 +336,11 @@ internal fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken 
 
 /**
  * `a && b || c` on one line when it fits, otherwise breaking after every `&&` and `||`, all at one indent. With
- * [breakWith], it also breaks when that group breaks. Operands in parentheses break whenever the chain breaks. A
- * first operand that spans lines is indented one extra level, so its `)` or links sit deeper than the operands that
- * follow. [nested] lays out the inside of such parentheses: operands share the enclosing indent and break with the
- * enclosing group.
+ * [breakWith], it also breaks when that group breaks. Three or more operands, counting those in parentheses, always
+ * break when they are wider than [SHORT_SIGNATURE], and their parentheses then break only by this rule or when they
+ * don't fit. Otherwise operands in parentheses break whenever the chain breaks. A first operand that spans lines is
+ * indented one extra level, so its `)` or links sit deeper than the operands that follow. [nested] lays out the inside
+ * of such parentheses: operands share the enclosing indent and break with the enclosing group.
  */
 internal fun DocBuilder.logical(
   node: ASTNode,
@@ -306,16 +375,8 @@ internal fun DocBuilder.logical(
       }
     }
   }
-  val separator = when (breakWith) {
-    null -> line
-    else -> Doc.IfGroupBreaks(
-      id = breakWith,
-      breakDoc = Doc.HardLine,
-      flatDoc = line
-    )
-  }
   val id = GroupId()
-  val docs = operands.map { operand ->
+  val built = operands.map { operand ->
     when {
       operand.isParenthesizedLogical() -> parenthesizedLogical(
         node = operand,
@@ -327,6 +388,26 @@ internal fun DocBuilder.logical(
       ).first
       else -> element(operand)
     }
+  }
+  val wide = node.logicalOperandCount() > 2 &&
+    (Doc.Concat(built).flatWidth() ?: Int.MAX_VALUE) + operators.sumOf { it.length + 2 } > SHORT_SIGNATURE
+  val docs = when {
+    wide -> built.mapIndexed { index, doc ->
+      when {
+        operands[index].isParenthesizedLogical() -> (doc as Doc.Group).copy(breakWith = emptyList())
+        else -> doc
+      }
+    }
+    else -> built
+  }
+  val separator = when {
+    wide -> Doc.HardLine
+    breakWith == null -> line
+    else -> Doc.IfGroupBreaks(
+      id = breakWith,
+      breakDoc = Doc.HardLine,
+      flatDoc = line
+    )
   }
   val first = docs.first()
   val rest = docs.drop(1)

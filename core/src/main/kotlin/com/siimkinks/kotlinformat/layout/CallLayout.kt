@@ -76,7 +76,18 @@ internal fun DocBuilder.call(node: ASTNode, argumentsId: GroupId? = null, lambda
         },
         parameters = bodyParameters?.takeUnless { child.forcesBreak() },
         opening = "("
-      )
+      ).let { doc ->
+        when {
+          child.forcesBreak() -> concat(
+            firstLineMeasured(
+              firstLine = text("("),
+              parameters = bodyParameters
+            ),
+            doc
+          )
+          else -> doc
+        }
+      }
       is KtLambdaArgument -> concat(
         text(" "),
         bodyMeasured(
@@ -103,7 +114,7 @@ internal fun DocBuilder.arguments(node: ASTNode, id: GroupId? = null, lastResort
   id = null,
   parameters = null,
   build = {
-    commaList(
+    val list = commaList(
       node = node,
       isItem = { it.psi is KtValueArgument },
       item = ::argument,
@@ -111,6 +122,10 @@ internal fun DocBuilder.arguments(node: ASTNode, id: GroupId? = null, lastResort
       id = id,
       lastResort = lastResort
     )
+    when {
+      list is Doc.Group && node.forcesBreak() -> list.copy(forceBreak = true)
+      else -> list
+    }
   }
 )
 
@@ -127,7 +142,10 @@ private fun DocBuilder.bodyMeasured(
     undecidedDoc = Doc.IfShortLine(
       maxWidth = SHORT_SIGNATURE - opening.length,
       shortDoc = doc,
-      longDoc = doc.flat(),
+      longDoc = when {
+        opening == "{" && doc.containsHardBreak() -> tooWide
+        else -> doc.flat()
+      },
       measureExactly = true
     )
   )
@@ -356,7 +374,8 @@ private fun DocBuilder.argument(node: ASTNode): Doc = supportedOr({ verbatim(nod
 /**
  * A receiver followed by `.` or `?.` selectors. A chain with two or more calls or two or more safe calls puts every
  * link on its own line. A call receiver counts as a call unless a link always breaks, such as a block lambda, and no
- * link is a call with a trailing lambda whose name is longer than [SHORT_LAMBDA_CALL_NAME]. Any other chain does so
+ * link is a call with a trailing lambda whose name is longer than [SHORT_LAMBDA_CALL_NAME], or unless it has a single
+ * link and the whole chain is at most [VERY_SHORT] wide. Any other chain does so
  * only when its receiver and selectors, up to each call's `(`, don't fit or when the group [breakWith] breaks. In a
  * script, a chain whose links make at most two calls instead stays on one line when the line up to the chain's end,
  * or up to the `{` of a last lambda that breaks, holds at most [SHORT_SIGNATURE] columns. The first link may stay on a
@@ -442,14 +461,18 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
       else -> brokenLink
     }
   }
-  val receiverCalls = when {
-    receiver.psi !is KtCallExpression -> 0
-    node.isCondition() -> 0
+  val receiverCounts = receiver.psi is KtCallExpression && !node.isCondition() && (
     links.none(Doc::containsHardBreak) && selectors.none(::holdsShortScriptChain) ||
-      selectors.any(ASTNode::isLongLambdaCall) -> 1
+      selectors.any(ASTNode::isLongLambdaCall)
+  )
+  val veryShort = receiverCounts && selectors.size == 1 &&
+    (Doc.Concat(listOf(plainReceiver) + links).flatWidth() ?: Int.MAX_VALUE) <= VERY_SHORT
+  val receiverCalls = when {
+    receiverCounts && !veryShort -> 1
     else -> 0
   }
   val linkCalls = selectors.count { it.psi is KtCallExpression }
+  if (veryShort && linkCalls == 1 && !file.isScript() && !inTemplate) veryShortChains += node
   val firstLinkCall = selectors.indexOfFirst { it.psi is KtCallExpression }
   val breaksByLinks = firstLinkCall >= 0 && !node.isCondition() &&
     (selectors.size >= 3 || selectors.drop(firstLinkCall + 1).any { it.psi !is KtCallExpression })
@@ -488,7 +511,7 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
       val brokenTail = tail(broken)
       Doc.IfGroupBreaks(
         id = receiverBrace,
-        breakDoc = tail(commentedLinks.map { concat(Doc.HardLine, it) }),
+        breakDoc = Doc.Concat(commentedLinks.map { concat(Doc.HardLine, it) }),
         flatDoc = brokenTail,
         undecidedDoc = brokenTail
       )

@@ -12,6 +12,7 @@ import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 /** All comments under this node, including leaf comments that `PsiTreeUtil.collectElements` skips. */
 internal fun ASTNode.comments(): List<ASTNode> {
   val result = mutableListOf<ASTNode>()
+
   fun visit(node: ASTNode) {
     if (node.psi is PsiComment) {
       result += node
@@ -27,18 +28,24 @@ internal fun ASTNode.comments(): List<ASTNode> {
   return result
 }
 
-internal inline fun ASTNode.forEachInPreOrder(action: (ASTNode) -> Unit) {
+internal inline fun ASTNode.forEachInPreOrder(
+  action: (ASTNode) -> Unit
+) {
   var node: ASTNode = this
   while (true) {
     action(node)
-    node = node.firstChildNode ?: run {
-      var current = node
-      while (current !== this) {
-        current.treeNext?.let { return@run it }
-        current = current.treeParent
+    node = node
+      .firstChildNode
+      ?: run {
+        var current = node
+        while (current !== this) {
+          current.treeNext?.let {
+            return@run it
+          }
+          current = current.treeParent
+        }
+        return
       }
-      return
-    }
   }
 }
 
@@ -49,11 +56,16 @@ internal fun ASTNode.leaves(): Sequence<ASTNode> = generateSequence(firstLeaf())
     ?.firstLeaf()
 }
 
-private fun ASTNode.firstLeaf() = generateSequence(this, ASTNode::getFirstChildNode).last()
+private fun ASTNode.firstLeaf() = generateSequence(
+  this,
+  ASTNode::getFirstChildNode
+)
+.last()
 
 internal fun ASTNode.compactText(): String {
   val text = StringBuilder()
   var afterWord = false
+
   fun visit(node: ASTNode) {
     when {
       node.firstChildNode != null -> {
@@ -83,7 +95,11 @@ internal fun ASTNode.rawStringTrim(): String? {
   if (qualified.receiverExpression != string) return null
   val call = qualified.selectorExpression as? KtCallExpression ?: return null
   val name = call.calleeExpression?.text
-  val plain = call.valueArgumentList?.arguments.isNullOrEmpty() && call.lambdaArguments.isEmpty() &&
-    call.typeArgumentList == null
+  val plain = call
+        .valueArgumentList
+        ?.arguments
+        .isNullOrEmpty() &&
+      call.lambdaArguments.isEmpty() &&
+      call.typeArgumentList == null
   return name.takeIf { plain && (it == "trimIndent" || it == "trimMargin") }
 }

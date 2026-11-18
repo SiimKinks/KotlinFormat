@@ -128,10 +128,7 @@ internal fun CoroutineContext.inTransactionOf(
 private fun TableElement.isAlwaysSelected(
   column: ColumnElement
 ) = column in partialRequiredColumns &&
-    (
-      column.relationship == null ||
-      column.relationship.read == ID_ONLY
-    )
+    (column.relationship == null || column.relationship.read == ID_ONLY)
 
 override fun areContentsTheSame(
   oldItemPosition: Int,
@@ -144,7 +141,9 @@ private fun requiredChildId(
   ?: throw OperationFailedException("""Relationship "child" resolved to a NULL ID""")
 
 private fun mainException(e: Throwable): Boolean = e is IllegalStateException &&
-    e.message?.contains("Module with the Main dispatcher is missing") ?: false
+    e.message
+      ?.contains("Module with the Main dispatcher is missing")
+      ?: false
 
 private fun getOrPromoteCancellingList(
   state: Incomplete
@@ -211,3 +210,35 @@ class LongNames {
 
 fun <H : Any, R, E : SqlNullability, RN : SqlNullability> EncodingType<H, R, E, RN>.nullBypassParameterEncoding() =
     nullBypassEncoding()
+
+fun observe(table: Table<*>, tables: Array<out Table<*>>) = copy(
+  tables = tables,
+  primary = table
+)
+
+fun observed(
+  table: Table<*>,
+  tables: Array<out Table<*>>
+) = copy(
+  tables = tables,
+  primary = table
+)
+
+fun AppComponents.start(app: Application): AppComponent = apply {
+  inject(app)
+  lifecycleManager()
+}
+
+fun AnAppComponent.start(
+  app: Application
+): AppComponent = apply {
+  inject(app)
+  lifecycleManager()
+}
+
+fun fail(
+  description: String
+): Nothing = throw InvalidConfigException(
+  line = line,
+  description = description
+)

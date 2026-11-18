@@ -123,7 +123,14 @@ fun valueBodiesBreakBeforeArguments() {
     expected,
     items.map { value -> value.someVeryLongPropertyName.anotherVeryLongPropertyName.lastPropertyInTheChain }
   )
-  require(enabled && nothingElseIsRunning && theQueueIsEmpty && theConnectionIsOpen && theSchemaIsCurrent && ready) {
+  require(
+    enabled &&
+        nothingElseIsRunning &&
+        theQueueIsEmpty &&
+        theConnectionIsOpen &&
+        theSchemaIsCurrent &&
+        ready
+  ) {
     "Not ready"
   }
   check(
