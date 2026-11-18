@@ -148,6 +148,12 @@ subprojects {
               name = pomProperty("POM_NAME")
               description = pomProperty("POM_DESCRIPTION")
               url = pomProperty("POM_URL")
+              licenses {
+                license {
+                  name = pomProperty("POM_LICENSE_NAME")
+                  url = pomProperty("POM_LICENSE_URL")
+                }
+              }
               scm {
                 url = pomProperty("POM_SCM_URL")
                 connection = pomProperty("POM_SCM_CONNECTION")
