@@ -151,6 +151,9 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
 - `./gradlew build` runs unit tests and fixtures. Each fixture in `core/src/test/resources/fixtures` must format to
   its expected file, stay unchanged when formatted again, and format to the same output after its whitespace is
   randomly perturbed. A `<name>.kotlinformat` file next to a fixture sets its options.
+- `./gradlew build` also runs `formatCheck`, which fails when a Kotlin file in this repository is not formatted by
+  the formatter built from these sources, so a layout change and the sources it reformats land together.
+  `./gradlew format` formats them. Fixtures are excluded by the root `.kotlinformat` file.
 - `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories, with the
   default options and at `maxLineLength = 60`, and checks that formatting never fails, never changes program
   structure and is idempotent. It also reports which node types are most often still copied through.

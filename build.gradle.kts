@@ -1,7 +1,96 @@
 import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
+import java.io.ByteArrayOutputStream
 
 plugins {
+  base
+  `jvm-toolchains`
   alias(libs.plugins.kotlin.jvm) apply false
+}
+
+val formatter = configurations.create("formatter") {
+  isCanBeConsumed = false
+  attributes {
+    attribute(
+      Usage.USAGE_ATTRIBUTE,
+      objects.named(Usage.JAVA_RUNTIME)
+    )
+    attribute(
+      Category.CATEGORY_ATTRIBUTE,
+      objects.named(Category.LIBRARY)
+    )
+    attribute(
+      LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+      objects.named(LibraryElements.JAR)
+    )
+  }
+}
+
+dependencies {
+  formatter(project(":cli"))
+}
+
+// The repository is formatted by the formatter built from these sources, so a layout change and the sources it
+// reformats land together. The formatter's own cache is keyed by its version, which a layout change doesn't bump, so
+// these tasks run without it and rely on Gradle's up-to-date check instead.
+fun JavaExec.runsFormatter(vararg options: String) {
+  classpath = formatter
+  mainClass = "com.siimkinks.kotlinformat.cli.MainKt"
+  javaLauncher = javaToolchains.launcherFor {
+    languageVersion = JavaLanguageVersion.of(
+      libs.versions.java.version.get().toInt()
+    )
+  }
+  jvmArgs(
+    "-XX:TieredStopAtLevel=1",
+    "-Dfile.encoding=UTF-8",
+    "-Dstdout.encoding=UTF-8",
+    "-Dstderr.encoding=UTF-8"
+  )
+  workingDir = layout.projectDirectory.asFile
+  args("--no-cache", *options, ".")
+}
+
+val format = tasks.register<JavaExec>("format") {
+  group = "formatting"
+  description = "Formats every Kotlin file in the repository with the formatter built from these sources."
+  runsFormatter()
+}
+
+val formatCheck = tasks.register<JavaExec>("formatCheck") {
+  group = "verification"
+  description = "Fails if a Kotlin file in the repository is not formatted."
+  runsFormatter("--check")
+  inputs
+    .files(
+      fileTree(layout.projectDirectory) {
+        include("**/*.kt", "**/*.kts", "**/.kotlinformat")
+        exclude("**/build/**", "**/.*/**/*")
+      }
+    )
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+  outputs.upToDateWhen { true }
+  mustRunAfter(format)
+  isIgnoreExitValue = true
+  doFirst {
+    (this as JavaExec).errorOutput = ByteArrayOutputStream()
+  }
+  doLast {
+    this as JavaExec
+    when (val exitCode = executionResult.get().exitValue) {
+      0 -> Unit
+      1 -> throw GradleException("The files listed above are not formatted. To fix, run: ./gradlew format")
+      else -> throw GradleException(
+        errorOutput
+          .toString()
+          .trim()
+          .ifEmpty { "kotlinformat exited with code $exitCode" }
+      )
+    }
+  }
+}
+
+tasks.check {
+  dependsOn(formatCheck)
 }
 
 subprojects {
