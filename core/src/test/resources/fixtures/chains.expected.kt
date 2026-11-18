@@ -358,6 +358,24 @@ fun elvisAfterCast(
   return returned
 }
 
+fun elvisInParentheses(doc: Doc, node: ASTNode): Boolean {
+  val long = node.treeParent?.elementType == KtNodeTypes.BLOCK &&
+      (doc.flatWidth() ?: Int.MAX_VALUE) > SHORT_IF
+  val width = (doc.flatWidth() ?: Int.MAX_VALUE) + indent
+  val name = (findDeclaration(node) ?: return false).name
+  val twoCalls = (
+    Doc.Concat(listOf(plainReceiver) + links)
+      .flatWidth()
+      ?: Int.MAX_VALUE
+  ) <= VERY_SHORT
+  val twoFallbacks = (
+    doc.flatWidth()
+      ?: other.flatWidth()
+      ?: Int.MAX_VALUE
+  ) > SHORT_IF
+  return long
+}
+
 fun veryShortChains(file: File, router: Router) {
   val rules = list().toSet()
   val atLimit = verify(router).onDetach()

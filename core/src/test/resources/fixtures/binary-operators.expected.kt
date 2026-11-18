@@ -261,6 +261,25 @@ class BinaryOperators {
       .count { invocationRootPackageFile.findChild(it.packageName) != null } < registeredModules.size
   }
 
+  val isParenthesizedNames get() =
+      node.findChildByType(KtTokens.LPAR) != null &&
+      entries.none { entry ->
+        entry
+          .node
+          .childList()
+          .any { it.elementType in fullFormEntryTokens }
+      }
+
+  fun operandThatAlwaysBreaks(): Boolean {
+    val wide = (!parenthesized || node.logicalOperandCount() > 2) &&
+        (
+          Doc.Concat(built)
+            .flatWidth()
+            ?: Int.MAX_VALUE
+        ) + extra > SHORT
+    return wide
+  }
+
   fun wideLogicalPairs(): Boolean {
     val pairAtLimit = firstOperandIsHereAndItIsLong && secondOperandIsHereAtTheLimitXXX
     val pairOverLimit = firstOperandIsHereAndItIsLong &&
@@ -337,7 +356,8 @@ class BinaryOperators {
         ?.node
         ?.elementType == KtTokens.ARROW
 
-  fun KtTypeReference.clashesWithArrow(): Boolean = text.endsWith(")") ||
+  fun KtTypeReference.clashesWithArrow(): Boolean =
+      text.endsWith(")") ||
       node
         .leaves()
         .any { it.elementType == KtTokens.ARROW }

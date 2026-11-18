@@ -109,7 +109,8 @@ internal object RedundantSemicolonsRule : Rule {
 
   private fun ASTNode.isEnumBody() = (treeParent?.psi as? KtClass)?.isEnum() == true
 
-  private fun ASTNode.endsEnumEntries(): Boolean = treeParent.findChildByType(KtNodeTypes.ENUM_ENTRY) == null &&
+  private fun ASTNode.endsEnumEntries(): Boolean =
+      treeParent.findChildByType(KtNodeTypes.ENUM_ENTRY) == null &&
       generateSequence(treePrev, ASTNode::getTreePrev)
         .none { it.psi is KtDeclaration || it.elementType == KtTokens.SEMICOLON }
 

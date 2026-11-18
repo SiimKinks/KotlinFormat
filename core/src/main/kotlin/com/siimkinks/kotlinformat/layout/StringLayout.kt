@@ -9,7 +9,8 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 
 internal fun DocBuilder.string(node: ASTNode): Doc = when {
-  node.isRawString() && node.rawStringTrim() != null -> trimmedRawString(node) ?: plainString(node)
+  node.isRawString() && node.rawStringTrim() != null -> trimmedRawString(node)
+    ?: plainString(node)
   else -> plainString(node)
 }
 
@@ -19,14 +20,19 @@ private fun ASTNode.isRawString() = firstChildNode
 private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
   val margin = node.rawStringTrim() == "trimMargin"
   val children = node.childList()
-  if (children.first().elementType != KtTokens.OPEN_QUOTE || children.last().elementType != KtTokens.CLOSING_QUOTE) {
+  if (
+    children.first().elementType != KtTokens.OPEN_QUOTE ||
+    children.last().elementType != KtTokens.CLOSING_QUOTE
+  ) {
     return null
   }
   val lines = mutableListOf(mutableListOf<Any>())
   for (child in children.subList(1, children.size - 1)) {
     when {
-      child.elementType == KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY ->
-        child.text.split('\n').forEachIndexed { index, part ->
+      child.elementType == KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY -> child
+        .text
+        .split('\n')
+        .forEachIndexed { index, part ->
           if (index > 0) lines += mutableListOf<Any>()
           if (part.isNotEmpty()) lines.last() += part
         }
@@ -35,34 +41,64 @@ private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
     }
   }
   fun List<Any>.isBlank() = all { it is String && it.isBlank() }
-  if (lines.size < 3 || !lines.first().isBlank() || !lines.last().isBlank()) return null
+  if (
+    lines.size < 3 ||
+    !lines
+      .first()
+      .isBlank() ||
+    !lines
+      .last()
+      .isBlank()
+  ) {
+    return null
+  }
   val content = lines.subList(1, lines.size - 1)
   val indents = content.map { line ->
-    val leading = line.firstOrNull() as? String ?: ""
+    val leading = line
+      .firstOrNull() as? String
+      ?: ""
     val whitespace = leading.takeWhile(Char::isWhitespace)
     if ('\t' in whitespace) return null
     whitespace.length
   }
-  val minIndent = content.indices.filterNot { content[it].isBlank() }.minOfOrNull(indents::get) ?: return null
+  val minIndent = content
+    .indices
+    .filterNot {
+      content[it].isBlank()
+    }
+    .minOfOrNull(indents::get)
+    ?: return null
   val docs = content.mapIndexed { index, line ->
     when {
-      line.isBlank() && (margin && line.isNotEmpty() || indents[index] > minIndent) -> return null
+      line.isBlank() &&
+          ((margin && line.isNotEmpty()) || indents[index] > minIndent) -> return null
       line.isBlank() -> emptyDoc
       else -> {
-        val leading = line.first() as? String ?: return null
-        if (margin && !leading.trimStart().startsWith("|")) return null
+        val leading = line
+          .first() as? String
+          ?: return null
+        if (
+          margin &&
+          !leading
+            .trimStart()
+            .startsWith("|")
+        ) {
+          return null
+        }
         val text = when {
           margin -> leading.trimStart()
           else -> leading.drop(minIndent)
         }
         Doc.Concat(
-          listOf(text(text)) + line.drop(1).map { part ->
-            when (val entry = (part as? ASTNode)?.psi) {
-              is KtBlockStringTemplateEntry -> templateEntry(entry)
-              null -> text(part as String)
-              else -> text(entry.text)
-            }
-          }
+          listOf(text(text)) +
+              line.drop(1)
+                .map { part ->
+                  when (val entry = (part as? ASTNode)?.psi) {
+                    is KtBlockStringTemplateEntry -> templateEntry(entry)
+                    null -> text(part as String)
+                    else -> text(entry.text)
+                  }
+                }
         )
       }
     }
@@ -72,7 +108,11 @@ private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
       text("\"\"\""),
       indent(
         config.indent,
-        Doc.Concat(docs.map { concat(Doc.HardLine, it) })
+        Doc.Concat(
+          docs.map {
+            concat(Doc.HardLine, it)
+          }
+        )
       ),
       Doc.HardLine,
       text("\"\"\"")
@@ -82,12 +122,13 @@ private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
 
 private fun DocBuilder.plainString(node: ASTNode): Doc = when {
   PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> Doc.Concat(
-    node.childList().map { child ->
-      when (val entry = child.psi) {
-        is KtBlockStringTemplateEntry -> templateEntry(entry)
-        else -> stringPart(child.text)
+    node.childList()
+      .map { child ->
+        when (val entry = child.psi) {
+          is KtBlockStringTemplateEntry -> templateEntry(entry)
+          else -> stringPart(child.text)
+        }
       }
-    }
   )
   else -> stringPart(node.text)
 }
@@ -97,27 +138,31 @@ private fun stringPart(text: String): Doc = when {
   else -> text(text)
 }
 
-private fun DocBuilder.templateEntry(entry: KtBlockStringTemplateEntry): Doc {
+private fun DocBuilder.templateEntry(
+  entry: KtBlockStringTemplateEntry
+): Doc {
   val expression = entry.expression ?: throw Unsupported()
-  if (entry.node.comments().isNotEmpty()) throw Unsupported()
-  val doc = inTemplate { element(expression.node).flat() }
+  if (
+    entry
+      .node
+      .comments()
+      .isNotEmpty()
+  ) {
+    throw Unsupported()
+  }
+  val doc = inTemplate {
+    element(expression.node)
+      .flat()
+  }
   return when (doc.flatWidth()) {
     null -> Doc.AtLineIndent(
       concat(
         text(entry.node.firstChildNode.text),
-        indent(
-          config.indent,
-          Doc.HardLine,
-          element(expression.node)
-        ),
+        indent(config.indent, Doc.HardLine, element(expression.node)),
         Doc.HardLine,
         text("}")
       )
     )
-    else -> concat(
-      text(entry.node.firstChildNode.text),
-      doc,
-      text("}")
-    )
+    else -> concat(text(entry.node.firstChildNode.text), doc, text("}"))
   }
 }

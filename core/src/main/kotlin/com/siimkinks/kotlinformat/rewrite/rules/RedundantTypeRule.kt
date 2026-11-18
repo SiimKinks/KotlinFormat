@@ -272,7 +272,8 @@ internal class RedundantTypeRule(
     if (arguments.any { it.getSpreadElement() != null || it.isNamed() }) {
       return false
     }
-    fun infers(expression: KtExpression?, type: String) = expression != null &&
+    fun infers(expression: KtExpression?, type: String) =
+        expression != null &&
         (
           literalType(expression) == type ||
           (

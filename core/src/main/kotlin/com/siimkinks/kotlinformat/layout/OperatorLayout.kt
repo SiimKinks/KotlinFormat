@@ -23,13 +23,13 @@ import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
- * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines, and always when
- * the first operand is a call or a chain with a call and the whole expression is wider than [VERY_SHORT]. A single
- * `?:` after a call with no receiver, other than as a call argument, breaks instead when its line holds more than
- * [SHORT_SIGNATURE] columns after its indentation. A first operand that is a chain breaks with it. A cast around the
- * first operand counts as part of its last line. After a call whose
- * arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line, at the column of that
- * `}`.
+ * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines, and always when the
+ * first operand is a call or a chain with a call and the whole expression is wider than [VERY_SHORT]. A single `?:`
+ * after a call with no receiver, other than as a call argument, breaks instead when its line holds more than
+ * [SHORT_SIGNATURE] columns after its indentation. A single `?:` that fills its parentheses breaks only when it doesn't
+ * fit. A first operand that is a chain breaks with it. A cast around the first operand counts as part of its last line.
+ * After a call whose arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line, at
+ * the column of that `}`.
  */
 internal fun DocBuilder.elvis(node: ASTNode): Doc {
   val operands = ArrayDeque<ASTNode>()
@@ -42,7 +42,9 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     if (operatorIndex < 0) throw Unsupported()
     operands.addFirst(children.last())
     before.addFirst(children.subList(1, operatorIndex))
-    after.addFirst(children.subList(operatorIndex + 1, children.size - 1))
+    after.addFirst(
+      children.subList(operatorIndex + 1, children.size - 1)
+    )
     first = children.first()
   }
   val id = GroupId()
@@ -51,13 +53,16 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     ?.wrappedOperand()
     ?: first
   val (firstDoc, firstArguments) = when {
-    subject != first && subject.psi is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
+    subject != first && subject.psi is KtQualifiedExpression -> supportedOr(
+      { verbatim(first) to null }
+    ) {
       val children = first.significantChildren()
       concat(
         chain(
           node = subject,
           breakWith = id
-        ).first,
+        )
+        .first,
         text(" ${children[1].text} "),
         typeReference(children[2])
       ) to null
@@ -68,7 +73,8 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
         breakWith = id
       )
     }
-    else -> head(first).let { it.doc to (it.arguments ?: it.brace) }
+    else -> head(first)
+      .let { it.doc to (it.arguments ?: it.brace) }
   }
   val (leading, trailing) = placedComments(before)
   val rest = operands.mapIndexed { index, operand ->
@@ -85,11 +91,30 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     Doc.Concat(leading[index] + operator + element(operand) + trailing[index + 1])
   }
   val commented = before.any(List<ASTNode>::isNotEmpty) ||
-    after.any { comments -> !comments.all { it.leadsItem } }
-  val flatRest = Doc.Concat(rest.map { concat(text(" "), it) })
-  val restWidth = flatRest.flatWidth() ?: Int.MAX_VALUE
-  val afterPlainCall = subject.psi is KtCallExpression && node.treeParent?.psi !is KtValueArgument && !commented &&
-    operands.size == 1 && restWidth < SHORT_SIGNATURE
+      after.any { comments -> !comments.all { it.leadsItem } }
+  val flatRest = Doc.Concat(
+    rest.map {
+      concat(text(" "), it)
+    }
+  )
+  val restWidth = flatRest
+    .flatWidth()
+    ?: Int.MAX_VALUE
+  val fillsParentheses = operands.size == 1 &&
+      node.treeParent?.psi is KtParenthesizedExpression
+  val afterPlainCall = subject.psi is KtCallExpression &&
+      node.treeParent?.psi !is KtValueArgument &&
+      !commented &&
+      !fillsParentheses &&
+      operands.size == 1 &&
+      restWidth < SHORT_SIGNATURE
+  val wholeWidth = concat(firstDoc, flatRest)
+    .flatWidth()
+    ?: Int.MAX_VALUE
+  val afterCall = !afterPlainCall &&
+      !fillsParentheses &&
+      subject.makesCall() &&
+      wholeWidth > VERY_SHORT
   val shortLineMeasure = when {
     afterPlainCall -> Doc.IfGroupBreaks(
       id = id,
@@ -114,13 +139,18 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
           shortLineMeasure,
           indent(
             config.indent,
-            Doc.Concat(rest.map { concat(line, it) })
+            Doc.Concat(
+              rest.map {
+                concat(line, it)
+              }
+            )
           )
         )
       )
     ),
-    forceBreak = commented || operands.size + first.parenthesizedElvisCount() >= 2 ||
-      !afterPlainCall && subject.makesCall() && (concat(firstDoc, flatRest).flatWidth() ?: Int.MAX_VALUE) > VERY_SHORT,
+    forceBreak = commented ||
+        operands.size + first.parenthesizedElvisCount() >= 2 ||
+        afterCall,
     id = id
   )
 }
@@ -130,9 +160,17 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
  * followed by the operand on their line, which stay attached to the operand. Otherwise the comments in order,
  * end-of-line ones on the operator's line and own-line ones on their own lines, then a line break.
  */
-private fun DocBuilder.commentsBefore(comments: List<ASTNode>, separator: Doc): Doc {
+private fun DocBuilder.commentsBefore(
+  comments: List<ASTNode>,
+  separator: Doc
+): Doc {
   if (comments.all { it.leadsItem }) {
-    return Doc.Concat(listOf(separator) + comments.map { concat(comment(it), text(" ")) })
+    return Doc.Concat(
+      listOf(separator) +
+          comments.map {
+            concat(comment(it), text(" "))
+          }
+    )
   }
   val parts = mutableListOf<Doc>()
   var ownLine = false
@@ -152,20 +190,41 @@ internal fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken ==
 internal fun ASTNode.isAssignment() = (psi as? KtBinaryExpression)?.operationToken in KtTokens.ALL_ASSIGNMENTS
 
 internal fun ASTNode.precedence(): Int? = when ((psi as? KtBinaryExpression)?.operationToken) {
-  KtTokens.MUL, KtTokens.DIV, KtTokens.PERC -> 1
-  KtTokens.PLUS, KtTokens.MINUS -> ADDITIVE
-  KtTokens.RANGE, KtTokens.RANGE_UNTIL -> RANGE
+  KtTokens.MUL,
+  KtTokens.DIV,
+  KtTokens.PERC -> 1
+  KtTokens.PLUS,
+  KtTokens.MINUS -> ADDITIVE
+  KtTokens.RANGE,
+  KtTokens.RANGE_UNTIL -> RANGE
   KtTokens.IDENTIFIER -> INFIX
-  KtTokens.IN_KEYWORD, KtTokens.NOT_IN -> 5
-  KtTokens.LT, KtTokens.GT, KtTokens.LTEQ, KtTokens.GTEQ -> 6
-  KtTokens.EQEQ, KtTokens.EXCLEQ, KtTokens.EQEQEQ, KtTokens.EXCLEQEQEQ -> 7
+  KtTokens.IN_KEYWORD,
+  KtTokens.NOT_IN -> 5
+  KtTokens.LT,
+  KtTokens.GT,
+  KtTokens.LTEQ,
+  KtTokens.GTEQ -> 6
+  KtTokens.EQEQ,
+  KtTokens.EXCLEQ,
+  KtTokens.EQEQEQ,
+  KtTokens.EXCLEQEQEQ -> 7
   else -> null
 }
 
 internal fun DocBuilder.assignment(node: ASTNode): Doc {
   val children = node.significantChildren()
-  if (children.size != 3 || children[1].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
-  if (children[0].psi !is KtExpression || children[2].psi !is KtExpression) throw Unsupported()
+  if (
+    children.size != 3 ||
+    children[1].elementType != KtNodeTypes.OPERATION_REFERENCE
+  ) {
+    throw Unsupported()
+  }
+  if (
+    children[0].psi !is KtExpression ||
+    children[2].psi !is KtExpression
+  ) {
+    throw Unsupported()
+  }
   return concat(
     element(children[0]),
     text(" ${children[1].text}"),
@@ -174,7 +233,9 @@ internal fun DocBuilder.assignment(node: ASTNode): Doc {
 }
 
 internal fun DocBuilder.operation(node: ASTNode): Doc {
-  val level = node.precedence() ?: throw Unsupported()
+  val level = node
+    .precedence()
+    ?: throw Unsupported()
   val operands = mutableListOf<ASTNode>()
   val operators = mutableListOf<String>()
   val operatorComments = mutableListOf<List<ASTNode>>()
@@ -184,7 +245,9 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   while (leftmost.precedence() == level) {
     val children = leftmost.significantChildren()
     val operator = children.operatorIndex()
-    if (operator < 0 || operator > 1 && level != RANGE) throw Unsupported()
+    if (operator < 0 || (operator > 1 && level != RANGE)) {
+      throw Unsupported()
+    }
     binaries.addFirst(children)
     leftmost = children.first()
   }
@@ -199,59 +262,86 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   val operationId = GroupId()
   val docs = operands.map {
     when {
-      level <= ADDITIVE && (it.psi as? KtQualifiedExpression)?.chainRoot() is KtCallExpression -> supportedOr({ verbatim(it) }) {
-        chain(
-          node = it,
-          breakWith = operationId
-        ).first
-      }
+      level <= ADDITIVE &&
+          (it.psi as? KtQualifiedExpression)?.chainRoot() is KtCallExpression -> supportedOr({ verbatim(it) }) {
+            chain(
+              node = it,
+              breakWith = operationId
+            )
+            .first
+          }
       else -> element(it)
     }
   }
   if (level == RANGE) {
-    if ((operatorComments + commentsBeforeOperator).flatten().any { !it.isInlineComment }) throw Unsupported()
+    if (
+      (operatorComments + commentsBeforeOperator)
+        .flatten()
+        .any { !it.isInlineComment }
+    ) {
+      throw Unsupported()
+    }
     return Doc.Concat(
-      listOf(docs.first()) + operators.flatMapIndexed { index, operator ->
-        listOf(
-          Doc.Concat(commentsBeforeOperator[index].map { concat(text(" "), comment(it)) }),
-          text(
-            when {
-              config.spaceAroundRanges -> " $operator "
-              else -> operator
-            }
-          ),
-          Doc.Concat(operatorComments[index].map { concat(comment(it), text(" ")) }),
-          docs[index + 1]
-        )
-      }
+      listOf(docs.first()) +
+          operators.flatMapIndexed { index, operator ->
+            listOf(
+              Doc.Concat(
+                commentsBeforeOperator[index].map {
+                  concat(text(" "), comment(it))
+                }
+              ),
+              text(
+                when {
+                  config.spaceAroundRanges -> " $operator "
+                  else -> operator
+                }
+              ),
+              Doc.Concat(
+                operatorComments[index].map {
+                  concat(comment(it), text(" "))
+                }
+              ),
+              docs[index + 1]
+            )
+          }
     )
   }
   val attached = operators.all { it == "to" } ||
-    level > ADDITIVE && (docs.any(Doc::containsHardBreak) || operands.any(shortScriptChains::contains))
+      (
+        level > ADDITIVE &&
+        (docs.any(Doc::containsHardBreak) || operands.any(shortScriptChains::contains))
+      )
   val decider = GroupId()
   val separator = when {
     attached -> Doc.IfGroupBreaks(
       id = decider,
-      breakDoc = indent(
-        config.continuationIndent,
-        Doc.HardLine
-      ),
+      breakDoc = indent(config.continuationIndent, Doc.HardLine),
       flatDoc = text(" ")
     )
     else -> line
   }
-  val firstRoot = (operands.first().psi as? KtQualifiedExpression)
-    ?.chainRoot()
-    ?.node ?: operands.first()
-  val parenthesizedFirst = !attached && firstRoot.psi is KtParenthesizedExpression &&
-    !firstRoot.significantChildren()[1].isLogical()
+  val firstRoot = (
+    operands
+      .first()
+      .psi as? KtQualifiedExpression
+  )
+  ?.chainRoot()
+  ?.node
+  ?: operands.first()
+  val parenthesizedFirst = !attached &&
+      firstRoot.psi is KtParenthesizedExpression &&
+      !firstRoot.significantChildren()[1].isLogical()
   val trailingValue = level <= ADDITIVE &&
-    operands.size == 2 &&
-    firstRoot.psi !is KtParenthesizedExpression &&
-    (operatorComments + commentsBeforeOperator).flatten().isEmpty() &&
-    operands[1].isPlainValue() &&
-    docs.first().containsHardBreak() &&
-    !docs[1].containsHardBreak()
+      operands.size == 2 &&
+      firstRoot.psi !is KtParenthesizedExpression &&
+      (operatorComments + commentsBeforeOperator)
+        .flatten()
+        .isEmpty() &&
+      operands[1].isPlainValue() &&
+      docs
+        .first()
+        .containsHardBreak() &&
+      !docs[1].containsHardBreak()
   if (trailingValue) {
     return concat(
       docs.first(),
@@ -259,18 +349,21 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       Doc.IfFits(
         measure = concat(text(" "), docs[1]),
         flatDoc = text(" "),
-        breakDoc = indent(
-          config.continuationIndent,
-          Doc.HardLine
-        )
+        breakDoc = indent(config.continuationIndent, Doc.HardLine)
       ),
       docs[1]
     )
   }
-  val chainFirst = level > INFIX && operands.size == 2 && !attached &&
-    operands.first().psi is KtQualifiedExpression &&
-    (operatorComments + commentsBeforeOperator).flatten().isEmpty() &&
-    operands[1].isPlainValue()
+  val chainFirst = level > INFIX &&
+      operands.size == 2 &&
+      !attached &&
+      operands
+        .first()
+        .psi is KtQualifiedExpression &&
+      (operatorComments + commentsBeforeOperator)
+        .flatten()
+        .isEmpty() &&
+      operands[1].isPlainValue()
   val firstMark = MarkId()
   val tail = Doc.Concat(
     operators.mapIndexed { index, operator ->
@@ -308,19 +401,12 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       doc = concat(
         Doc.Mark(firstMark),
         Doc.AtLineIndent(docs.first()),
-        indent(
-          config.continuationIndent,
-          tail
-        )
+        indent(config.continuationIndent, tail)
       ),
       id = operationId
     )
     else -> Doc.Group(
-      doc = indent(
-        config.continuationIndent,
-        docs.first(),
-        tail
-      ),
+      doc = indent(config.continuationIndent, docs.first(), tail),
       id = operationId
     )
   }
@@ -330,10 +416,16 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
     chain(
       node = operands.first(),
       breakWith = chainBreaks
-    ).first
+    )
+    .first
   }
   return Doc.IfFits(
-    measure = concat(docs.first(), text(" ${operators.first()} "), docs[1]).flat(),
+    measure = concat(
+      docs.first(),
+      text(" ${operators.first()} "),
+      docs[1]
+    )
+    .flat(),
     flatDoc = whole,
     breakDoc = concat(
       Doc.Group(
@@ -346,10 +438,7 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       Doc.IfFits(
         measure = concat(text(" "), docs[1]),
         flatDoc = text(" "),
-        breakDoc = indent(
-          config.continuationIndent,
-          Doc.HardLine
-        )
+        breakDoc = indent(config.continuationIndent, Doc.HardLine)
       ),
       docs[1]
     )
@@ -357,25 +446,43 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
 }
 
 private fun ASTNode.isPlainValue(): Boolean = when (val expression = psi) {
-  is KtConstantExpression, is KtNameReferenceExpression, is KtThisExpression, is KtStringTemplateExpression -> true
-  is KtDotQualifiedExpression -> expression.receiverExpression.node.isPlainValue() &&
-    expression.selectorExpression is KtNameReferenceExpression
+  is KtConstantExpression,
+  is KtNameReferenceExpression,
+  is KtThisExpression,
+  is KtStringTemplateExpression -> true
+  is KtDotQualifiedExpression -> expression
+        .receiverExpression
+        .node
+        .isPlainValue() &&
+      expression.selectorExpression is KtNameReferenceExpression
   else -> false
 }
 
 private fun ASTNode.makesCall(): Boolean = when (val expression = psi) {
   is KtQualifiedExpression -> expression.selectorExpression is KtCallExpression ||
-    expression.receiverExpression.node.makesCall()
+      expression
+        .receiverExpression
+        .node
+        .makesCall()
   is KtCallExpression -> true
-  is KtPostfixExpression -> expression.baseExpression?.node?.makesCall() == true
+  is KtPostfixExpression -> expression
+    .baseExpression
+    ?.node
+    ?.makesCall() == true
   else -> false
 }
 
 private fun ASTNode.parenthesizedElvisCount(): Int {
-  val root = (psi as? KtQualifiedExpression)?.chainRoot() ?: psi
+  val root = (psi as? KtQualifiedExpression)
+    ?.chainRoot()
+    ?: psi
   val inner = (root as? KtParenthesizedExpression)?.expression ?: return 0
-  return generateSequence(inner.node) { it.takeIf(ASTNode::isElvis)?.significantChildren()?.first() }
-    .count(ASTNode::isElvis)
+  return generateSequence(inner.node) {
+    it.takeIf(ASTNode::isElvis)
+      ?.significantChildren()
+      ?.first()
+  }
+  .count(ASTNode::isElvis)
 }
 
 private fun KtExpression.chainRoot(): KtExpression = when (this) {
@@ -391,10 +498,10 @@ internal fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken 
  * parentheses ([parenthesized]) only when there are three or more, and parentheses among them then break only by this
  * rule or when they don't fit. Otherwise operands in parentheses break whenever the chain breaks. A first operand that
  * spans lines is indented one extra level, so its `)` or links sit deeper than the operands that follow. [nested] lays
- * out the inside of parentheses or a condition: operands share the enclosing indent and break with the enclosing
- * group. With [afterEquals] the result starts with the space after `=`, or with a line break when the operands always
- * break and the line would hold more than [SHORT_SIGNATURE] columns through the first operator, unless the parameters
- * of [breaksWith] have broken.
+ * out the inside of parentheses or a condition: operands share the enclosing indent and break with the enclosing group.
+ * With [afterEquals] the result starts with the space after `=`, or with a line break when the operands always break
+ * and the line would hold more than [SHORT_SIGNATURE] columns through the first operator, unless the parameters of
+ * [breaksWith] have broken.
  */
 internal fun DocBuilder.logical(
   node: ASTNode,
@@ -441,12 +548,18 @@ internal fun DocBuilder.logical(
           nested -> breakWith
           else -> id
         }
-      ).first
+      )
+      .first
       else -> element(operand)
     }
   }
+  val width = Doc
+    .Concat(built)
+    .flatWidth()
+    ?.let { it + operators.sumOf { operator -> operator.length + 2 } }
+    ?: Int.MAX_VALUE
   val wide = (!parenthesized || node.logicalOperandCount() > 2) &&
-    (Doc.Concat(built).flatWidth() ?: Int.MAX_VALUE) + operators.sumOf { it.length + 2 } > SHORT_SIGNATURE
+      width > SHORT_SIGNATURE
   val docs = when {
     wide -> built.mapIndexed { index, doc ->
       when {
@@ -467,6 +580,7 @@ internal fun DocBuilder.logical(
   }
   val first = docs.first()
   val rest = docs.drop(1)
+
   fun tail(separator: Doc) = Doc.Concat(
     operators.mapIndexed { index, operator ->
       concat(
@@ -481,9 +595,11 @@ internal fun DocBuilder.logical(
   )
   if (nested) return concat(first, tail(separator))
   val firstLineWidth = when {
-    afterEquals && wide && !first.containsHardBreak() -> first
-      .flatWidth()
-      ?.let { " ".length + it + " ${operators.first()}".length }
+    afterEquals &&
+        wide &&
+        !first.containsHardBreak() -> first
+          .flatWidth()
+          ?.let { " ".length + it + " ${operators.first()}".length }
     else -> null
   }
   return Doc.Group(
@@ -510,7 +626,10 @@ internal fun DocBuilder.logical(
   )
 }
 
-private fun afterBrokenParameters(parameters: GroupId?, otherwise: Doc): Doc = when (parameters) {
+private fun afterBrokenParameters(
+  parameters: GroupId?,
+  otherwise: Doc
+): Doc = when (parameters) {
   null -> otherwise
   else -> Doc.IfGroupBreaks(
     id = parameters,
@@ -529,7 +648,10 @@ internal fun ASTNode.isParenthesizedLogical(): Boolean {
  * `(a && b)` on one line when it fits, otherwise with every operand on its own line inside the parentheses. With
  * [breakWith], it also breaks when that group breaks. Also returns the id of the parentheses' group.
  */
-internal fun DocBuilder.parenthesizedLogical(node: ASTNode, breakWith: GroupId? = null): Pair<Doc, GroupId> {
+internal fun DocBuilder.parenthesizedLogical(
+  node: ASTNode,
+  breakWith: GroupId? = null
+): Pair<Doc, GroupId> {
   val id = GroupId()
   return Doc.Group(
     doc = concat(
@@ -552,28 +674,30 @@ internal fun DocBuilder.parenthesizedLogical(node: ASTNode, breakWith: GroupId? 
   ) to id
 }
 
-internal fun DocBuilder.parenthesized(node: ASTNode, id: GroupId = GroupId()): Doc {
+internal fun DocBuilder.parenthesized(
+  node: ASTNode,
+  id: GroupId = GroupId()
+): Doc {
   val children = node.significantChildren()
-  if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
-  if (children[1].isLogical()) return parenthesizedLogical(node).first
+  if (children.size != 3 || children.any(ASTNode::isComment)) {
+    throw Unsupported()
+  }
+  if (children[1].isLogical()) {
+    return parenthesizedLogical(node).first
+  }
   val content = children[1].psi
-  if (content is KtLambdaExpression || content is KtWhenExpression || content is KtTryExpression ||
+  if (
+    content is KtLambdaExpression ||
+    content is KtWhenExpression ||
+    content is KtTryExpression ||
     content is KtObjectLiteralExpression
   ) {
-    return concat(
-      text("("),
-      element(children[1]),
-      text(")")
-    )
+    return concat(text("("), element(children[1]), text(")"))
   }
   return Doc.Group(
     doc = concat(
       text("("),
-      indent(
-        config.indent,
-        softLine,
-        element(children[1])
-      ),
+      indent(config.indent, softLine, element(children[1])),
       softLine,
       text(")")
     ),
@@ -586,39 +710,58 @@ internal fun ASTNode.assertedOperand(): ASTNode? {
   val children = significantChildren()
   return children
     .first()
-    .takeIf { children.size == 2 && children[1].text == "!!" && it.psi is KtQualifiedExpression }
+    .takeIf {
+      children.size == 2 &&
+          children[1].text == "!!" &&
+          it.psi is KtQualifiedExpression
+    }
 }
 
 internal fun DocBuilder.prefix(node: ASTNode): Doc {
   val children = node.significantChildren()
-  if (children.size != 2 || children[0].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
+  if (
+    children.size != 2 ||
+    children[0].elementType != KtNodeTypes.OPERATION_REFERENCE
+  ) {
+    throw Unsupported()
+  }
   val operator = children[0].text
   val operand = children[1]
   if (operand.psi !is KtExpression) throw Unsupported()
   val separator = when {
-    operand.text.first() in "+-" && operator.last() == operand.text.first() -> " "
+    operand.text.first() in "+-" &&
+        operator.last() == operand.text.first() -> " "
     else -> ""
   }
-  return concat(
-    text(operator + separator),
-    element(operand)
-  )
+  return concat(text(operator + separator), element(operand))
 }
 
 internal fun DocBuilder.postfix(node: ASTNode): Doc {
   val children = node.significantChildren()
-  if (children.size != 2 || children[1].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
+  if (
+    children.size != 2 ||
+    children[1].elementType != KtNodeTypes.OPERATION_REFERENCE
+  ) {
+    throw Unsupported()
+  }
   if (children[0].psi !is KtExpression) throw Unsupported()
-  return concat(
-    element(children[0]),
-    text(children[1].text)
-  )
+  return concat(element(children[0]), text(children[1].text))
 }
 
 internal fun DocBuilder.typeCheck(node: ASTNode): Doc {
   val children = node.significantChildren()
-  if (children.size != 3 || children[1].elementType != KtNodeTypes.OPERATION_REFERENCE) throw Unsupported()
-  if (children[0].psi !is KtExpression || children[2].psi !is KtTypeReference) throw Unsupported()
+  if (
+    children.size != 3 ||
+    children[1].elementType != KtNodeTypes.OPERATION_REFERENCE
+  ) {
+    throw Unsupported()
+  }
+  if (
+    children[0].psi !is KtExpression ||
+    children[2].psi !is KtTypeReference
+  ) {
+    throw Unsupported()
+  }
   return concat(
     element(children[0]),
     text(" ${children[1].text} "),

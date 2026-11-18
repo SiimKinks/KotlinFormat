@@ -1669,6 +1669,9 @@ when parameters break: `val worker = parkedWorkersStackPop() ?: return false` st
 before `?:`. What the line holds before the call counts, so a getter on its property's line moves to its own line
 first, and a lambda breaks before the `?:` in it does. As a call argument such a `?:` keeps the rule for chains and
 breaks past 25 characters, so `add(findMetadata(declaration) ?: return null)` puts the argument on its own lines.
+A single `?:` that is the whole content of its parentheses is one value: it stays on one line when it fits, whatever
+stands before it, as in `(doc.flatWidth() ?: Int.MAX_VALUE) > limit`, and breaks only with a first operand that
+always breaks or with two or more `?:`.
 An `as` or `as?` cast between the chain or call and `?:` doesn't change any of this. The cast stays on the last
 link's line, the way `!!` does: `.singleOrNull() as? KtReturnExpression` above `?: return null`.
 The `?:` are indented
@@ -1728,7 +1731,8 @@ links, or the inside of its `(…)`, sit deeper than the operands that follow, a
 
 An expression always breaks when it is wider than 65 characters from its first operand to its last, even when the line
 fits, so a test with that much in it reads as a list: `return next == null ||` above
-`next.elementType in listClosers ||` and `next.elementType == KtTokens.SEMICOLON`. Shorter ones stay whole.
+`next.elementType in listClosers ||` and `next.elementType == KtTokens.SEMICOLON`. Shorter ones stay whole. One with an
+operand that always spans lines, such as a chain that breaks, counts as that wide.
 The measure is the one for a [call with two or more arguments](#argument-lists) and doesn't depend on the line limit.
 It holds wherever the expression stands: as a value, as an argument, whose call then breaks like one with arguments
 that always break, as a lambda body, which then breaks too, as an `if` or `while` condition, which then opens its

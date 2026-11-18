@@ -105,7 +105,8 @@ private fun ASTNode.leavesOutsideStrings(): Sequence<ASTNode> = when {
     .flatMap { it.leavesOutsideStrings() }
 }
 
-internal fun KtTypeReference.clashesWithArrow(): Boolean = text.endsWith(")") ||
+internal fun KtTypeReference.clashesWithArrow(): Boolean =
+    text.endsWith(")") ||
     node
       .leaves()
       .any { it.elementType == KtTokens.ARROW }

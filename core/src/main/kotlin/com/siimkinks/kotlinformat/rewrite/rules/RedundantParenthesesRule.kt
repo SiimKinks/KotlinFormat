@@ -154,7 +154,8 @@ internal object RedundantParenthesesRule : Rule {
   ): Boolean {
     val position = position() ?: return false
     val leftEdge = content.leftEdge()
-    val plain = leftEdge.none { it is KtAnnotatedExpression || it is KtLabeledExpression } &&
+    val plain =
+        leftEdge.none { it is KtAnnotatedExpression || it is KtLabeledExpression } &&
         !(content is KtBinaryExpression && content.operationToken in KtTokens.ALL_ASSIGNMENTS) &&
         !hasCommentsAround(content) &&
         content

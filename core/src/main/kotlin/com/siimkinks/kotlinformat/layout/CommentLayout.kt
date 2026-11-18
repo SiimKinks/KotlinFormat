@@ -13,14 +13,17 @@ internal fun KtFile.kdocsAfterCode() = node
   .count { it.elementType == KtTokens.DOC_COMMENT && !it.startsLine }
 
 internal fun DocBuilder.normalized(node: ASTNode): Doc = when {
-  node.comments().isNotEmpty() -> verbatim(node)
+  node.comments()
+    .isNotEmpty() -> verbatim(node)
   else -> text(node.compactText())
 }
 
 internal fun DocBuilder.comment(node: ASTNode): Doc {
   if (node.elementType == KtTokens.DOC_COMMENT) {
     when {
-      node.startsLine -> kdoc(node.text)?.let { return it }
+      node.startsLine -> kdoc(node.text)?.let {
+        return it
+      }
       else -> hasKDocAfterCode = true
     }
   }
@@ -30,13 +33,24 @@ internal fun DocBuilder.comment(node: ASTNode): Doc {
   val starred = lines
     .drop(1)
     .filter(String::isNotBlank)
-    .all { it.trimStart().startsWith("*") }
+    .all {
+      it.trimStart()
+        .startsWith("*")
+    }
   val start = node.startOffset
   val lineIndent = indentOfLineAt(start)
   if (!starred) {
-    addAnchoredComment(maxOf(source.lastIndexOf('\n', startIndex = start - 1), 0) until start + text.length)
+    addAnchoredComment(
+      maxOf(source.lastIndexOf('\n', startIndex = start - 1), 0) until start + text.length
+    )
   }
-  val parts = mutableListOf(text(lines.first().trimEnd()))
+  val parts = mutableListOf(
+    text(
+      lines
+        .first()
+        .trimEnd()
+    )
+  )
   lines
     .drop(1)
     .forEach { line ->
@@ -86,14 +100,19 @@ internal fun DocBuilder.verbatim(node: ASTNode): Doc {
   return Doc.AtLineIndent(Doc.Concat(parts))
 }
 
-private fun reindented(code: String, baseIndent: Int): List<Doc> {
+private fun reindented(
+  code: String,
+  baseIndent: Int
+): List<Doc> {
   val lines = code.split('\n')
   val parts = mutableListOf<Doc>()
   lines.forEachIndexed { index, line ->
     var content = line
     if (index > 0) {
       parts += Doc.HardLine
-      val leading = line.takeWhile { it == ' ' || it == '\t' }.length
+      val leading = line
+        .takeWhile { it == ' ' || it == '\t' }
+        .length
       content = line.drop(minOf(leading, baseIndent))
     }
     if (index < lines.lastIndex) content = content.trimEnd()
@@ -105,13 +124,18 @@ private fun reindented(code: String, baseIndent: Int): List<Doc> {
 private fun multilineStrings(node: ASTNode): List<IntRange> {
   val start = node.startOffset
   val ranges = PsiTreeUtil
-    .collectElementsOfType(node.psi, KtStringTemplateExpression::class.java)
+    .collectElementsOfType(
+      node.psi,
+      KtStringTemplateExpression::class.java
+    )
     .filter { '\n' in it.text }
     .map { (it.textRange.startOffset - start) until (it.textRange.endOffset - start) }
     .sortedBy(IntRange::first)
   val outermost = mutableListOf<IntRange>()
   for (range in ranges) {
-    if (outermost.isEmpty() || range.first > outermost.last().last) outermost += range
+    if (outermost.isEmpty() || range.first > outermost.last().last) {
+      outermost += range
+    }
   }
   return outermost
 }
@@ -119,6 +143,11 @@ private fun multilineStrings(node: ASTNode): List<IntRange> {
 private fun DocBuilder.indentOfLineAt(offset: Int): Int {
   val lineStart = source.lastIndexOf('\n', startIndex = offset - 1) + 1
   var end = lineStart
-  while (end < source.length && (source[end] == ' ' || source[end] == '\t')) end++
+  while (
+    end < source.length &&
+    (source[end] == ' ' || source[end] == '\t')
+  ) {
+    end++
+  }
   return end - lineStart
 }

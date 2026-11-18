@@ -13,7 +13,10 @@ internal class DocPrinter(private val maxWidth: Int) {
 
   fun layout(doc: Doc): Printed = Run(maxWidth).print(doc)
 
-  private enum class Mode { FLAT, BREAK }
+  private enum class Mode {
+    FLAT,
+    BREAK
+  }
 
   private class Run(private val maxWidth: Int) {
     private val groupModes = HashMap<GroupId, Mode>()
@@ -62,20 +65,30 @@ internal class DocPrinter(private val maxWidth: Int) {
             else -> write(current.flat)
           }
           is Doc.Group -> {
-            val flat = !anyBroken(current.breakWith) && (
-              !isBroken || !current.hasHardBreak && fits(
-                doc = current.doc,
-                withRest = true,
-                width = maxWidth - maxOf(column, pendingIndent),
-                lastResort = current.lastResort,
-                alignedLimit = current.alignedOnBreak?.let { indent + it } ?: Int.MAX_VALUE
-              )
-            )
+            val flat = !anyBroken(current.breakWith) &&
+                (
+                  !isBroken ||
+                  (
+                    !current.hasHardBreak &&
+                    fits(
+                      doc = current.doc,
+                      withRest = true,
+                      width = maxWidth - maxOf(column, pendingIndent),
+                      lastResort = current.lastResort,
+                      alignedLimit = current
+                        .alignedOnBreak
+                        ?.let { indent + it }
+                        ?: Int.MAX_VALUE
+                    )
+                  )
+                )
             val mode = when {
               flat -> Mode.FLAT
               else -> Mode.BREAK
             }
-            current.id?.let { groupModes[it] = mode }
+            current.id?.let {
+              groupModes[it] = mode
+            }
             push(
               doc = current.doc,
               indent = indent,
@@ -97,11 +110,12 @@ internal class DocPrinter(private val maxWidth: Int) {
             isBroken = isBroken
           )
           is Doc.IfFits -> {
-            val flat = !anyBroken(current.breakWith) && fits(
-              doc = current.measure,
-              withRest = false,
-              width = maxWidth - maxOf(column, pendingIndent)
-            )
+            val flat = !anyBroken(current.breakWith) &&
+                fits(
+                  doc = current.measure,
+                  withRest = false,
+                  width = maxWidth - maxOf(column, pendingIndent)
+                )
             push(
               doc = when {
                 flat -> current.flatDoc
@@ -134,7 +148,9 @@ internal class DocPrinter(private val maxWidth: Int) {
               out.length -> pendingIndent
               else -> {
                 var end = lineStart
-                while (end < out.length && out[end] == ' ') end++
+                while (end < out.length && out[end] == ' ') {
+                  end++
+                }
                 end - lineStart
               }
             },
@@ -162,7 +178,9 @@ internal class DocPrinter(private val maxWidth: Int) {
       }
       return Printed(
         text = out.toString(),
-        brokenGroups = groupModes.filterValues { it == Mode.BREAK }.keys
+        brokenGroups = groupModes
+          .filterValues { it == Mode.BREAK }
+          .keys
       )
     }
 
@@ -189,7 +207,9 @@ internal class DocPrinter(private val maxWidth: Int) {
 
     private fun writeIndent() {
       if (pendingIndent > 0) {
-        repeat(pendingIndent) { out.append(' ') }
+        repeat(pendingIndent) {
+          out.append(' ')
+        }
         column = pendingIndent
         pendingIndent = 0
       }
@@ -218,7 +238,9 @@ internal class DocPrinter(private val maxWidth: Int) {
     }
 
     private fun newline(indent: Int) {
-      while (out.isNotEmpty() && out[out.length - 1] == ' ') out.setLength(out.length - 1)
+      while (out.isNotEmpty() && out[out.length - 1] == ' ') {
+        out.setLength(out.length - 1)
+      }
       out.append('\n')
       lines++
       lineStart = out.length
@@ -287,7 +309,9 @@ internal class DocPrinter(private val maxWidth: Int) {
         val current = pending[index]!!
         val isBroken = pendingBroken[index]
         if (current === firstLineEnd) {
-          if (hasFirstLine && !remaining.leavesShortLine(firstLineWidth)) return false
+          if (hasFirstLine && !remaining.leavesShortLine(firstLineWidth)) {
+            return false
+          }
           hasFirstLine = false
           continue
         }
@@ -298,7 +322,9 @@ internal class DocPrinter(private val maxWidth: Int) {
         when (current) {
           is Doc.Concat -> {
             val parts = current.parts
-            for (part in parts.lastIndex downTo 0) parts[part].pushPending(isBroken)
+            for (part in parts.lastIndex downTo 0) {
+              parts[part].pushPending(isBroken)
+            }
           }
           is Doc.Text -> remaining -= current.text.length
           is Doc.Line -> when {
@@ -317,7 +343,9 @@ internal class DocPrinter(private val maxWidth: Int) {
           is Doc.HardLine -> when {
             !hasAligned -> return !hasFirstLine || remaining.leavesShortLine(firstLineWidth)
             else -> {
-              if (hasFirstLine && !remaining.leavesShortLine(firstLineWidth)) return false
+              if (hasFirstLine && !remaining.leavesShortLine(firstLineWidth)) {
+                return false
+              }
               hasFirstLine = false
               remaining = maxWidth - alignedColumn
             }
@@ -345,7 +373,8 @@ internal class DocPrinter(private val maxWidth: Int) {
           is Doc.Verbatim -> {
             val firstBreak = current.text.indexOf('\n')
             if (firstBreak >= 0) {
-              return remaining >= firstBreak && (!hasFirstLine || (remaining - firstBreak).leavesShortLine(firstLineWidth))
+              return remaining >= firstBreak &&
+                  (!hasFirstLine || (remaining - firstBreak).leavesShortLine(firstLineWidth))
             }
             remaining -= current.text.length
           }
@@ -365,8 +394,8 @@ internal class DocPrinter(private val maxWidth: Int) {
             current.doc.pushPending(isBroken)
           }
           is Doc.IfShortLine -> when {
-            current.measureExactly && maxWidth - remaining - lineIndent <= current.maxWidth ->
-              current.shortDoc.pushPending(isBroken)
+            current.measureExactly &&
+                maxWidth - remaining - lineIndent <= current.maxWidth -> current.shortDoc.pushPending(isBroken)
             else -> current.longDoc.pushPending(isBroken)
           }
           is Doc.ShortFirstLine -> when {

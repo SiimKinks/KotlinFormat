@@ -22,7 +22,8 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 internal fun KtFunctionLiteral.parameterNames(): Set<String> = when {
   hasParameterSpecification() -> valueParameters
     .flatMap { parameter ->
-      parameter.destructuringDeclaration
+      parameter
+        .destructuringDeclaration
         ?.entries
         ?.mapNotNull { it.name }
         ?: listOfNotNull(parameter.name)
@@ -32,10 +33,13 @@ internal fun KtFunctionLiteral.parameterNames(): Set<String> = when {
 }
 
 /**
- * Whether [expression], as the whole body of a lambda with [parameters], does work rather than compute a value from
- * the parameters: it calls something that isn't reached through a parameter, assigns, or is control flow.
+ * Whether [expression], as the whole body of a lambda with [parameters], does work rather than compute a value from the
+ * parameters: it calls something that isn't reached through a parameter, assigns, or is control flow.
  */
-internal fun isAction(expression: KtExpression?, parameters: Set<String>): Boolean = when (expression) {
+internal fun isAction(
+  expression: KtExpression?,
+  parameters: Set<String>
+): Boolean = when (expression) {
   null -> false
   is KtCallExpression -> true
   is KtQualifiedExpression -> {
@@ -51,15 +55,21 @@ internal fun isAction(expression: KtExpression?, parameters: Set<String>): Boole
   is KtBinaryExpression -> when (expression.operationToken) {
     in KtTokens.ALL_ASSIGNMENTS -> true
     KtTokens.IDENTIFIER -> isAction(expression.left, parameters)
-    else -> isAction(expression.left, parameters) && isAction(expression.right, parameters)
+    else -> isAction(expression.left, parameters) &&
+        isAction(expression.right, parameters)
   }
   is KtUnaryExpression -> expression.operationToken == KtTokens.PLUSPLUS ||
-    expression.operationToken == KtTokens.MINUSMINUS || isAction(expression.baseExpression, parameters)
+      expression.operationToken == KtTokens.MINUSMINUS ||
+      isAction(expression.baseExpression, parameters)
   is KtParenthesizedExpression -> isAction(expression.expression, parameters)
   is KtIsExpression -> isAction(expression.leftHandSide, parameters)
   is KtBinaryExpressionWithTypeRHS -> isAction(expression.left, parameters)
   is KtArrayAccessExpression -> isAction(expression.arrayExpression, parameters)
-  is KtIfExpression, is KtWhenExpression, is KtTryExpression, is KtReturnExpression, is KtThrowExpression,
+  is KtIfExpression,
+  is KtWhenExpression,
+  is KtTryExpression,
+  is KtReturnExpression,
+  is KtThrowExpression,
   is KtLoopExpression -> true
   else -> false
 }

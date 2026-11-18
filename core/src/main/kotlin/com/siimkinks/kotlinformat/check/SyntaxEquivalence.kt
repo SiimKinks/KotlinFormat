@@ -149,7 +149,8 @@ private fun ASTNode.isCommentBeforeLogicalOperator(): Boolean {
 }
 
 /** Layout may move a `//` comment from the end of an annotation's line to the line above it. */
-private fun ASTNode.isCommentNextToAnnotation(): Boolean = elementType == KtTokens.EOL_COMMENT &&
+private fun ASTNode.isCommentNextToAnnotation(): Boolean =
+    elementType == KtTokens.EOL_COMMENT &&
     sequenceOf(
       generateSequence(TreeUtil.prevLeaf(this), TreeUtil::prevLeaf),
       generateSequence(TreeUtil.nextLeaf(this), TreeUtil::nextLeaf)

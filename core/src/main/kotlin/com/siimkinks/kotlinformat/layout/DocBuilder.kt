@@ -68,8 +68,8 @@ internal data class Fallback(
  * Converts a syntax tree into a [Doc], ignoring the original whitespace except blank lines (capped at one) and
  * comments.
  *
- * Nodes without a layout yet are emitted verbatim, re-indented relative to their original line, with multi-line
- * string literals kept exactly. Each such node is recorded in [fallbacks].
+ * Nodes without a layout yet are emitted verbatim, re-indented relative to their original line, with multi-line string
+ * literals kept exactly. Each such node is recorded in [fallbacks].
  */
 internal class DocBuilder(
   val config: FormatConfig,
@@ -92,10 +92,9 @@ internal class DocBuilder(
   var bodyParameters: KtParameterList? = null
     private set
 
-  val bodyParameterGroup: GroupId?
-    get() = bodyParameters
-      ?.node
-      ?.let(parameterGroups::get)
+  val bodyParameterGroup: GroupId? get() = bodyParameters
+    ?.node
+    ?.let(parameterGroups::get)
 
   var inTemplate = false
     private set
@@ -127,7 +126,11 @@ internal class DocBuilder(
     val parts = members(
       nodes = file.node.childList(),
       member = ::element,
-      blankLineAfter = { it.psi is KtFileAnnotationList || it.psi is KtPackageDirective || it.psi is KtImportList },
+      blankLineAfter = {
+        it.psi is KtFileAnnotationList ||
+            it.psi is KtPackageDirective ||
+            it.psi is KtImportList
+      },
       separateMultilineProperties = true
     )
     return when {
@@ -151,8 +154,14 @@ internal class DocBuilder(
     is KtImportList -> imports(node)
     is KtScript -> script(node)
     is KtScriptInitializer -> scriptInitializer(node)
-    is KtClass, is KtObjectDeclaration, is KtNamedFunction, is KtProperty, is KtClassInitializer,
-    is KtSecondaryConstructor, is KtTypeAlias, is KtDestructuringDeclaration -> declaration(
+    is KtClass,
+    is KtObjectDeclaration,
+    is KtNamedFunction,
+    is KtProperty,
+    is KtClassInitializer,
+    is KtSecondaryConstructor,
+    is KtTypeAlias,
+    is KtDestructuringDeclaration -> declaration(
       node = node,
       annotationsOnOwnLine = true
     )
@@ -167,9 +176,14 @@ internal class DocBuilder(
     is KtLambdaExpression -> lambda(node)
     is KtLabeledExpression -> labeled(node)
     is KtAnnotatedExpression -> annotated(node)
-    is KtReturnExpression, is KtThrowExpression, is KtBreakExpression, is KtContinueExpression -> jump(node)
+    is KtReturnExpression,
+    is KtThrowExpression,
+    is KtBreakExpression,
+    is KtContinueExpression -> jump(node)
     is KtParenthesizedExpression -> parenthesized(node)
-    is KtNameReferenceExpression, is KtConstantExpression, is KtThisExpression -> atom(node)
+    is KtNameReferenceExpression,
+    is KtConstantExpression,
+    is KtThisExpression -> atom(node)
     is KtSuperExpression -> superExpression(node)
     is KtStringTemplateExpression -> string(node)
     is KtDoubleColonExpression -> doubleColon(node)
@@ -177,7 +191,8 @@ internal class DocBuilder(
     is KtPostfixExpression -> postfix(node)
     is KtArrayAccessExpression -> arrayAccess(node)
     is KtCollectionLiteralExpression -> brackets(node)
-    is KtBinaryExpressionWithTypeRHS, is KtIsExpression -> typeCheck(node)
+    is KtBinaryExpressionWithTypeRHS,
+    is KtIsExpression -> typeCheck(node)
     is KtObjectLiteralExpression -> objectLiteral(node)
     is KtIfExpression -> ifExpression(node)
     is KtWhenExpression -> whenExpression(node)
@@ -192,9 +207,9 @@ internal class DocBuilder(
   }
 
   /**
-   * Lays out a sequence of members or statements, one per line. A blank line is kept where the input had one and
-   * added between declarations unless both are properties or enum entries; with [separateMultilineProperties], also
-   * around properties that span lines. Comments directly above a declaration stay attached to it.
+   * Lays out a sequence of members or statements, one per line. A blank line is kept where the input had one and added
+   * between declarations unless both are properties or enum entries; with [separateMultilineProperties], also around
+   * properties that span lines. Comments directly above a declaration stay attached to it.
    */
   fun members(
     nodes: List<ASTNode>,
@@ -229,23 +244,30 @@ internal class DocBuilder(
     var lineEndsWithComment = false
     items.forEachIndexed { index, node ->
       if (node in claimedComments) return@forEachIndexed
-      val sameLine = lineStart >= 0 && !lineEndsWithComment && newlinesBefore[index] == 0
+      val sameLine = lineStart >= 0 &&
+          !lineEndsWithComment &&
+          newlinesBefore[index] == 0
       when {
-        sameLine && (node.elementType == KtTokens.SEMICOLON || node.isComment) -> {
-          if (node.isComment) parts += text(" ")
-          parts += docs[index]
-        }
+        sameLine &&
+            (node.elementType == KtTokens.SEMICOLON || node.isComment) -> {
+              if (node.isComment) parts += text(" ")
+              parts += docs[index]
+            }
         else -> {
           if (lineStart >= 0) {
             val next = (index until items.size).firstOrNull { !items[it].isComment }
-            val blank = blankLineAfter(items[lineStart]) || newlinesBefore[index] >= 2 ||
-              next != null && needsBlankLine(
-                previous = items[lineStart],
-                previousDoc = docs[lineStart],
-                next = items[next],
-                nextDoc = docs[next],
-                separateMultilineProperties = separateMultilineProperties
-              )
+            val blank = blankLineAfter(items[lineStart]) ||
+                newlinesBefore[index] >= 2 ||
+                (
+                  next != null &&
+                  needsBlankLine(
+                    previous = items[lineStart],
+                    previousDoc = docs[lineStart],
+                    next = items[next],
+                    nextDoc = docs[next],
+                    separateMultilineProperties = separateMultilineProperties
+                  )
+                )
             parts += when {
               blank -> blankLine
               else -> Doc.HardLine
@@ -269,10 +291,17 @@ internal class DocBuilder(
   ): Boolean {
     val previousPsi = previous.psi
     val nextPsi = next.psi
-    if (previousPsi !is KtDeclaration || nextPsi !is KtDeclaration) return false
-    if (previousPsi is KtEnumEntry && nextPsi is KtEnumEntry) return false
+    if (previousPsi !is KtDeclaration || nextPsi !is KtDeclaration) {
+      return false
+    }
+    if (previousPsi is KtEnumEntry && nextPsi is KtEnumEntry) {
+      return false
+    }
     return !(previousPsi.isGroupable && nextPsi.isGroupable) ||
-      separateMultilineProperties && (previousDoc.containsHardBreak() || nextDoc.containsHardBreak())
+        (
+          separateMultilineProperties &&
+          (previousDoc.containsHardBreak() || nextDoc.containsHardBreak())
+        )
   }
 
   fun KtNamedFunction.parameterGroup() = valueParameterList
@@ -286,7 +315,11 @@ internal class DocBuilder(
     ?.node
     ?.let(parameterGroups::get)
 
-  fun <T> measured(id: GroupId?, parameters: KtParameterList?, build: () -> T): T {
+  fun <T> measured(
+    id: GroupId?,
+    parameters: KtParameterList?,
+    build: () -> T
+  ): T {
     val outerId = measuredWith
     val outerParameters = bodyParameters
     measuredWith = id
@@ -310,15 +343,30 @@ internal class DocBuilder(
   }
 
   fun ASTNode.forcesBreak(): Boolean {
-    val arguments = significantChildren().mapNotNull { it.psi as? KtValueArgument }
+    val arguments = significantChildren()
+      .mapNotNull { it.psi as? KtValueArgument }
     val named = arguments.filter(KtValueArgument::isNamed)
     val nestedNamed = named.isNotEmpty() &&
-      (named.any { it.getArgumentExpression().hasNamedArgument() } || isOnlyNamedArgumentValue())
-    return config.namedArgumentsOnSeparateLines && (named.size > 1 || nestedNamed) ||
-      arguments.size > 1 && arguments.any { argument ->
-        val value = argument.getArgumentExpression()?.node
-        value?.isActionLambda() == true || value in veryShortChains
-      }
+        (
+          named.any {
+            it.getArgumentExpression()
+              .hasNamedArgument()
+          } ||
+          isOnlyNamedArgumentValue()
+        )
+    return (
+          config.namedArgumentsOnSeparateLines &&
+          (named.size > 1 || nestedNamed)
+        ) ||
+        (
+          arguments.size > 1 &&
+          arguments.any { argument ->
+            val value = argument
+              .getArgumentExpression()
+              ?.node
+            value?.isActionLambda() == true || value in veryShortChains
+          }
+        )
   }
 
   fun atom(node: ASTNode): Doc = when {
@@ -333,7 +381,10 @@ internal class DocBuilder(
 
   fun braces(node: ASTNode, declarations: Boolean): Doc {
     val children = node.childList()
-    if (children.firstOrNull()?.elementType != KtTokens.LBRACE || children.last().elementType != KtTokens.RBRACE) {
+    if (
+      children.firstOrNull()?.elementType != KtTokens.LBRACE ||
+      children.last().elementType != KtTokens.RBRACE
+    ) {
       throw Unsupported()
     }
     val inner = children.subList(1, children.size - 1)
@@ -343,7 +394,10 @@ internal class DocBuilder(
         .drop(opening.size)
         .flatMap { child ->
           when (child.psi) {
-            is KtEnumEntry -> listOf(child) + child.childList().let { it.drop(it.enumEntryCodeSize()) }
+            is KtEnumEntry -> listOf(child) +
+                child
+                  .childList()
+                  .let { it.drop(it.enumEntryCodeSize()) }
             else -> listOf(child)
           }
         },
@@ -361,7 +415,9 @@ internal class DocBuilder(
       Doc.Concat(
         opening
           .filter(ASTNode::isComment)
-          .map { concat(text(" "), comment(it)) }
+          .map {
+            concat(text(" "), comment(it))
+          }
       )
     )
     return when {
@@ -369,11 +425,7 @@ internal class DocBuilder(
       members.isEmpty() -> concat(brace, Doc.HardLine, text("}"))
       else -> concat(
         brace,
-        indent(
-          config.indent,
-          Doc.HardLine,
-          Doc.Concat(members)
-        ),
+        indent(config.indent, Doc.HardLine, Doc.Concat(members)),
         Doc.HardLine,
         text("}")
       )
@@ -383,7 +435,10 @@ internal class DocBuilder(
 
 internal class Unsupported : RuntimeException(null, null, false, false)
 
-internal inline fun <T> supportedOr(fallback: () -> T, layout: () -> T): T = try {
+internal inline fun <T> supportedOr(
+  fallback: () -> T,
+  layout: () -> T
+): T = try {
   layout()
 } catch (_: Unsupported) {
   fallback()
@@ -403,5 +458,8 @@ private fun ASTNode.isOnlyNamedArgumentValue(): Boolean {
     else -> call
   }
   val argument = value.parent as? KtValueArgument ?: return false
-  return argument.isNamed() && (argument.parent as? KtValueArgumentList)?.arguments?.size == 1
+  return argument.isNamed() &&
+      (argument.parent as? KtValueArgumentList)
+        ?.arguments
+        ?.size == 1
 }

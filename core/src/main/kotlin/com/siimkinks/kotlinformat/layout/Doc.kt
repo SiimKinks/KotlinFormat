@@ -1,8 +1,8 @@
 package com.siimkinks.kotlinformat.layout
 
 /**
- * Layout document in the Wadler/Oppen style. A [Group] is printed flat when it fits in the remaining width,
- * otherwise every [Line] directly inside it breaks.
+ * Layout document in the Wadler/Oppen style. A [Group] is printed flat when it fits in the remaining width, otherwise
+ * every [Line] directly inside it breaks.
  */
 internal sealed interface Doc {
   /** Single-line text. */
@@ -24,7 +24,10 @@ internal sealed interface Doc {
   /** A mandatory line break. Forces every enclosing group to break. */
   data object HardLine : Doc
 
-  data class Indent(val amount: Int, val doc: Doc) : Doc
+  data class Indent(
+    val amount: Int,
+    val doc: Doc
+  ) : Doc
 
   /** Indents line breaks inside [doc] to the indentation of the line [doc] starts on, ignoring enclosing [Indent]s. */
   data class AtLineIndent(val doc: Doc) : Doc
@@ -59,8 +62,8 @@ internal sealed interface Doc {
 
   /**
    * [flatDoc] when [measure] printed flat fits in the rest of the line and every group in [breakWith] is flat.
-   * Otherwise [breakDoc]. A [lastResort] one counts as [flatDoc] when a group that isn't a last resort measures
-   * whether it fits, so that group breaks first.
+   * Otherwise [breakDoc]. A [lastResort] one counts as [flatDoc] when a group that isn't a last resort measures whether
+   * it fits, so that group breaks first.
    */
   data class IfFits(
     val measure: Doc,
@@ -82,9 +85,8 @@ internal sealed interface Doc {
   ) : Doc
 
   /**
-   * Breaks when it doesn't fit, when [forceBreak] is set, or when any group in [breakWith] has broken. A
-   * [lastResort] group counts as flat when an earlier group measures whether it fits, so the earlier group breaks
-   * first.
+   * Breaks when it doesn't fit, when [forceBreak] is set, or when any group in [breakWith] has broken. A [lastResort]
+   * group counts as flat when an earlier group measures whether it fits, so the earlier group breaks first.
    */
   data class Group(
     val doc: Doc,
@@ -101,7 +103,10 @@ internal sealed interface Doc {
 internal fun Doc.containsHardBreak(): Boolean = when (this) {
   is Doc.Concat -> parts.any(Doc::containsHardBreak)
   is Doc.Group -> hasHardBreak
-  is Doc.Text, is Doc.Line, is Doc.IfBreak, is Doc.Mark -> false
+  is Doc.Text,
+  is Doc.Line,
+  is Doc.IfBreak,
+  is Doc.Mark -> false
   is Doc.HardLine -> true
   is Doc.IfGroupBreaks -> flatDoc.containsHardBreak()
   is Doc.IfBrokenSince -> flatDoc.containsHardBreak()
@@ -115,7 +120,10 @@ internal fun Doc.containsHardBreak(): Boolean = when (this) {
 }
 
 internal fun Doc.flat(): Doc = when (this) {
-  is Doc.Text, is Doc.Verbatim, is Doc.HardLine, is Doc.Mark -> this
+  is Doc.Text,
+  is Doc.Verbatim,
+  is Doc.HardLine,
+  is Doc.Mark -> this
   is Doc.Line -> Doc.Text(flat)
   is Doc.IfBreak -> emptyDoc
   is Doc.Indent -> copy(doc = doc.flat())
@@ -149,12 +157,18 @@ internal fun concat(vararg parts: Doc): Doc = Doc.Concat(parts.asList())
 
 internal fun text(text: String): Doc = Doc.Text(text)
 
-internal fun group(vararg parts: Doc, forceBreak: Boolean = false): Doc = Doc.Group(
+internal fun group(
+  vararg parts: Doc,
+  forceBreak: Boolean = false
+): Doc = Doc.Group(
   doc = Doc.Concat(parts.asList()),
   forceBreak = forceBreak
 )
 
-internal fun indent(amount: Int, vararg parts: Doc): Doc = Doc.Indent(
+internal fun indent(
+  amount: Int,
+  vararg parts: Doc
+): Doc = Doc.Indent(
   amount = amount,
   doc = Doc.Concat(parts.asList())
 )
@@ -167,7 +181,9 @@ internal val blankLine: Doc = Doc.Concat(listOf(Doc.HardLine, Doc.HardLine))
 
 internal val emptyDoc: Doc = Doc.Concat(emptyList())
 
-internal fun Doc.withBrokenGroup(id: GroupId): Doc = when (this) {
+internal fun Doc.withBrokenGroup(
+  id: GroupId
+): Doc = when (this) {
   is Doc.Group -> when (this.id) {
     id -> copy(forceBreak = true)
     else -> copy(doc = doc.withBrokenGroup(id))
@@ -195,5 +211,9 @@ internal fun Doc.withBrokenGroup(id: GroupId): Doc = when (this) {
     flatDoc = flatDoc.withBrokenGroup(id),
     undecidedDoc = undecidedDoc?.withBrokenGroup(id)
   )
-  is Doc.Text, is Doc.Verbatim, is Doc.Line, is Doc.HardLine, is Doc.Mark -> this
+  is Doc.Text,
+  is Doc.Verbatim,
+  is Doc.Line,
+  is Doc.HardLine,
+  is Doc.Mark -> this
 }
