@@ -17,7 +17,8 @@ class StringsTest {
       "carriage return" to "a\rb",
       "mixed run at the edges" to "  a \r\n b\t",
       "no-break space" to "a\u00A0 b"
-    ).mapValues { it.value.collapseWhitespace() }
+    )
+    .mapValues { it.value.collapseWhitespace() }
 
     assertThat(collapsed).isEqualTo(
       mapOf(

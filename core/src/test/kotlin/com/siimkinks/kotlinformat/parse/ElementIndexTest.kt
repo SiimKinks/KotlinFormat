@@ -18,9 +18,12 @@ class ElementIndexTest {
         indexed = indexed
       )
       "indexed: $indexed" to listOf(
-        file.elementsOfType<KtDeclaration>().map { it.name },
-        file.elementsOfType<KtNamedFunction>().map { it.name },
-        file.elementsOfType<KtLambdaExpression>().map { it.text }
+        file.elementsOfType<KtDeclaration>()
+          .map { it.name },
+        file.elementsOfType<KtNamedFunction>()
+          .map { it.name },
+        file.elementsOfType<KtLambdaExpression>()
+          .map { it.text }
       )
     }
 
@@ -30,10 +33,7 @@ class ElementIndexTest {
       listOf("{ val p = 1 }")
     )
     assertThat(names).isEqualTo(
-      mapOf(
-        "indexed: false" to expected,
-        "indexed: true" to expected
-      )
+      mapOf("indexed: false" to expected, "indexed: true" to expected)
     )
   }
 

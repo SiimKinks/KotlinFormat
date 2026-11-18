@@ -13,7 +13,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("fun f() =\n    a + b")
     )
 
-    assertThat(difference).isNull()
+    assertThat(difference)
+      .isNull()
   }
 
   @Test
@@ -23,7 +24,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("fun f() {\n  a\n  + b\n}\n")
     )
 
-    assertThat(difference).isNotNull()
+    assertThat(difference)
+      .isNotNull()
   }
 
   @Test
@@ -33,7 +35,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("fun f() {\n  if (a) {\n    b()\n  } else {\n    c()\n  }\n}\n")
     )
 
-    assertThat(difference).isNull()
+    assertThat(difference)
+      .isNull()
   }
 
   @Test
@@ -43,7 +46,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("fun f() {\n  if (a) {\n    b()\n    c()\n  }\n}\n")
     )
 
-    assertThat(difference).isNotNull()
+    assertThat(difference)
+      .isNotNull()
   }
 
   @Test
@@ -53,7 +57,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("// why\n@A\nfun f() {}\n")
     )
 
-    assertThat(difference).isNull()
+    assertThat(difference)
+      .isNull()
   }
 
   @Test
@@ -63,7 +68,8 @@ class SyntaxEquivalenceTest {
       actual = parser.parse("// because\n@A\nfun f() {}\n")
     )
 
-    assertThat(difference).isNotNull()
+    assertThat(difference)
+      .isNotNull()
   }
 
   companion object {

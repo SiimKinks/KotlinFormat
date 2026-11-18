@@ -750,6 +750,15 @@ private fun DocBuilder.suffixedHead(node: ASTNode): Head? {
       arguments = null,
       brace = bracket
     )
+    is KtParenthesizedExpression if bracket == null -> GroupId().let { id ->
+      Head(
+        doc = parenthesized(
+          node = node,
+          id = id
+        ),
+        arguments = id
+      )
+    }
     is KtParenthesizedExpression -> head.copy(
       doc = concat(text("("), head.doc, text(")")),
       arguments = null,

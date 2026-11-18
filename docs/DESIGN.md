@@ -16,11 +16,12 @@ reference for what the formatter does and why. Change it in the same commit as a
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
   `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
   lambda changes meaning.
-- Layout changes only whitespace outside string literals, with one exception: an `if` that doesn't fit on one line gets
-  braces around every branch. Braces already in the input stay, so a braced branch is laid out as a block even when it
-  would fit. Braces that layout adds count as if the input had them, so the output is a fixed point and is the same as
-  for the input with those braces. Inside a raw string, layout changes only indentation that `.trimIndent()` or
-  `.trimMargin()` removes, so the string's value stays the same (see [Strings](#strings)).
+- Layout changes only whitespace outside string literals, with one exception: an `if` that doesn't fit on one line, or a
+  statement `if` wider than 65 characters, gets braces around every branch. Braces already in the input stay, so a
+  braced branch is laid out as a block even when it would fit. Braces that layout adds count as if the input had them,
+  so the output is a fixed point and is the same as for the input with those braces. Inside a raw string, layout changes
+  only indentation that `.trimIndent()` or `.trimMargin()` removes, so the string's value stays the same (see
+  [Strings](#strings)).
 
 ## Pipeline
 
@@ -1615,11 +1616,13 @@ val label = when (state) {
 
 ### Elvis
 
-`a ?: b ?: c` stays on one line when it fits and its first operand is on one line. Otherwise every `?:` starts a
-line, indented like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines
-up with the first `?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, and after a
-`}` on its own line at the column of the `}`, the same rules as for chain links, including a `!!`, index or `)` that
-follows the bracket, as in `}[key]`.
+`a ?: b` stays on one line when it fits and its first operand is on one line. Otherwise, and always when there are two
+or more `?:`, as in `a ?: b ?: c`, every `?:` starts a line. The count includes the `?:` in parentheses that form the
+first operand or start its chain, so `(alias ?: declaration.name)?.let(::quote) ?: ""` breaks. The `?:` are indented
+like chain links, and a first operand that is a chain breaks too, so the `)` of its last call lines up with the first
+`?:`. After a call whose arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line at
+the column of the `}`, the same rules as for chain links, including a `!!`, index or `)` that follows the bracket, as in
+`}[key]`.
 
 ```kotlin
 val short = user?.name ?: "unknown"
@@ -1702,10 +1705,13 @@ still sits above the operand it explains.
 
 Parentheses around anything but `&&` and `||` stay on one line when they fit. Otherwise `(` ends its line, the inside
 goes one indent deeper, and `)` starts the line after it, as in `"invalid" to (` above `Result(…) to UNFORMATTED` and
-`),`. A lambda, `when`, `try` or object literal on its own stays hugged, as in `({` … `})`. A first operand in such
-parentheses doesn't take the continuation indent: its `)` goes back to the column of the line the `(` is on, and the
-next operand stays after `)` when it fits, so `(` … `) + "K"` reads like `} doReturn 8L`. Any further operands break
-as usual.
+`),`. Parentheses that start a chain do the same, and the chain's links then line up with `)` like the links after a
+call whose arguments break: `(` above `parser.parse(rewritten)` … `.first() as KtProperty`, then `)`, `.accessors` and
+`.size` on lines of their own. A lambda, `when`, `try` or object literal on its own stays hugged, as in `({` … `})`. A
+first operand in such parentheses doesn't take the continuation indent: its `)` goes back to the column of the line the
+`(` is on, and the next operand stays after `)` when it fits, so `(` … `) + "K"` reads like `} doReturn 8L`. Any further
+operands break as usual. A first operand that is a chain starting with such parentheses does the same, with its links
+at the column of `)` and the next operand after the last link when it fits, as in `.distinct() + compiledRelease.id`.
 
 ```kotlin
 it.name != "metadata" &&
@@ -1775,8 +1781,12 @@ val until = (0 ..< count).toList()
 
 An `if` stays on one line when it fits, braces included only if the input has them: `if (!iterator.hasNext()) return
 null`, `if (value == 1) expect(2) else expect(4)`. Otherwise every branch gets braces, the whole `else if` chain
-together, with `} else {` and `} else if (…) {` on the closing brace's line. An `if` used as a value keeps `if` on the
-line of `=` or `return`. Added braces count like braces in the input for every other layout rule: a property whose
+together, with `} else {` and `} else if (…) {` on the closing brace's line. An `if` that is a statement of a block,
+the last one of a lambda included, also gets braces when it is wider than 65 characters, not counting its indentation:
+`if (!outcome.idempotent) {` above `failures += "$label: ${file.path}: not idempotent"`. Guards are measured the same
+way: `if (closed) return` stays on one line, and `if (closed) return updateCellSendSlow(…)` gets braces. An `if` used
+as a value, after `=` or `return` or as an argument, gets braces only when it doesn't fit, and keeps `if` on the line
+of `=` or `return`. Added braces count like braces in the input for every other layout rule: a property whose
 `if` gets braces always spans lines, and a chain link with such an `if` argument always breaks, so
 `verify(view).attach(` stays together when its `if` argument gets braces.
 

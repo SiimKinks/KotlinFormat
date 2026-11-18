@@ -23,7 +23,7 @@ internal fun perturbWhitespace(
     val end = lexer.tokenEnd
     val token = source.substring(start, end)
     val kept = fallbacks.any { start < it.end && end > it.start } ||
-      anchoredComments.any { start <= it.last && end > it.first }
+        anchoredComments.any { start <= it.last && end > it.first }
     when {
       lexer.tokenType != KtTokens.WHITE_SPACE || kept -> append(token)
       else -> append(
@@ -37,12 +37,17 @@ internal fun perturbWhitespace(
   }
 }
 
-private fun perturbed(whitespace: String, random: Random): String {
+private fun perturbed(
+  whitespace: String,
+  random: Random
+): String {
   val newlines = whitespace.count { it == '\n' }
-  val spaces = { range: IntRange -> " ".repeat(random.nextInt(range.first, range.last + 1)) }
+  val spaces = { range: IntRange ->
+    " ".repeat(random.nextInt(range.first, range.last + 1))
+  }
   return when (newlines) {
-    0 -> spaces(1..3)
-    1 -> spaces(0..2) + "\n" + spaces(0..8)
-    else -> spaces(0..2) + "\n".repeat(random.nextInt(2, 4)) + spaces(0..8)
+    0 -> spaces(1 .. 3)
+    1 -> spaces(0 .. 2) + "\n" + spaces(0 .. 8)
+    else -> spaces(0 .. 2) + "\n".repeat(random.nextInt(2, 4)) + spaces(0 .. 8)
   }
 }

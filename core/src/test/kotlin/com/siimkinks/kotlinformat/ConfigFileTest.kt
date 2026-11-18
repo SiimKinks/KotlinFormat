@@ -52,7 +52,14 @@ class ConfigFileTest {
 
   @Test
   fun `excluded files and scripts are not formatted`() {
-    val config = ConfigFile(exclude = listOf("vendor", "**/fixtures/*.input.kt", "app/**/Gen?.kt", "*.kts"))
+    val config = ConfigFile(
+      exclude = listOf(
+        "vendor",
+        "**/fixtures/*.input.kt",
+        "app/**/Gen?.kt",
+        "*.kts"
+      )
+    )
     val paths = listOf(
       "Main.kt",
       "vendor/Lib.kt",
@@ -103,7 +110,8 @@ class ConfigFileTest {
 
   @Test
   fun `lines that are not a known option with a valid value are rejected`() {
-    val ruleIds = defaultRules(FormatConfig()).joinToString(transform = Rule::id)
+    val ruleIds = defaultRules(FormatConfig())
+      .joinToString(transform = Rule::id)
     val errors = mapOf(
       "unknown option" to "maxLineLength = 100\nlineLength = 100",
       "no value" to "indent",
@@ -119,7 +127,11 @@ class ConfigFileTest {
       "absolute exclude" to "exclude = vendor, /vendor",
       "backslash exclude" to "exclude = app\\vendor"
     )
-      .mapValues { (_, text) -> assertThrows<InvalidConfigException> { ConfigFile.parse(text) }.message }
+    .mapValues { (_, text) ->
+      assertThrows<InvalidConfigException> {
+        ConfigFile.parse(text)
+      }.message
+    }
 
     assertThat(errors).isEqualTo(
       mapOf(
@@ -141,15 +153,19 @@ class ConfigFileTest {
   }
 
   @Test
-  fun `the nearest file up to the repository root is found`(@TempDir root: File) {
+  fun `the nearest file up to the repository root is found`(
+    @TempDir root: File
+  ) {
     val repository = File(root, "repository")
     val module = File(repository, "module")
     val sources = File(module, "src/main/kotlin")
     val plain = File(repository, "plain/src")
-    listOf(sources, plain, File(repository, ".git")).forEach(File::mkdirs)
+    listOf(sources, plain, File(repository, ".git"))
+      .forEach(File::mkdirs)
     val outside = File(root, ConfigFile.NAME)
     val moduleConfig = File(module, ConfigFile.NAME)
-    listOf(outside, moduleConfig).forEach { it.writeText("indent = 4\n") }
+    listOf(outside, moduleConfig)
+      .forEach { it.writeText("indent = 4\n") }
 
     val directories = mapOf(
       "in the directory" to module,
@@ -160,7 +176,9 @@ class ConfigFileTest {
     val remembered = HashMap<File, File?>()
 
     val found = listOf(
-      directories.mapValues { (_, directory) -> ConfigFile.find(directory) },
+      directories.mapValues { (_, directory) ->
+        ConfigFile.find(directory)
+      },
       directories.mapValues { (_, directory) ->
         ConfigFile.find(
           directory = directory,
@@ -175,11 +193,13 @@ class ConfigFileTest {
       "outside the repository only" to null,
       "above the repository" to outside
     )
-    assertThat(found).isEqualTo(listOf(expected, expected))
+    assertThat(found)
+      .isEqualTo(listOf(expected, expected))
   }
 
   @Test
   fun `the formatter has a version`() {
-    assertThat(KotlinFormatter.VERSION).matches("""\d+\.\d+\.\d+(-SNAPSHOT)?""")
+    assertThat(KotlinFormatter.VERSION)
+      .matches("""\d+\.\d+\.\d+(-SNAPSHOT)?""")
   }
 }

@@ -72,7 +72,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
         )
       )
     ),
-    forceBreak = commented,
+    forceBreak = commented || operands.size + first.parenthesizedElvisCount() >= 2,
     id = id
   )
 }
@@ -192,8 +192,11 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
     )
     else -> line
   }
-  val parenthesizedFirst = !attached && operands.first().psi is KtParenthesizedExpression &&
-    !operands.first().significantChildren()[1].isLogical()
+  val firstRoot = (operands.first().psi as? KtQualifiedExpression)
+    ?.chainRoot()
+    ?.node ?: operands.first()
+  val parenthesizedFirst = !attached && firstRoot.psi is KtParenthesizedExpression &&
+    !firstRoot.significantChildren()[1].isLogical()
   val firstMark = MarkId()
   val tail = Doc.Concat(
     operators.mapIndexed { index, operator ->
@@ -247,6 +250,13 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
       id = operationId
     )
   }
+}
+
+private fun ASTNode.parenthesizedElvisCount(): Int {
+  val root = (psi as? KtQualifiedExpression)?.chainRoot() ?: psi
+  val inner = (root as? KtParenthesizedExpression)?.expression ?: return 0
+  return generateSequence(inner.node) { it.takeIf(ASTNode::isElvis)?.significantChildren()?.first() }
+    .count(ASTNode::isElvis)
 }
 
 private fun KtExpression.chainRoot(): KtExpression = when (this) {
@@ -376,7 +386,7 @@ internal fun DocBuilder.parenthesizedLogical(node: ASTNode, breakWith: GroupId? 
   ) to id
 }
 
-internal fun DocBuilder.parenthesized(node: ASTNode): Doc {
+internal fun DocBuilder.parenthesized(node: ASTNode, id: GroupId = GroupId()): Doc {
   val children = node.significantChildren()
   if (children.size != 3 || children.any(ASTNode::isComment)) throw Unsupported()
   if (children[1].isLogical()) return parenthesizedLogical(node).first
@@ -390,8 +400,8 @@ internal fun DocBuilder.parenthesized(node: ASTNode): Doc {
       text(")")
     )
   }
-  return group(
-    concat(
+  return Doc.Group(
+    doc = concat(
       text("("),
       indent(
         config.indent,
@@ -400,7 +410,8 @@ internal fun DocBuilder.parenthesized(node: ASTNode): Doc {
       ),
       softLine,
       text(")")
-    )
+    ),
+    id = id
   )
 }
 

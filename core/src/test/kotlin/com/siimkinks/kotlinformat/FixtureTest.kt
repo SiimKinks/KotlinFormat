@@ -17,7 +17,10 @@ import kotlin.random.Random
 class FixtureTest {
   @TestFactory
   fun fixtures(): List<DynamicContainer> {
-    val directory = File(checkNotNull(javaClass.getResource("/fixtures")).toURI())
+    val directory = File(
+      checkNotNull(javaClass.getResource("/fixtures"))
+        .toURI()
+    )
     return directory
       .listFiles { file -> file.nameWithoutExtension.endsWith(INPUT_SUFFIX) }
       .orEmpty()
@@ -104,10 +107,14 @@ class FixtureTest {
 
     private fun formatter(configFile: File): KotlinFormatter {
       val config = when {
-        configFile.isFile -> ConfigFile.parse(configFile.readText()).config
+        configFile.isFile -> ConfigFile
+          .parse(configFile.readText())
+          .config
         else -> FormatConfig()
       }
-      return formatters.getOrPut(config) { KotlinFormatter(config) }
+      return formatters.getOrPut(config) {
+        KotlinFormatter(config)
+      }
     }
 
     @JvmStatic

@@ -16,7 +16,10 @@ import kotlin.time.measureTimedValue
  * that its output is a fixed point. Run with `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]`.
  */
 @Tag("corpus")
-@EnabledIfSystemProperty(named = "kotlinformat.corpus", matches = ".+")
+@EnabledIfSystemProperty(
+  named = "kotlinformat.corpus",
+  matches = ".+"
+)
 class CorpusTest {
   @Test
   fun corpus() {
@@ -49,32 +52,40 @@ class CorpusTest {
           is Outcome.Formatted -> {
             if (config == FormatConfig()) {
               formattedBytes += outcome.length
-              outcome.fallbacks.forEach { fallbackCounts.merge(it, 1, Int::plus) }
+              outcome.fallbacks.forEach {
+                fallbackCounts.merge(it, 1, Int::plus)
+              }
             }
-            if (!outcome.idempotent) failures += "$label: ${file.path}: not idempotent"
+            if (!outcome.idempotent) {
+              failures += "$label: ${file.path}: not idempotent"
+            }
           }
         }
       }
       "$label in $duration"
     }
-    val topFallbacks = fallbackCounts.entries
-      .sortedByDescending { it.value }
+    val topFallbacks = fallbackCounts
+      .entries
+      .sortedByDescending(MutableMap.MutableEntry<String, Int>::value)
       .take(15)
       .joinToString("\n") { "  ${it.key}: ${it.value}" }
     println(
       """
-      |Corpus: ${files.size} files, ${formattedBytes / 1024} KiB (unparseable: $unparseable)
-      |Passes: ${durations.joinToString()}
-      |Failures: ${failures.size}
-      |${failures.take(MAX_REPORTED_FAILURES).joinToString("\n")}
-      |Most common verbatim fallbacks:
-      |$topFallbacks
+        |Corpus: ${files.size} files, ${formattedBytes / 1024} KiB (unparseable: $unparseable)
+        |Passes: ${durations.joinToString()}
+        |Failures: ${failures.size}
+        |${failures.take(MAX_REPORTED_FAILURES).joinToString("\n")}
+        |Most common verbatim fallbacks:
+        |$topFallbacks
       """.trimMargin()
     )
     check(failures.isEmpty()) { "${failures.size} corpus files failed, see output" }
   }
 
-  private fun outcomes(files: List<File>, config: FormatConfig): List<Outcome> {
+  private fun outcomes(
+    files: List<File>,
+    config: FormatConfig
+  ): List<Outcome> {
     val outcomes = arrayOfNulls<Outcome>(files.size)
     val next = AtomicInteger()
     val worker = Runnable {
@@ -86,10 +97,21 @@ class CorpusTest {
         }
       }
     }
-    val threads = minOf(Runtime.getRuntime().availableProcessors(), files.size).coerceAtLeast(1)
-    val executor = Executors.newFixedThreadPool(threads) { Thread(null, it, "corpus", WORKER_STACK_SIZE) }
+    val threads = minOf(
+      Runtime
+        .getRuntime()
+        .availableProcessors(),
+      files.size
+    )
+    .coerceAtLeast(1)
+    val executor = Executors.newFixedThreadPool(threads) {
+      Thread(null, it, "corpus", WORKER_STACK_SIZE)
+    }
     try {
-      List(threads) { executor.submit(worker) }.forEach(Future<*>::get)
+      List(threads) {
+        executor.submit(worker)
+      }
+      .forEach(Future<*>::get)
     } finally {
       executor.shutdown()
     }
@@ -134,6 +156,7 @@ class CorpusTest {
   private companion object {
     const val MAX_REPORTED_FAILURES = 30
     const val WORKER_STACK_SIZE = 16L * 1024 * 1024
+
     val configs = listOf(
       "default options" to FormatConfig(),
       "maxLineLength = 60" to FormatConfig(maxLineLength = 60)

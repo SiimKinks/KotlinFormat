@@ -20,7 +20,8 @@ class TextEditTest {
       )
     )
 
-    assertThat("hello world".applyEdits(edits)).isEqualTo("hi there")
+    assertThat("hello world".applyEdits(edits))
+      .isEqualTo("hi there")
   }
 
   @Test
@@ -38,6 +39,8 @@ class TextEditTest {
       )
     )
 
-    assertThrows<IllegalArgumentException> { "hello world".applyEdits(edits) }
+    assertThrows<IllegalArgumentException> {
+      "hello world".applyEdits(edits)
+    }
   }
 }

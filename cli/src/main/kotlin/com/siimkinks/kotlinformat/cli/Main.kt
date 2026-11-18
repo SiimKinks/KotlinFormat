@@ -266,7 +266,9 @@ internal class Cli(
       val config = try {
         configs.configFor(file)
       } catch (e: UnusableConfig) {
-        if (unusable?.let { file.path < it.first } != false) unusable = file.path to e
+        if (unusable?.let { file.path < it.first } != false) {
+          unusable = file.path to e
+        }
         null
       }
       if (config == null || unusable != null) return
@@ -317,8 +319,12 @@ internal class Cli(
       config = config,
       isScript = isScript
     )
-    if (outcome is Outcome.Formatted && !outcome.changed) lookup?.recordFormatted()
-    if (outcome !is Outcome.Formatted || !outcome.changed || check) return outcome
+    if (outcome is Outcome.Formatted && !outcome.changed) {
+      lookup?.recordFormatted()
+    }
+    if (outcome !is Outcome.Formatted || !outcome.changed || check) {
+      return outcome
+    }
     return when (collected.getNow(null)) {
       true -> write(
         file = file,
@@ -597,7 +603,9 @@ private fun walkKotlinFiles(
         file: Path,
         attrs: BasicFileAttributes
       ): FileVisitResult {
-        if (attrs.isRegularFile && file.extension in kotlinExtensions) visit(file.toFile())
+        if (attrs.isRegularFile && file.extension in kotlinExtensions) {
+          visit(file.toFile())
+        }
         return FileVisitResult.CONTINUE
       }
 

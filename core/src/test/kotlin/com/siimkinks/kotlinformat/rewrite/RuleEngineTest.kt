@@ -68,15 +68,15 @@ class RuleEngineTest {
     assertThat(messages).isEqualTo(
       mapOf(
         "unparseable code" to "${prefix}produced code that does not parse (Expecting an argument) " +
-          "at line 2, column 21 of the input: foo(); /* note */ bar()",
+            "at line 2, column 21 of the input: foo(); /* note */ bar()",
         "changed comment" to "${prefix}removed or changed a comment at line 2, column 10 of the input: " +
-          "foo(); /* note */ bar()",
+            "foo(); /* note */ bar()",
         "removed comment" to "${prefix}removed or changed a comment at line 2, column 10 of the input: " +
-          "foo(); /* note */ bar()",
+            "foo(); /* note */ bar()",
         "added comment" to "${prefix}removed or changed a comment at line 2, column 21 of the input: " +
-          "foo(); /* note */ bar()",
+            "foo(); /* note */ bar()",
         "edits that never stop" to "${prefix}still made edits after 3 passes at line 2, column 21 of the input: " +
-          "foo(); /* note */ bar()"
+            "foo(); /* note */ bar()"
       )
     )
   }
@@ -115,11 +115,22 @@ class RuleEngineTest {
 
     // The first rule edits again in pass 2 on what the second rule wrote in pass 1. After that edit, each rule runs once
     // more on the final text; repeating the rest of pass 3 would see the same text again.
-    assertThat(listOf(rewritten.text, rewritten.file.text, runs)).isEqualTo(
+    assertThat(
+      listOf(rewritten.text, rewritten.file.text, runs)
+    )
+    .isEqualTo(
       listOf(
         "fun f() {\n  third()\n}\n",
         "fun f() {\n  third()\n}\n",
-        listOf("first", "second", "untouched", "first", "second", "untouched", "first")
+        listOf(
+          "first",
+          "second",
+          "untouched",
+          "first",
+          "second",
+          "untouched",
+          "first"
+        )
       )
     )
   }
@@ -144,7 +155,8 @@ class RuleEngineTest {
       isScript = false
     )
 
-    assertThat(rewritten.text to runs).isEqualTo("fun f() = Unit\n" to listOf("one", "two"))
+    assertThat(rewritten.text to runs)
+      .isEqualTo("fun f() = Unit\n" to listOf("one", "two"))
   }
 
   @Test
@@ -152,12 +164,14 @@ class RuleEngineTest {
     val rewritten = RuleEngine(
       parser = parser,
       rules = emptyList()
-    ).rewrite(
+    )
+    .rewrite(
       source = "  fun f() = Unit\n",
       isScript = false
     )
 
-    assertThat(rewritten.text).isEqualTo("fun f() = Unit\n")
+    assertThat(rewritten.text)
+      .isEqualTo("fun f() = Unit\n")
   }
 
   @Test
@@ -188,13 +202,19 @@ class RuleEngineTest {
       )
     }.message
 
-    assertThat(message).isEqualTo(
-      "Rewrite rule 'remover' failed for this file (internal formatter error, file left unchanged): removed or " +
-        "changed a comment at line 2, column 10 of the input: foo(); /* note */ bar()"
-    )
+    assertThat(message)
+      .isEqualTo(
+        "Rewrite rule 'remover' failed for this file (internal formatter error, file left unchanged): removed or " +
+            "changed a comment at line 2, column 10 of the input: foo(); /* note */ bar()"
+      )
   }
 
-  private fun recording(id: String, runs: MutableList<String>, old: String, new: String) = rule(id) { file ->
+  private fun recording(
+    id: String,
+    runs: MutableList<String>,
+    old: String,
+    new: String
+  ) = rule(id) { file ->
     runs += id
     edit(
       file = file,
@@ -211,10 +231,15 @@ class RuleEngineTest {
     )
   }
 
-  private fun edit(file: KtFile, old: String, new: String): List<TextEdit> {
+  private fun edit(
+    file: KtFile,
+    old: String,
+    new: String
+  ): List<TextEdit> {
     val start = file.text.indexOf(old)
     return when {
-      start < 0 || new.contains(old) && file.text.contains(new) -> emptyList()
+      start < 0 ||
+          (new.contains(old) && file.text.contains(new)) -> emptyList()
       else -> listOf(
         TextEdit(
           start = start,
@@ -225,7 +250,10 @@ class RuleEngineTest {
     }
   }
 
-  private fun rule(ruleId: String = "test", edits: (KtFile) -> List<TextEdit>) = object : Rule {
+  private fun rule(
+    ruleId: String = "test",
+    edits: (KtFile) -> List<TextEdit>
+  ) = object : Rule {
     override val id = ruleId
 
     override fun edits(file: KtFile) = edits(file)

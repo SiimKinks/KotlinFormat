@@ -8,7 +8,15 @@ fun chain(a: Boolean, b: Boolean, c: Boolean) {
   } else {
     third()
   }
-  if (a) first() else if (b) second() else if (c) third() else fourth()
+  if (a) {
+    first()
+  } else if (b) {
+    second()
+  } else if (c) {
+    third()
+  } else {
+    fourth()
+  }
 }
 
 fun value(a: Boolean, b: Boolean): Int {

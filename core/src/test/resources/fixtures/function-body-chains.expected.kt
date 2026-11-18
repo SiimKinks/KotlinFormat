@@ -44,9 +44,12 @@ class Repository {
     context: Application
   ): SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
 
-  fun loadUserProfile(identifier: Long, forceRefresh: Boolean) = (primaryRepository
-    ?: secondaryRepository
-    ?: fallbackRepository).load(identifier)
+  fun loadUserProfile(identifier: Long, forceRefresh: Boolean) = (
+    primaryRepository
+      ?: secondaryRepository
+      ?: fallbackRepository
+  )
+  .load(identifier)
 
   fun f(a: Int, b: Int) = repository
     .someEvenLongerFunctionNameThatOverflowsTheLineByQuiteABitMoreThanBeforeAndAgainAndMore(

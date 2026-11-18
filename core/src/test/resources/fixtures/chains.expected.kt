@@ -241,8 +241,23 @@ fun linkCounts(source: File, directory: Directory, root: File) {
   }
   val path = File(root, "a").path
   val created = output.parentFile.mkdirs()
-  if (!done.trySend(true).isSuccess) error("failed to offer to done channel")
+  if (!done.trySend(true).isSuccess) {
+    error("failed to offer to done channel")
+  }
   while (writer.get()?.state != TIMED_WAITING) {
     Thread.yield()
   }
+}
+
+fun elvisCount(alias: String?, declaration: Declaration) {
+  val name = alias
+    ?: declaration.name
+    ?: ""
+  val short = alias ?: ""
+  val quoted = (alias ?: declaration.name)
+    ?.let(::quote)
+    ?: ""
+  val direct = (alias ?: declaration.name)
+    ?: ""
+  val called = alias?.let(::quote) ?: ""
 }

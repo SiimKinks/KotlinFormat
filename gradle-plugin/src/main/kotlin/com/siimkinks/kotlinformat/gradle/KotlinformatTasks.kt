@@ -125,7 +125,9 @@ public abstract class KotlinformatCheckTask : AbstractKotlinformatTask() {
           .normalize()
           .invariantSeparatorsPath
       }
-    if (result.exitCode > 1 || (result.exitCode == 1 && files.isEmpty())) throw result.failure()
+    if (result.exitCode > 1 || (result.exitCode == 1 && files.isEmpty())) {
+      throw result.failure()
+    }
     report
       .get()
       .asFile

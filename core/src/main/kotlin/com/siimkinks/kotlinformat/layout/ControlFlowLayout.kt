@@ -104,14 +104,16 @@ internal fun DocBuilder.ifExpression(
     }
   )
   if (node.treeParent?.elementType != KtNodeTypes.ELSE) claimedComments += endOfChain
+  val doc = concat(
+    head,
+    text(" "),
+    thenDoc,
+    elseDoc
+  )
+  val long = node.treeParent?.elementType == KtNodeTypes.BLOCK && (doc.flatWidth() ?: Int.MAX_VALUE) > SHORT_IF
   return Doc.Group(
-    doc = concat(
-      head,
-      text(" "),
-      thenDoc,
-      elseDoc
-    ),
-    forceBreak = hasIfComments(node),
+    doc = doc,
+    forceBreak = hasIfComments(node) || long,
     id = id,
     breakWith = listOfNotNull(breakWith)
   )

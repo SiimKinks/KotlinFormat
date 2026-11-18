@@ -158,6 +158,7 @@ internal val typePunctuation = setOf(KtTokens.DOT, KtTokens.LPAR, KtTokens.RPAR,
 
 internal const val SHORT_SIGNATURE = 65
 internal const val NESTED_CALL = 60
+internal const val SHORT_IF = 65
 internal const val SHORT_LAMBDA_CALL_NAME = 10
 internal const val SHORT_WHEN_CONDITION = 25
 

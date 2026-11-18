@@ -44,3 +44,41 @@ fun firstOperands() {
         .lastPropertyInTheChain
         .andAnotherOneHere
 }
+
+fun chainReceivers() {
+  val count = (
+    parser
+      .parse(rewritten)
+      .declarations
+      .first() as KtProperty
+  )
+  .accessors
+  .size
+  val short = (holder as? Closed)?.cause
+  val pair = rewritten to (
+    parser
+      .parse(rewritten)
+      .declarations
+      .first() as KtProperty
+  )
+  .accessors
+  .size
+  val context = (
+    this[ReactorContext]
+      ?.context
+      ?.putAll(extensions)
+      ?: extensions
+  )
+  .asCoroutineContext()
+  val registry = (
+    previousManifest?.modules.orEmpty() +
+        previousManifest
+          ?.schemas
+          .orEmpty()
+          .mapNotNull(ReleaseSchemaResource::modules)
+          .flatten() +
+        compiledRelease.modules
+  )
+  .filterNot { it == compiledRelease.id }
+  .distinct() + compiledRelease.id
+}

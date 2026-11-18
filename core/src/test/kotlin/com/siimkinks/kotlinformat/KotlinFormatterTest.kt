@@ -8,9 +8,12 @@ import org.junit.jupiter.api.assertThrows
 class KotlinFormatterTest {
   @Test
   fun `syntax errors are reported with position`() {
-    val error = assertThrows<FormatException.SyntaxError> { formatter.format("fun f( {\n}\n") }
+    val error = assertThrows<FormatException.SyntaxError> {
+      formatter.format("fun f( {\n}\n")
+    }
 
-    assertThat(error.line).isEqualTo(1)
+    assertThat(error.line)
+      .isEqualTo(1)
   }
 
   @Test
@@ -18,7 +21,12 @@ class KotlinFormatterTest {
     val messages = mapOf(
       "unindented" to "fun f( {\n}\n",
       "indented" to "  fun f( {\n}\n"
-    ).mapValues { (_, source) -> assertThrows<FormatException.SyntaxError> { formatter.format(source) }.message }
+    )
+    .mapValues { (_, source) ->
+      assertThrows<FormatException.SyntaxError> {
+        formatter.format(source)
+      }.message
+    }
 
     assertThat(messages).isEqualTo(
       mapOf(
@@ -43,7 +51,12 @@ class KotlinFormatterTest {
       "when entry" to "fun f() { when (x) { 1 -> } }\n",
       "truncated argument list" to "fun f() {\n  g(\n    ",
       "truncated after an argument" to "fun f() {\n  g(a,\n  "
-    ).mapValues { (_, source) -> assertThrows<FormatException.SyntaxError> { formatter.format(source) }.message }
+    )
+    .mapValues { (_, source) ->
+      assertThrows<FormatException.SyntaxError> {
+        formatter.format(source)
+      }.message
+    }
 
     assertThat(messages).isEqualTo(
       mapOf(
@@ -66,28 +79,35 @@ class KotlinFormatterTest {
   @Test
   fun `re-indenting the whole input does not change the output`() {
     val source = "/* file\n   start */\nfun f() {\n  /* first\n     second */\n  call(\n    a, /* after\n" +
-      "      code */\n    b\n  )\n}\n"
+        "      code */\n    b\n  )\n}\n"
     val sources = listOf(0, 3, 8).associate { indent ->
       "indented by $indent" to source
         .lines()
-        .joinToString("\n") { line -> if (line.isEmpty()) line else " ".repeat(indent) + line }
+        .joinToString("\n") { line ->
+          if (line.isEmpty()) line else " ".repeat(indent) + line
+        }
     }
 
-    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        formatter.format(it.value)
+      }
+    )
+    .isEqualTo(
       sources.mapValues {
         """
-        |/* file
-        |   start */
-        |fun f() {
-        |  /* first
-        |     second */
-        |  call(
-        |    a, /* after
-        |      code */
-        |    b
-        |  )
-        |}
-        |
+          |/* file
+          |   start */
+          |fun f() {
+          |  /* first
+          |     second */
+          |  call(
+          |    a, /* after
+          |      code */
+          |    b
+          |  )
+          |}
+          |
         """.trimMargin()
       }
     )
@@ -110,16 +130,16 @@ class KotlinFormatterTest {
 
     assertThat(formatter.format(source)).isEqualTo(
       """
-      |class A {
-      |  fun f() {
-      |    /* first
-      |       second
-      |         third */
-      |    call() /* after
-      |              code */
-      |  }
-      |}
-      |
+        |class A {
+        |  fun f() {
+        |    /* first
+        |       second
+        |         third */
+        |    call() /* after
+        |              code */
+        |  }
+        |}
+        |
       """.trimMargin()
     )
   }
@@ -131,7 +151,9 @@ class KotlinFormatterTest {
     )
 
     val expected = "class A {\n  /* opening\n  left of the line,\n  deeper\n  */\n  val a = 1\n}\n"
-    assertThat(listOf(once, formatter.format(once))).containsExactly(expected, expected).inOrder()
+    assertThat(listOf(once, formatter.format(once)))
+      .containsExactly(expected, expected)
+      .inOrder()
   }
 
   @Test
@@ -140,15 +162,17 @@ class KotlinFormatterTest {
       formatter.format("fun f() { if (a) while (x()); else y() }\n")
     }
 
-    assertThat(error.message).isEqualTo(
-      "Formatter produced invalid output for this file (internal formatter error, file left unchanged): " +
-        "Expecting an expression at line 2, column 22 of the formatted output: if (a) while (x()) else y()"
-    )
+    assertThat(error.message)
+      .isEqualTo(
+        "Formatter produced invalid output for this file (internal formatter error, file left unchanged): " +
+            "Expecting an expression at line 2, column 22 of the formatted output: if (a) while (x()) else y()"
+      )
   }
 
   @Test
   fun `line endings are normalized`() {
-    assertThat(formatter.format("val a = 1\r\nval b = 2\r\n")).isEqualTo("val a = 1\nval b = 2\n")
+    assertThat(formatter.format("val a = 1\r\nval b = 2\r\n"))
+      .isEqualTo("val a = 1\nval b = 2\n")
   }
 
   @Test
@@ -159,7 +183,12 @@ class KotlinFormatterTest {
       "before a comment" to "\uFEFF// a\nval a = 1\n"
     )
 
-    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        formatter.format(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "before code" to "val a = 1\n",
         "before indentation" to "val a = 1\n",
@@ -170,9 +199,12 @@ class KotlinFormatterTest {
 
   @Test
   fun `syntax errors after a byte order mark are reported at their column without it`() {
-    val error = assertThrows<FormatException.SyntaxError> { formatter.format("\uFEFFfun f( {\n}\n") }
+    val error = assertThrows<FormatException.SyntaxError> {
+      formatter.format("\uFEFFfun f( {\n}\n")
+    }
 
-    assertThat(error.message).isEqualTo("1:7: Expecting ')'")
+    assertThat(error.message)
+      .isEqualTo("1:7: Expecting ')'")
   }
 
   @Test
@@ -184,7 +216,12 @@ class KotlinFormatterTest {
       "?:" to "val e = ${operands.joinToString(" ?: ")}\n"
     )
 
-    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        formatter.format(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "+" to "val s = ${operands.joinToString(" +\n    ")}\n",
         "&&" to "val b = ${operands.joinToString(" &&\n    ")}\n",
@@ -215,10 +252,12 @@ class KotlinFormatterTest {
           explicitApi = false,
           disabledRules = setOf(rule)
         )
-      ).use { it.format(source) }
+      )
+      .use { it.format(source) }
     }
 
-    assertThat(formatted).isEqualTo(sources)
+    assertThat(formatted)
+      .isEqualTo(sources)
   }
 
   @Test
@@ -234,7 +273,12 @@ class KotlinFormatterTest {
       "long hex" to "fun f() { val a: Long = 0x7FFF_FFFF_FFFF_FFFFL }\n"
     )
 
-    assertThat(sources.mapValues { formatter.format(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        formatter.format(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "unsigned decimal" to "fun f() {\n  val a: UInt = 255u\n}\n",
         "unsigned hex" to "fun f() {\n  val a: UInt = 0xFFu\n}\n",
@@ -252,7 +296,8 @@ class KotlinFormatterTest {
   fun `a typed getter keeps the property type when getter types are not removed`() {
     val source = "class A {\n  private val max: Int get(): Int = 10\n}\n"
     val formatted = listOf(emptySet(), setOf("redundantAccessorType")).map { disabledRules ->
-      KotlinFormatter(FormatConfig(disabledRules = disabledRules)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(disabledRules = disabledRules))
+        .use { it.format(source) }
     }
 
     assertThat(formatted)
@@ -275,7 +320,8 @@ class KotlinFormatterTest {
       |}
       |""".trimMargin()
     val formatted = TypeInference.entries.associateWith { level ->
-      KotlinFormatter(FormatConfig(typeInference = level)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(typeInference = level))
+        .use { it.format(source) }
     }
 
     assertThat(formatted).isEqualTo(
@@ -284,11 +330,17 @@ class KotlinFormatterTest {
         TypeInference.NAMED_CALLS to source
           .replace("retries: Int", "retries")
           .replace("parser: Parser", "parser")
-          .replace("empty: List<String> = emptyList()", "empty = emptyList<String>()"),
+          .replace(
+            "empty: List<String> = emptyList()",
+            "empty = emptyList<String>()"
+          ),
         TypeInference.EXPRESSIONS to source
           .replace("retries: Int", "retries")
           .replace("parser: Parser", "parser")
-          .replace("empty: List<String> = emptyList()", "empty = emptyList<String>()")
+          .replace(
+            "empty: List<String> = emptyList()",
+            "empty = emptyList<String>()"
+          )
           .replace("names: List<String>", "names")
       )
     )
@@ -305,8 +357,13 @@ class KotlinFormatterTest {
       |  private var current: MutableList<User> = mutableListOf(user)
       |}
       |""".trimMargin()
-    val formatted = listOf(TypeInference.NAMED_CALLS, TypeInference.EXPRESSIONS).associateWith { level ->
-      KotlinFormatter(FormatConfig(typeInference = level)).use { it.format(source) }
+    val formatted = listOf(
+      TypeInference.NAMED_CALLS,
+      TypeInference.EXPRESSIONS
+    )
+    .associateWith { level ->
+      KotlinFormatter(FormatConfig(typeInference = level))
+        .use { it.format(source) }
     }
 
     assertThat(formatted).isEqualTo(
@@ -337,21 +394,24 @@ class KotlinFormatterTest {
   fun `public types are removed only without explicit API mode`() {
     val source = "class A {\n  val retries: Int = 3\n}\n"
     val formatted = listOf(true, false).map { explicitApi ->
-      KotlinFormatter(FormatConfig(explicitApi = explicitApi)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(explicitApi = explicitApi))
+        .use { it.format(source) }
     }
 
     assertThat(formatted)
-      .containsExactly(
-        source,
-        "class A {\n  val retries = 3\n}\n"
-      )
+      .containsExactly(source, "class A {\n  val retries = 3\n}\n")
       .inOrder()
   }
 
   @Test
   fun `explicit API mode keeps every public modifier`() {
-    val counts = listOf("redundant-public.input.kt", "redundant-public-script.input.kts").associateWith { name ->
-      val source = checkNotNull(javaClass.getResource("/fixtures/$name")).readText()
+    val counts = listOf(
+      "redundant-public.input.kt",
+      "redundant-public-script.input.kts"
+    )
+    .associateWith { name ->
+      val source = checkNotNull(javaClass.getResource("/fixtures/$name"))
+        .readText()
       val formatted = formatter.format(
         source = source,
         isScript = name.endsWith(".kts")
@@ -359,26 +419,32 @@ class KotlinFormatterTest {
       publicModifiers(source) to publicModifiers(formatted)
     }
 
-    assertThat(counts.mapValues { it.value.second }).isEqualTo(counts.mapValues { it.value.first })
+    assertThat(counts.mapValues { it.value.second })
+      .isEqualTo(counts.mapValues { it.value.first })
   }
 
-  private fun publicModifiers(source: String) = Regex("\\bpublic\\b")
+  private fun publicModifiers(
+    source: String
+  ) = Regex("\\bpublic\\b")
     .findAll(source)
     .count()
 
   @Test
   fun `trailing commas follow configuration only in broken lists`() {
-    val source = "class Point(val x: Int, val y: Int,)\nfun single(a: Int,) = call(a, b,)\nfun named() = Point(x = 1, y = 2,)\n"
+    val source = "class Point(val x: Int, val y: Int,)\n" +
+        "fun single(a: Int,) = call(a, b,)\n" +
+        "fun named() = Point(x = 1, y = 2,)\n"
     val formatted = listOf(false, true).map { enabled ->
-      KotlinFormatter(FormatConfig(trailingCommas = enabled)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(trailingCommas = enabled))
+        .use { it.format(source) }
     }
 
     assertThat(formatted)
       .containsExactly(
         "class Point(\n  val x: Int,\n  val y: Int\n)\n\nfun single(a: Int) = call(a, b)\n\n" +
-          "fun named() = Point(\n  x = 1,\n  y = 2\n)\n",
+            "fun named() = Point(\n  x = 1,\n  y = 2\n)\n",
         "class Point(\n  val x: Int,\n  val y: Int,\n)\n\nfun single(a: Int) = call(a, b)\n\n" +
-          "fun named() = Point(\n  x = 1,\n  y = 2,\n)\n"
+            "fun named() = Point(\n  x = 1,\n  y = 2,\n)\n"
       )
       .inOrder()
   }
@@ -387,7 +453,8 @@ class KotlinFormatterTest {
   fun `trailing commas in enums follow configuration`() {
     val source = "enum class A { B, C }\nenum class D { E, F, ; fun g() = E }\n"
     val formatted = listOf(false, true).map { enabled ->
-      KotlinFormatter(FormatConfig(trailingCommas = enabled)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(trailingCommas = enabled))
+        .use { it.format(source) }
     }
 
     assertThat(formatted)
@@ -402,7 +469,8 @@ class KotlinFormatterTest {
   fun `range spacing follows configuration`() {
     val source = "val digits = (0..9).toList()\nval tail = n + 1 ..< n + k\n"
     val formatted = listOf(true, false).map { spaced ->
-      KotlinFormatter(FormatConfig(spaceAroundRanges = spaced)).use { it.format(source) }
+      KotlinFormatter(FormatConfig(spaceAroundRanges = spaced))
+        .use { it.format(source) }
     }
 
     assertThat(formatted)
@@ -417,7 +485,8 @@ class KotlinFormatterTest {
   fun `a source larger than the platform's limit for parsed files is formatted`() {
     val comment = "// ${"x".repeat(3_000_000)}\n"
 
-    assertThat(formatter.format("${comment}val  a = 1\n")).isEqualTo("${comment}val a = 1\n")
+    assertThat(formatter.format("${comment}val  a = 1\n"))
+      .isEqualTo("${comment}val a = 1\n")
   }
 
   @Test
@@ -426,7 +495,8 @@ class KotlinFormatterTest {
     closed.close()
     closed.close()
 
-    assertThat(formatter.format("val  a = 1\n")).isEqualTo("val a = 1\n")
+    assertThat(formatter.format("val  a = 1\n"))
+      .isEqualTo("val a = 1\n")
   }
 
   companion object {

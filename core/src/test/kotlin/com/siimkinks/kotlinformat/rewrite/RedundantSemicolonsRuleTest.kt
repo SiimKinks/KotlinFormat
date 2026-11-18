@@ -20,7 +20,12 @@ class RedundantSemicolonsRuleTest {
       "empty loop before else" to "fun f() { if (a) for (i in l); else y() }"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(sources)
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(sources)
   }
 
   @Test
@@ -32,7 +37,12 @@ class RedundantSemicolonsRuleTest {
       "expression" to "val v = if (a) b;else c"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "statement" to "fun f() { if (a) x() else y() }",
         "chain" to "fun f() { if (a) x() else if (b) y() else z() }",
@@ -55,9 +65,17 @@ class RedundantSemicolonsRuleTest {
     assertThat(
       sources.mapValues { (_, source) ->
         val rewritten = rewrite(source)
-        rewritten to (parser.parse(rewritten).declarations.first() as KtProperty).accessors.size
+        rewritten to (
+          parser
+            .parse(rewritten)
+            .declarations
+            .first() as KtProperty
+        )
+        .accessors
+        .size
       }
-    ).isEqualTo(
+    )
+    .isEqualTo(
       mapOf(
         "same line" to ("var a = 0\n  get() = field + 1\n set(value) { field = value }\n" to 2),
         "own lines" to ("var a = 0\n  get() = field + 1\n  set(value) { field = value }\n" to 2),
@@ -83,7 +101,12 @@ class RedundantSemicolonsRuleTest {
       "code on its line" to "fun f() {\n  a()\n  ; b()\n}\n"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "before a comment" to "fun f() {\n  a()\n  // note\n  b()\n}\n",
         "before a statement" to "fun f() {\n  a()\n  b()\n}\n",
@@ -112,7 +135,12 @@ class RedundantSemicolonsRuleTest {
       "only a semicolon" to ";\n"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "file start" to "val a = 1\n",
         "file start before code" to " val a = 1\n",
@@ -134,7 +162,15 @@ class RedundantSemicolonsRuleTest {
       "before a parenthesis" to "val a = 1\n;\n(a)\n"
     )
 
-    assertThat(sources.mapValues { rewrite(source = it.value, isScript = true) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(
+          source = it.value,
+          isScript = true
+        )
+      }
+    )
+    .isEqualTo(
       mapOf(
         "file start" to "val a = 1\n",
         "between statements" to "val a = 1\nprintln(a)\nval b = 2\n",
@@ -154,7 +190,12 @@ class RedundantSemicolonsRuleTest {
       "after members" to "enum class E { A; fun f() {}; ; }"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "after the last entry" to "enum class E { A }",
         "after a trailing comma" to "enum class E { A, B, }",
@@ -173,7 +214,12 @@ class RedundantSemicolonsRuleTest {
       "annotated" to "fun f() { make(); @A { kept() } }"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(sources)
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(sources)
   }
 
   @Test
@@ -190,7 +236,12 @@ class RedundantSemicolonsRuleTest {
       "before an annotated lambda" to "val v = when { a -> x(); @A { f } -> t }"
     )
 
-    assertThat(sources.mapValues { rewrite(it.value) }).isEqualTo(
+    assertThat(
+      sources.mapValues {
+        rewrite(it.value)
+      }
+    )
+    .isEqualTo(
       mapOf(
         "between entries" to "val v = when (x) { 1 -> a\n else -> b }",
         "before the closing brace" to "val v = when (x) { 1 -> a }",
@@ -205,7 +256,10 @@ class RedundantSemicolonsRuleTest {
     )
   }
 
-  private fun rewrite(source: String, isScript: Boolean = false) = source.applyEdits(
+  private fun rewrite(
+    source: String,
+    isScript: Boolean = false
+  ) = source.applyEdits(
     RedundantSemicolonsRule.edits(
       parser.parse(
         source = source,
