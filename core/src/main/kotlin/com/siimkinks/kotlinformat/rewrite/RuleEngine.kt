@@ -114,7 +114,12 @@ private fun ASTNode.commentKey() = text
   .trim()
   .collapseWhitespace()
 
-private fun failure(source: String, ruleId: String, offset: Int, description: String): FormatException.RuleFailure {
+private fun failure(
+  source: String,
+  ruleId: String,
+  offset: Int,
+  description: String
+): FormatException.RuleFailure {
   val lineStart = source.lastIndexOf('\n', startIndex = offset - 1) + 1
   val lineEnd = source
     .indexOf('\n', startIndex = offset)
@@ -135,12 +140,14 @@ private fun firstLineDedent(source: String): List<TextEdit> {
   val lexer = KotlinLexer()
   lexer.start(source, indent, source.length)
   val comment = when (lexer.tokenType) {
-    KtTokens.BLOCK_COMMENT, KtTokens.DOC_COMMENT -> indent until lexer.tokenEnd
+    KtTokens.BLOCK_COMMENT,
+    KtTokens.DOC_COMMENT -> indent until lexer.tokenEnd
     else -> IntRange.EMPTY
   }
-  val lineStarts = listOf(0) + comment
-    .filter { source[it] == '\n' }
-    .map { it + 1 }
+  val lineStarts = listOf(0) +
+      comment
+        .filter { source[it] == '\n' }
+        .map { it + 1 }
   return lineStarts.map { start ->
     TextEdit(
       start = start,
@@ -152,7 +159,9 @@ private fun firstLineDedent(source: String): List<TextEdit> {
 
 private fun String.indentAt(start: Int): Int {
   var end = start
-  while (end < length && (this[end] == ' ' || this[end] == '\t')) end++
+  while (end < length && (this[end] == ' ' || this[end] == '\t')) {
+    end++
+  }
   return end - start
 }
 

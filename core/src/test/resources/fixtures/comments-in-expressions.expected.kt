@@ -52,7 +52,8 @@ fun <T> /* explanation */ convert(
 fun commentsLeadingOperands() {
   val sum = firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough +
       /* why */ secondOperandWithAVeryLongNameToFill
-  val both = firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough &&
+  val both =
+      firstOperandWithAVeryLongNameToFillTheLine.andSomeMoreOfItToMakeItLongEnough &&
       /* why */ secondOperandWithAVeryLongNameToFill
   val short = first + /* why */ second
   val fallback = first ?: /* why */ second

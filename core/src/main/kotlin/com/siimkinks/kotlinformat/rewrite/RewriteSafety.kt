@@ -42,20 +42,26 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal fun PsiElement.codeLeafBefore(): PsiElement? = generateSequence(PsiTreeUtil.prevLeaf(this)) {
   PsiTreeUtil.prevLeaf(it)
-}.firstOrNull { it.isCode() && !it.isBranchBrace() }
+}
+.firstOrNull { it.isCode() && !it.isBranchBrace() }
 
 internal fun PsiElement.codeLeafAfter(): PsiElement? = generateSequence(PsiTreeUtil.nextLeaf(this)) {
   PsiTreeUtil.nextLeaf(it)
-}.firstOrNull { it.isCode() && !it.isBranchBrace() }
+}
+.firstOrNull { it.isCode() && !it.isBranchBrace() }
 
-private fun PsiElement.isCode() = this !is PsiWhiteSpace && textLength > 0 &&
-  PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
+private fun PsiElement.isCode() = this !is PsiWhiteSpace &&
+    textLength > 0 &&
+    PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
 
-private fun PsiElement.isBranchBrace() = (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
-  (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
+private fun PsiElement.isBranchBrace() =
+    (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
+    (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
 
 internal fun KtBlockExpression.isSingleStatementBranch(): Boolean =
-  parent is KtContainerNodeForControlStructureBody && parent.parent is KtIfExpression && statements.size == 1
+    parent is KtContainerNodeForControlStructureBody &&
+    parent.parent is KtIfExpression &&
+    statements.size == 1
 
 private val braces = TokenSet.create(KtTokens.LBRACE, KtTokens.RBRACE)
 
@@ -66,7 +72,9 @@ internal val allBrackets = TokenSet.orSet(
   TokenSet.create(KtTokens.RPAR, KtTokens.RBRACKET, KtTokens.RBRACE)
 )
 
-internal fun ASTNode.unnestedLeaves(brackets: TokenSet = braces): List<ASTNode> {
+internal fun ASTNode.unnestedLeaves(
+  brackets: TokenSet = braces
+): List<ASTNode> {
   var depth = 0
   return leavesOutsideStrings()
     .filter { leaf ->
@@ -78,7 +86,9 @@ internal fun ASTNode.unnestedLeaves(brackets: TokenSet = braces): List<ASTNode> 
     .toList()
 }
 
-internal fun ASTNode.lineBreaksToSpaces(brackets: TokenSet = braces): List<TextEdit> = unnestedLeaves(brackets)
+internal fun ASTNode.lineBreaksToSpaces(
+  brackets: TokenSet = braces
+): List<TextEdit> = unnestedLeaves(brackets)
   .filter { it.psi is PsiWhiteSpace && '\n' in it.text }
   .map {
     TextEdit(
@@ -91,41 +101,76 @@ internal fun ASTNode.lineBreaksToSpaces(brackets: TokenSet = braces): List<TextE
 private fun ASTNode.leavesOutsideStrings(): Sequence<ASTNode> = when {
   psi is KtStringTemplateExpression -> emptySequence()
   firstChildNode == null || psi is PsiComment -> sequenceOf(this)
-  else -> generateSequence(firstChildNode) { it.treeNext }.flatMap { it.leavesOutsideStrings() }
+  else -> generateSequence(firstChildNode) { it.treeNext }
+    .flatMap { it.leavesOutsideStrings() }
 }
 
-internal fun KtTypeReference.clashesWithArrow(): Boolean =
-  text.endsWith(")") || node.leaves().any { it.elementType == KtTokens.ARROW }
+internal fun KtTypeReference.clashesWithArrow(): Boolean = text.endsWith(")") ||
+    node
+      .leaves()
+      .any { it.elementType == KtTokens.ARROW }
 
 internal fun KtExpression.hasAngleBrackets(): Boolean = node
   .leaves()
   .any { it.elementType == KtTokens.LT || it.elementType == KtTokens.GT }
 
-internal fun PsiElement?.isListSeparator(): Boolean =
-  this?.node?.elementType == KtTokens.COMMA || this?.node?.elementType == KtTokens.ARROW
+internal fun PsiElement?.isListSeparator(): Boolean = this
+      ?.node
+      ?.elementType == KtTokens.COMMA ||
+    this
+      ?.node
+      ?.elementType == KtTokens.ARROW
 
-internal fun wordSeparator(text: String, index: Int): String = when {
-  text.getOrNull(index)?.let { it.isLetterOrDigit() || it == '_' } == true -> " "
+internal fun wordSeparator(
+  text: String,
+  index: Int
+): String = when {
+  text.getOrNull(index)
+    ?.let { it.isLetterOrDigit() || it == '_' } == true -> " "
   else -> ""
 }
 
 internal fun KtExpression.isClosedOnTheRight(): Boolean = when (this) {
   is KtBinaryExpression -> right?.isClosedOnTheRight() == true
   is KtPrefixExpression -> baseExpression?.isClosedOnTheRight() == true
-  is KtIsExpression, is KtBinaryExpressionWithTypeRHS, is KtPostfixExpression, is KtQualifiedExpression,
-  is KtCallExpression, is KtArrayAccessExpression, is KtParenthesizedExpression, is KtSimpleNameExpression,
-  is KtConstantExpression, is KtStringTemplateExpression, is KtThisExpression, is KtSuperExpression,
-  is KtWhenExpression, is KtLambdaExpression, is KtObjectLiteralExpression, is KtTryExpression,
-  is KtDoubleColonExpression, is KtCollectionLiteralExpression -> true
+  is KtIsExpression,
+  is KtBinaryExpressionWithTypeRHS,
+  is KtPostfixExpression,
+  is KtQualifiedExpression,
+  is KtCallExpression,
+  is KtArrayAccessExpression,
+  is KtParenthesizedExpression,
+  is KtSimpleNameExpression,
+  is KtConstantExpression,
+  is KtStringTemplateExpression,
+  is KtThisExpression,
+  is KtSuperExpression,
+  is KtWhenExpression,
+  is KtLambdaExpression,
+  is KtObjectLiteralExpression,
+  is KtTryExpression,
+  is KtDoubleColonExpression,
+  is KtCollectionLiteralExpression -> true
   else -> false
 }
 
-internal fun KtFile.shadows(name: String, fqName: String): Boolean {
+internal fun KtFile.shadows(
+  name: String,
+  fqName: String
+): Boolean {
   val declares = this
     .elementsOfType<KtNamedDeclaration>()
-    .any { it.name == name && (it is KtClassOrObject || it is KtTypeAlias || it is KtTypeParameter) }
+    .any {
+      it.name == name &&
+          (
+            it is KtClassOrObject ||
+            it is KtTypeAlias ||
+            it is KtTypeParameter
+          )
+    }
   val imports = importDirectives.any {
-    it.importedName?.asString() == name && it.importedFqName?.asString() != fqName
+    it.importedName?.asString() == name &&
+        it.importedFqName?.asString() != fqName
   }
   return declares || imports
 }

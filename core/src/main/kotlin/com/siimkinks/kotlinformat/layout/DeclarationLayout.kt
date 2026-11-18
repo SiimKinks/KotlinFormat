@@ -308,12 +308,10 @@ private fun DocBuilder.emit(
                     doc = initializer(node)
                   )
                   psi is KtBinaryExpression && node.isLogical() -> supportedOr({ initializer(node) }) {
-                    concat(
-                      text(" "),
-                      logical(
-                        node = node,
-                        breaksWith = bodyParameterGroup
-                      )
+                    logical(
+                      node = node,
+                      breaksWith = bodyParameterGroup,
+                      afterEquals = true
                     )
                   }
                   node.unwrappedBody() != null -> wrappedBody(node)
@@ -539,6 +537,14 @@ internal fun DocBuilder.initializer(node: ASTNode): Doc {
       )
     )
   }
+  if (node.isLogical()) {
+    return supportedOr({ concat(text(" "), verbatim(node)) }) {
+      logical(
+        node = node,
+        afterEquals = true
+      )
+    }
+  }
   val expression = element(node)
   val parent = node.treeParent.psi
   val declaration = parent is KtProperty || parent is KtBackingField || parent is KtDestructuringDeclaration ||
@@ -561,7 +567,7 @@ internal fun DocBuilder.initializer(node: ASTNode): Doc {
       lastResort = true
     )
     node.psi is KtCallExpression || node.psi is KtQualifiedExpression || node.psi is KtLambdaExpression ||
-      node.psi is KtIfExpression || node.psi is KtTryExpression || node.isElvis() || node.isLogical() ||
+      node.psi is KtIfExpression || node.psi is KtTryExpression || node.isElvis() ||
       node.precedence() != null || expression.containsHardBreak() -> concat(
       text(" "),
       expression

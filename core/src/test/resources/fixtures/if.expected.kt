@@ -75,7 +75,10 @@ class Examples {
       upstream.shareIn(sharingScope, started, replay)
     }
     val short = if (enabled) 1 else 0
-    return if (combined !== Dispatchers.Default && combined[ContinuationInterceptor] == null) {
+    return if (
+      combined !== Dispatchers.Default &&
+      combined[ContinuationInterceptor] == null
+    ) {
       debug + Dispatchers.Default
     } else {
       debug

@@ -112,7 +112,10 @@ internal object SyntaxEquivalence {
 
 private fun ASTNode.trimmedValue(): String {
   val text = generateSequence(firstChildNode, ASTNode::getTreeNext)
-    .filter { it.elementType != KtTokens.OPEN_QUOTE && it.elementType != KtTokens.CLOSING_QUOTE }
+    .filter {
+      it.elementType != KtTokens.OPEN_QUOTE &&
+          it.elementType != KtTokens.CLOSING_QUOTE
+    }
     .joinToString("") {
       when (it.elementType) {
         KtNodeTypes.LITERAL_STRING_TEMPLATE_ENTRY -> it.text
@@ -132,7 +135,10 @@ private fun ASTNode.commentKey(): String = when (elementType) {
 
 /** Layout breaks after `&&` and `||`, so a comment before one moves after it. */
 private fun ASTNode.isCommentBeforeLogicalOperator(): Boolean {
-  if (elementType !in KtTokens.COMMENTS || treeParent?.elementType != KtNodeTypes.BINARY_EXPRESSION) {
+  if (
+    elementType !in KtTokens.COMMENTS ||
+    treeParent?.elementType != KtNodeTypes.BINARY_EXPRESSION
+  ) {
     return false
   }
   val operator = generateSequence(treeNext, ASTNode::getTreeNext)
@@ -149,7 +155,10 @@ private fun ASTNode.isCommentNextToAnnotation(): Boolean = elementType == KtToke
       generateSequence(TreeUtil.nextLeaf(this), TreeUtil::nextLeaf)
     )
     .any { leaves ->
-      val code = leaves.firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS }
+      val code = leaves.firstOrNull {
+        it.elementType != TokenType.WHITE_SPACE &&
+            it.elementType !in KtTokens.COMMENTS
+      }
       PsiTreeUtil.getParentOfType(code?.psi, KtAnnotationEntry::class.java) != null
     }
 
@@ -180,7 +189,10 @@ private fun ASTNode.bracedBranchStatement(): ASTNode? {
  * of a chain are compared as a set at its end.
  */
 private fun ASTNode.ifChainComments(): List<ASTNode> {
-  if (elementType != KtNodeTypes.IF || treeParent?.elementType == KtNodeTypes.ELSE) {
+  if (
+    elementType != KtNodeTypes.IF ||
+    treeParent?.elementType == KtNodeTypes.ELSE
+  ) {
     return emptyList()
   }
   return generateSequence(this) { node ->
@@ -192,17 +204,26 @@ private fun ASTNode.ifChainComments(): List<ASTNode> {
   .flatMap { node ->
     node.childNodes() +
         node.childNodes()
-          .filter { it.elementType == KtNodeTypes.THEN || it.elementType == KtNodeTypes.ELSE }
+          .filter {
+            it.elementType == KtNodeTypes.THEN ||
+                it.elementType == KtNodeTypes.ELSE
+          }
           .flatMap { container ->
             container.childNodes() +
                 container
                   .childNodes()
-                  .filter { it.elementType == KtNodeTypes.BLOCK && it.bracedBranchStatement() != null }
+                  .filter {
+                    it.elementType == KtNodeTypes.BLOCK &&
+                        it.bracedBranchStatement() != null
+                  }
                   .flatMap(ASTNode::childNodes)
           }
   }
   .plus(listOfNotNull(endOfLineComment()))
-  .filter { it.elementType in KtTokens.COMMENTS && !it.isCommentNextToAnnotation() }
+  .filter {
+    it.elementType in KtTokens.COMMENTS &&
+        !it.isCommentNextToAnnotation()
+  }
   .toList()
 }
 
@@ -222,7 +243,10 @@ private fun ASTNode.childNodes() = generateSequence(firstChildNode, ASTNode::get
 private fun ASTNode.isTrailingComma(): Boolean {
   if (elementType != KtTokens.COMMA) return false
   val next = generateSequence(treeNext, ASTNode::getTreeNext)
-    .firstOrNull { it.elementType != TokenType.WHITE_SPACE && it.elementType !in KtTokens.COMMENTS }
+    .firstOrNull {
+      it.elementType != TokenType.WHITE_SPACE &&
+          it.elementType !in KtTokens.COMMENTS
+    }
   return next == null ||
       next.elementType in listClosers ||
       next.elementType == KtTokens.SEMICOLON

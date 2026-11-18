@@ -21,15 +21,17 @@ import com.siimkinks.kotlinformat.rewrite.rules.RedundantParenthesesRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantPublicRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantReturnRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantSemicolonsRule
-import com.siimkinks.kotlinformat.rewrite.rules.RedundantTypeRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantTemplateBracesRule
+import com.siimkinks.kotlinformat.rewrite.rules.RedundantTypeRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantUnitRule
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantWhenBracesRule
 import com.siimkinks.kotlinformat.rewrite.rules.SortImportsRule
 import com.siimkinks.kotlinformat.rewrite.rules.UnusedImportsRule
 
 /** Execution order is part of the output contract. Append new rules deliberately. */
-internal fun defaultRules(config: FormatConfig): List<Rule> = listOfNotNull(
+internal fun defaultRules(
+  config: FormatConfig
+): List<Rule> = listOfNotNull(
   RedundantSemicolonsRule,
   ExpressionBodyRule,
   RedundantTypeRule(

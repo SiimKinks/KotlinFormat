@@ -196,7 +196,8 @@ class BinaryOperators {
 
   fun wideLogical(): Boolean {
     val small = a == null || b == null || c
-    val two = builder.hasKDocAfterCode && outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
+    val two = builder.hasKDocAfterCode &&
+        outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
     val atLimit = firstOperandIsHere && secondOperandIsHere && thirdOperandIsHereAt
     val overLimit = firstOperandIsHere &&
         secondOperandIsHere &&
@@ -241,6 +242,100 @@ class BinaryOperators {
     return next == null ||
         next.elementType in listClosers ||
         next.elementType == KtTokens.SEMICOLON
+  }
+
+  fun wideLogicalPairs(): Boolean {
+    val pairAtLimit = firstOperandIsHereAndItIsLong && secondOperandIsHereAtTheLimitXXX
+    val pairOverLimit = firstOperandIsHereAndItIsLong &&
+        secondOperandIsHereOverTheLimitXX
+    val inParentheses =
+        (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
+        closed
+    val imports = importDirectives.any {
+      it.importedName?.asString() == name &&
+          it.importedFqName?.asString() != fqName
+    }
+    if (
+      properties.isNotEmpty() &&
+      properties.all(RoundPropertyShape::isMutable)
+    ) {
+      return false
+    }
+    while (
+      index < source.length &&
+      source[index].isWhitespaceOrLineBreakCharacter()
+    ) {
+      index++
+    }
+    enabled = featureFlags.isEnabled(FEATURE_NEW_CHECKOUT) &&
+        user.hasCompletedOnboarding
+    hasPersistentTableOrIndexChangesInThisRelease =
+        changedTransitionsOfThisRelease.isNotEmpty() ||
+        renamedTables.isNotEmpty()
+    return when {
+      element is ExecutorService &&
+          type.name == "java.util.concurrent.Executors.DelegatedExecutorService" -> false
+      else -> true
+    }
+  }
+
+  fun bodyAtLimit() = firstOperandThatEndsTheFirstLineAtLimitXXX &&
+      secondOperandIsHere &&
+      thirdOperandIsHere
+
+  fun bodyOverLimit() =
+      firstOperandThatEndsTheFirstLineOverLimit &&
+      secondOperandIsHere &&
+      thirdOperandIsHere
+
+  fun PsiElement.isBranchBrace() =
+      (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
+      (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
+
+  fun inTransactionOf(
+    connection: DbConnection,
+    owner: TransactionOwner
+  ) = ReactiveAdapterSupport.installedTransactionOwner(connection) != null &&
+      transactionOwnerOf(connection) != null
+
+  fun sameSchemaAs(other: DatabaseStructure) = tables.sameSchemaAs(
+        other = other.tables,
+        strict = true
+      ) &&
+      indices.sameSchemaAs(other.indices)
+
+  val serializedValueCanBeNull: Boolean get() =
+      referencedIdTransformer?.serializedTypeCanBeNull == true ||
+      referencedIdRelationship?.databaseValueCanBeNull == true
+
+  val hasPersistentTableOrIndexChanges =
+      changedTransitions.isNotEmpty() ||
+      renamedTables.isNotEmpty() ||
+      newTables.isNotEmpty()
+
+  fun PsiElement?.isListSeparator(): Boolean = this
+        ?.node
+        ?.elementType == KtTokens.COMMA ||
+      this
+        ?.node
+        ?.elementType == KtTokens.ARROW
+
+  fun KtTypeReference.clashesWithArrow(): Boolean = text.endsWith(")") ||
+      node
+        .leaves()
+        .any { it.elementType == KtTokens.ARROW }
+
+  fun operandsInCondition() {
+    if (
+      this
+        ?.node
+        ?.elementType == KtTokens.COMMA ||
+      this
+        ?.node
+        ?.elementType == KtTokens.ARROW
+    ) {
+      return
+    }
   }
 
   val shouldGenerate get() = tables.isNotEmpty() ||

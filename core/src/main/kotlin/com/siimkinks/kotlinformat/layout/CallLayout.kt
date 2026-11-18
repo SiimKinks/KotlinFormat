@@ -439,7 +439,8 @@ internal fun DocBuilder.chain(node: ASTNode, breakWith: GroupId? = null): Pair<D
     else -> Doc.Concat(listOf(plainReceiver)) to links.map { Doc.Concat(listOf(it)) }
   }
   val simpleReceiver = !hasComments &&
-    (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression)
+    (receiver.psi is KtNameReferenceExpression || receiver.psi is KtThisExpression) &&
+    !node.hasSiblingChainOperand()
   val broken = commentedLinks.mapIndexed { index, link ->
     val brokenLink = indent(
       config.indent,
@@ -1106,6 +1107,33 @@ internal fun DocBuilder.superExpression(node: ASTNode): Doc = Doc.Concat(
     }
   }
 )
+
+private fun ASTNode.hasSiblingChainOperand(): Boolean {
+  var logical: ASTNode? = null
+  var parent = treeParent
+  while (parent.psi.let { it.isOperatorExpression() || it is KtParenthesizedExpression }) {
+    if (parent.isLogical()) logical = parent
+    parent = parent.treeParent
+  }
+  return (logical?.psi as? KtExpression).chainOperandCount() >= 2
+}
+
+private fun KtExpression?.chainOperandCount(): Int = when {
+  this is KtBinaryExpression && node.isLogical() -> left.chainOperandCount() + right.chainOperandCount()
+  this is KtParenthesizedExpression -> expression.chainOperandCount()
+  startsWithChain() -> 1
+  else -> 0
+}
+
+private fun KtExpression?.startsWithChain(): Boolean = when (this) {
+  is KtQualifiedExpression -> true
+  is KtBinaryExpression -> left.startsWithChain()
+  is KtIsExpression -> leftHandSide.startsWithChain()
+  is KtBinaryExpressionWithTypeRHS -> left.startsWithChain()
+  is KtPrefixExpression -> baseExpression.startsWithChain()
+  is KtPostfixExpression -> baseExpression.startsWithChain()
+  else -> false
+}
 
 private fun ASTNode.isCondition(): Boolean {
   var current = this

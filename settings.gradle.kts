@@ -53,7 +53,8 @@ abstract class OracleGraalVm : JavaToolchainResolver {
       else -> "tar.gz"
     }
     val version = toolchain.languageVersion.get()
-    val isGraalVm = toolchain.vendor.get() == JvmVendorSpec.ORACLE && toolchain.nativeImageCapable.getOrElse(false)
+    val isGraalVm = toolchain.vendor.get() == JvmVendorSpec.ORACLE &&
+        toolchain.nativeImageCapable.getOrElse(false)
     val file = "graalvm-jdk-${version}_$system-${architecture}_bin.$archive"
     return when {
       !isGraalVm ||

@@ -77,7 +77,8 @@ internal fun ASTNode.compactText(): String {
       }
       node.psi is PsiWhiteSpace || node.textLength == 0 -> Unit
       else -> {
-        val word = node.elementType == KtTokens.IDENTIFIER || node.elementType is KtKeywordToken
+        val word = node.elementType == KtTokens.IDENTIFIER ||
+            node.elementType is KtKeywordToken
         if (afterWord && word) text.append(' ')
         text.append(node.text)
         afterWord = word

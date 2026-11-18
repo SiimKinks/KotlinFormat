@@ -489,7 +489,10 @@ private class Configs {
     } catch (e: InvalidConfigException) {
       throw UnusableConfig("${file.path}:${e.message}")
     }
-    if (parsed.version != null && parsed.version != KotlinFormatter.VERSION) {
+    if (
+      parsed.version != null &&
+      parsed.version != KotlinFormatter.VERSION
+    ) {
       throw UnusableConfig(
         "${file.path}: requires kotlinformat ${parsed.version}, but this is kotlinformat ${KotlinFormatter.VERSION}"
       )

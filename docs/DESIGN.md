@@ -1534,7 +1534,8 @@ stays on the link it asserts, and the chain continues on the next line: `.getPac
 
 The first link may stay on a plain name or `this` receiver when the line so far, after its indentation, is no wider
 than the continuation indent and the call's arguments fit there. What counts is the whole line, not the receiver:
-after `val names = ` the line is long enough to break.
+after `val names = ` the line is long enough to break. Operands of `&&` or `||` don't keep it when two or more of
+them are chains, see [logical operators](#logical-operators).
 
 A `super` receiver follows the same rules. At five columns it is wider than the continuation indent, so a chain that
 breaks starts on the next line. Its qualifiers print without spaces, as in `super<First>.a()` and `super@Outer.b()`,
@@ -1719,19 +1720,28 @@ chains break all their operators at one level. A first operand that spans lines 
 links, or the inside of its `(…)`, sit deeper than the operands that follow, and a `)` lines up with them. Unlike `.`,
 `?.` and `?:`, which start a line, these operators end one, as in ktlint, ktfmt and IntelliJ's default Kotlin style.
 
-An expression with three or more operands, counting those inside parentheses, always breaks when it is wider than 65
-characters from its first operand to its last, even when the line fits, so a test with that much structure reads as a
-list: `return next == null ||` above `next.elementType in listClosers ||` and
-`next.elementType == KtTokens.SEMICOLON`. Shorter ones stay whole, as does any expression with two operands that fits.
-The measure doesn't depend on the line limit. It holds wherever the expression stands: as a value, as an argument,
-whose call then breaks like one with [arguments that always break](#argument-lists), as a lambda body, and as an `if`
-or `while` condition, which then opens its parentheses. A `when` condition has a tighter measure of its own (see
-[When](#when)).
+An expression always breaks when it is wider than 65 characters from its first operand to its last, even when the line
+fits, so a test with that much in it reads as a list: `return next == null ||` above
+`next.elementType in listClosers ||` and `next.elementType == KtTokens.SEMICOLON`. Shorter ones stay whole.
+The measure is the one for a [call with two or more arguments](#argument-lists) and doesn't depend on the line limit.
+It holds wherever the expression stands: as a value, as an argument, whose call then breaks like one with arguments
+that always break, as a lambda body, which then breaks too, as an `if` or `while` condition, which then opens its
+parentheses, and as a `when` condition, which also has a tighter measure of its own (see [When](#when)).
 
-Operands in parentheses follow the same rule on their own: they open, with every operand inside on its own line at one
+Operands in parentheses have a measure of their own: they open, with every operand inside on its own line at one
 indent, when they hold three or more operands wider than 65 characters or don't fit, and otherwise stay on one line, as
-in `(state is Finishing && state.isCancelling)`. Only in an expression that breaks because it doesn't fit, without
-being that wide or having that many operands, do they open whenever it breaks.
+in `(state is Finishing && state.isCancelling)` or two operands of any width that fit. Only in an expression that
+breaks because it doesn't fit, without being that wide, do they open whenever it breaks.
+
+After `=`, as a property's value, an expression body or the value of an assignment, an expression that always breaks
+starts on the next line when its first line, through the first `&&` or `||`, would hold more than 65 characters, not
+counting indentation. All operands then line up at the continuation indent. With a shorter first line the first
+operand stays after `=`, as it does when it spans lines itself, and when the function's parameters have broken, since
+the body stays on the `) =` line.
+
+When two or more operands are chains, or start with one, none of them keeps its first link on a
+[short receiver](#call-chains), so they break alike wherever they start: `this` above `?.node` in the first operand
+and in the second. A single chain among the operands keeps it, as in `e.message` above `?.contains(…)`.
 
 ```kotlin
 val ready = configuration
@@ -1761,6 +1771,20 @@ val middle = user.isAdmin ||
 val structuresChanged = changedPublishedNames.isNotEmpty() ||
     addedPersistentStructure ||
     removedPersistentStructure
+val hasPersistentTableOrIndexChanges =
+    changedTransitions.isNotEmpty() ||
+    renamedTables.isNotEmpty() ||
+    newTables.isNotEmpty()
+val imports = importDirectives.any {
+  it.importedName?.asString() == name &&
+      it.importedFqName?.asString() != fqName
+}
+val separator = element
+      ?.node
+      ?.elementType == KtTokens.COMMA ||
+    element
+      ?.node
+      ?.elementType == KtTokens.ARROW
 val cancelled = state is CompletedExceptionally ||
     (state is Finishing && state.isCancelling)
 val small = a == null || b == null || c
@@ -1890,7 +1914,7 @@ of `=` or `return`. Added braces count like braces in the input for every other 
 
 A condition that doesn't fit breaks inside its parentheses, with `(` ending the `if` line and `) {` starting the line
 after the condition, and an `&&` or `||` condition puts every operand on its own line. So does an `&&` or `||` condition
-that [always breaks](#logical-operators): three or more operands wider than 65 characters. A chain condition does the
+that [always breaks](#logical-operators), one wider than 65 characters. A chain condition does the
 same whenever the chain breaks. A condition that is a single call stays hugged to the parentheses and breaks its
 arguments instead.
 
@@ -1966,7 +1990,8 @@ braces is laid out as a block, after [`redundantWhenBraces`](#redundantwhenbrace
 An entry with several conditions puts each one on its own line, however short, so sibling entries always have the same
 shape. The body follows the last condition.
 
-A condition joined by `&&` or `||` with two operands stays on one line when it fits. One with three or more, counting
+A condition joined by `&&` or `||` with two operands stays on one line when it fits and is at most 65 characters wide,
+the measure for [logical operators](#logical-operators) everywhere. One with three or more, counting
 the operands inside parentheses, breaks after every operator when it is wider than 25 characters, even when it would
 fit, so a condition with structure always reads as a list. Very short ones stay whole:
 `x < 0 || y < 0 || z < 0 -> outside()`. A condition that breaks puts the following operands at the continuation

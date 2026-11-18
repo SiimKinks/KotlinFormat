@@ -140,7 +140,8 @@ private fun requiredChildId(
 ) = generatedRelationshipIds["child"]
   ?: throw OperationFailedException("""Relationship "child" resolved to a NULL ID""")
 
-private fun mainException(e: Throwable): Boolean = e is IllegalStateException &&
+private fun mainException(e: Throwable): Boolean =
+    e is IllegalStateException &&
     e.message
       ?.contains("Module with the Main dispatcher is missing")
       ?: false

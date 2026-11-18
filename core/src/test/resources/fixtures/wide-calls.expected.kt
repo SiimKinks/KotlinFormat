@@ -73,7 +73,8 @@ fun nestedCalls() {
     listOf(third, first, second, fourth, fifth, self)
   )
   check(
-    results == listOf(1L, 2L, 3L) || results == listOf(1L, 2L, 3L, 4L, 5L, 6L)
+    results == listOf(1L, 2L, 3L) ||
+        results == listOf(1L, 2L, 3L, 4L, 5L, 6L)
   )
   check(queue.addLast(Item(producer, index++)))
   assertThat(result.out)

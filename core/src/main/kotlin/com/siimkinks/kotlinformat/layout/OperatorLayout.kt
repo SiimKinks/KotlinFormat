@@ -336,18 +336,23 @@ internal fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken 
 
 /**
  * `a && b || c` on one line when it fits, otherwise breaking after every `&&` and `||`, all at one indent. With
- * [breakWith], it also breaks when that group breaks. Three or more operands, counting those in parentheses, always
- * break when they are wider than [SHORT_SIGNATURE], and their parentheses then break only by this rule or when they
- * don't fit. Otherwise operands in parentheses break whenever the chain breaks. A first operand that spans lines is
- * indented one extra level, so its `)` or links sit deeper than the operands that follow. [nested] lays out the inside
- * of such parentheses: operands share the enclosing indent and break with the enclosing group.
+ * [breakWith], it also breaks when that group breaks. Operands wider than [SHORT_SIGNATURE] always break, inside
+ * parentheses ([parenthesized]) only when there are three or more, and parentheses among them then break only by this
+ * rule or when they don't fit. Otherwise operands in parentheses break whenever the chain breaks. A first operand that
+ * spans lines is indented one extra level, so its `)` or links sit deeper than the operands that follow. [nested] lays
+ * out the inside of parentheses or a condition: operands share the enclosing indent and break with the enclosing
+ * group. With [afterEquals] the result starts with the space after `=`, or with a line break when the operands always
+ * break and the line would hold more than [SHORT_SIGNATURE] columns through the first operator, unless the parameters
+ * of [breaksWith] have broken.
  */
 internal fun DocBuilder.logical(
   node: ASTNode,
   breakWith: GroupId? = null,
   nested: Boolean = false,
   breaksWith: GroupId? = null,
-  operandsBreakOnTheirOwn: Boolean = false
+  operandsBreakOnTheirOwn: Boolean = false,
+  afterEquals: Boolean = false,
+  parenthesized: Boolean = false
 ): Doc {
   val operands = mutableListOf<ASTNode>()
   val operators = mutableListOf<String>()
@@ -389,7 +394,7 @@ internal fun DocBuilder.logical(
       else -> element(operand)
     }
   }
-  val wide = node.logicalOperandCount() > 2 &&
+  val wide = (!parenthesized || node.logicalOperandCount() > 2) &&
     (Doc.Concat(built).flatWidth() ?: Int.MAX_VALUE) + operators.sumOf { it.length + 2 } > SHORT_SIGNATURE
   val docs = when {
     wide -> built.mapIndexed { index, doc ->
@@ -424,14 +429,42 @@ internal fun DocBuilder.logical(
     }
   )
   if (nested) return concat(first, tail(separator))
+  val firstLineWidth = when {
+    afterEquals && wide && !first.containsHardBreak() -> first
+      .flatWidth()
+      ?.let { " ".length + it + " ${operators.first()}".length }
+    else -> null
+  }
   return Doc.Group(
     doc = indent(
       config.continuationIndent,
+      when {
+        firstLineWidth != null -> afterBrokenParameters(
+          parameters = breaksWith,
+          otherwise = Doc.IfShortLine(
+            maxWidth = SHORT_SIGNATURE - firstLineWidth,
+            shortDoc = text(" "),
+            longDoc = Doc.HardLine,
+            measureExactly = true
+          )
+        )
+        afterEquals -> text(" ")
+        else -> emptyDoc
+      },
       first,
       tail(separator)
     ),
     id = id,
     breakWith = listOfNotNull(breaksWith)
+  )
+}
+
+private fun afterBrokenParameters(parameters: GroupId?, otherwise: Doc): Doc = when (parameters) {
+  null -> otherwise
+  else -> Doc.IfGroupBreaks(
+    id = parameters,
+    breakDoc = text(" "),
+    flatDoc = otherwise
   )
 }
 
@@ -456,7 +489,8 @@ internal fun DocBuilder.parenthesizedLogical(node: ASTNode, breakWith: GroupId? 
         logical(
           node = node.significantChildren()[1],
           breakWith = id,
-          nested = true
+          nested = true,
+          parenthesized = true
         )
       ),
       softLine,

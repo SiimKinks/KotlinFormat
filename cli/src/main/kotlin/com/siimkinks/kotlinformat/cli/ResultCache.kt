@@ -74,7 +74,10 @@ internal class ResultCache private constructor(
       .listFiles()
       .orEmpty()
     files
-      .filter { temporaryName.matches(it.name) && now - it.lastModified() > STALE_TEMPORARY_MILLIS }
+      .filter {
+        temporaryName.matches(it.name) &&
+            now - it.lastModified() > STALE_TEMPORARY_MILLIS
+      }
       .forEach(File::delete)
     files
       .filter { cacheName.matches(it.name) && it != file }

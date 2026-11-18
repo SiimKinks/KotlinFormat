@@ -6,16 +6,18 @@ internal data class TextEdit(
   val replacement: String
 ) {
   init {
-    require(start in 0..end) { "Invalid edit range $start..$end" }
+    require(start in 0 .. end) { "Invalid edit range $start..$end" }
   }
 }
 
 internal fun String.applyEdits(edits: List<TextEdit>): String {
   if (edits.isEmpty()) return this
   val sorted = edits.sortedWith(compareBy(TextEdit::start, TextEdit::end))
-  sorted.zipWithNext().forEach { (previous, next) ->
-    require(previous.end <= next.start) { "Overlapping edits $previous and $next" }
-  }
+  sorted
+    .zipWithNext()
+    .forEach { (previous, next) ->
+      require(previous.end <= next.start) { "Overlapping edits $previous and $next" }
+    }
   return buildString {
     var position = 0
     for ((start, end, replacement) in sorted) {

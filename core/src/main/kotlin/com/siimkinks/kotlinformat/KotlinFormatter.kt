@@ -68,7 +68,8 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
           isScript = isScript
         )
       }
-      val movedKDoc = builder.hasKDocAfterCode && outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
+      val movedKDoc = builder.hasKDocAfterCode &&
+          outputFile.kdocsAfterCode() < laidOutFile.kdocsAfterCode()
       if (movedKDoc || builder.braceGroups.any(printed::broke)) {
         laidOutFile = outputFile
         laidOutText = printed.text
