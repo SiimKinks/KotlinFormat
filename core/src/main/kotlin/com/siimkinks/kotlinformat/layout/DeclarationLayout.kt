@@ -50,6 +50,7 @@ import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtPropertyDelegate
 import org.jetbrains.kotlin.psi.KtQualifiedExpression
 import org.jetbrains.kotlin.psi.KtScriptInitializer
+import org.jetbrains.kotlin.psi.KtSuperTypeCallEntry
 import org.jetbrains.kotlin.psi.KtSuperTypeList
 import org.jetbrains.kotlin.psi.KtSuperTypeListEntry
 import org.jetbrains.kotlin.psi.KtTryExpression
@@ -1029,7 +1030,16 @@ private fun DocBuilder.superTypeEntry(
     parts += when {
       child.isComment -> throw Unsupported()
       child.psi is KtTypeReference -> typeReference(child)
-      child.psi is KtConstructorCalleeExpression -> constructorCallee(child)
+      child.psi is KtConstructorCalleeExpression -> constructorCallee(child).let { callee ->
+        when {
+          (node.psi as? KtSuperTypeCallEntry)?.valueArguments.isNullOrEmpty() -> callee
+          else -> Doc.IfFits(
+            measure = concat(callee.flat(), text("(")),
+            flatDoc = callee.flat(),
+            breakDoc = callee
+          )
+        }
+      }
       child.psi is KtValueArgumentList -> arguments(
         node = child,
         lastResort = true

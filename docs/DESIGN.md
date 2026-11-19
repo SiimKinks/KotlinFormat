@@ -1236,7 +1236,8 @@ the continuation indent. With a primary constructor that has parameters, the sup
 list breaks, so the later supertypes line up under the first one after `) : `. Without one, or with an empty `()`, they
 break when they don't fit. A supertype's constructor arguments and function types break only as a last resort, after the
 parameter list and type parameters, and a broken argument list ends with `)` at the start of the supertype's line.
-Delegation is `Type by expression`.
+The supertype's own type arguments break later still: they stay on one line while the supertype fits up to its `(`, so
+its constructor arguments break first. Delegation is `Type by expression`.
 
 ```kotlin
 class Repository(
@@ -1261,6 +1262,16 @@ class NewNodeAction : NodeAction(
   title = "Node",
   description = "Creates new node skeleton structure",
   icon = AllIcons.Nodes.Project
+) {
+  fun run() = Unit
+}
+
+class FormatOnSaveInfo(
+  context: ActionOnSaveContext
+) : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+  context,
+  CONFIGURABLE_ID,
+  KotlinformatConfigurable::class.java
 ) {
   fun run() = Unit
 }

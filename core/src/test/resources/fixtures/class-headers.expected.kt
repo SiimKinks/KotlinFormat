@@ -284,3 +284,64 @@ class LongConstraintCache<T>(first: T) : BaseCache<T>(
           T : Collection<TThirdVeryLongTypeParameterNameLongerAndLongerAndLongerAndLongerAndLongerAndLongerAnd1> {
   fun x() {}
 }
+
+class GenericSupertypeArguments(
+  context: ActionOnSaveContext
+) : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+  context,
+  CONFIGURABLE_ID,
+  KotlinformatConfigurable::class.java
+) {
+  fun x() {}
+}
+
+class GenericSupertypeWithoutParameters : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+  defaultContext,
+  CONFIGURABLE_ID,
+  KotlinformatConfigurable::class.java
+) {
+  fun x() {}
+}
+
+class GenericSupertypeOneArgument(
+  context: ActionOnSaveContext
+) : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+  KotlinformatConfigurableThatIsLongEnoughToOverflow::class.java
+) {
+  fun x() {}
+}
+
+class GenericSupertypes(
+  context: ActionOnSaveContext
+) : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+  context,
+  CONFIGURABLE_ID,
+  KotlinformatConfigurable::class.java
+),
+    Closeable,
+    Flushable {
+  fun x() {}
+}
+
+class WideSupertypeTypeArguments : ActionOnSaveBackedByOwnConfigurable<
+  KotlinformatConfigurableWithAVeryLongName,
+  AnotherConfigurableWithAVeryLongName,
+  Third
+>(context) {
+  fun x() {}
+}
+
+class GenericSupertypeNoArguments(
+  context: ActionOnSaveContext
+) : ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable, AnotherConfigurableWithAVeryLongName, Third>() {
+  fun x() {}
+}
+
+val genericLiteral = object :
+    ActionOnSaveBackedByOwnConfigurable<KotlinformatConfigurable>(
+      context,
+      CONFIGURABLE_ID,
+      KotlinformatConfigurable::class.java
+    ) {
+  fun x() {}
+}
