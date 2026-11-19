@@ -12,6 +12,8 @@ KotlinFormat builds with the Gradle wrapper on a JDK 21 toolchain.
 - `./gradlew format` formats this repository with the formatter built from these sources. Run it before finishing any
   change to a Kotlin file.
 - `./gradlew :cli:installDist` builds the command to `cli/build/install/kotlinformat/bin/kotlinformat`.
+- `./gradlew -p intellij-plugin buildPlugin` builds the IDE plugin. `intellij-plugin` is a Gradle build of its own
+  that includes this one, so `./gradlew build` never downloads an IDE.
 
 ## Modules
 
@@ -22,6 +24,9 @@ KotlinFormat builds with the Gradle wrapper on a JDK 21 toolchain.
 | `gradle-plugin` | `kotlinformat-plugin` | Gradle plugin with the `kotlinformat` and `kotlinformatCheck` tasks |
 
 The artifacts are published in the group `com.siimkinks.kotlinformat`.
+
+`intellij-plugin` holds the plugin for IntelliJ IDEA and Android Studio. It is not published: its zip bundles the
+`cli` jars and runs them in a separate process.
 
 ## Changing the formatter
 
@@ -46,6 +51,13 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
   [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) is a good corpus.
 - `./gradlew :cli:nativeImageTest` builds the native executable and checks that it formats every fixture exactly like
   the command on the JVM. Run it after upgrading the Kotlin compiler dependency.
+- `./gradlew -p intellij-plugin test` runs the IDE plugin's tests in a headless IDE, which Gradle downloads once. They
+  reformat and save real files through the IDE with the formatter built from these sources.
+  `./gradlew -p intellij-plugin verifyPlugin` checks the plugin's use of IDE classes against the oldest IDE it
+  supports and the latest stable IntelliJ IDEA, which Gradle downloads once per release. Format on save extends a class
+  of the IDE's `impl` package, which a new IDE release may change, so run it when a new IDE version comes out and before
+  a release. `"-PverifierIde=<path to an installed IDE>"` adds that IDE to the check, and
+  `./gradlew -p intellij-plugin runIde` starts an IDE with the plugin installed.
 
 ## License
 

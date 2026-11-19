@@ -1,0 +1,30 @@
+<idea-plugin>
+  <id>com.siimkinks.kotlinformat</id>
+  <name>kotlinformat</name>
+  <vendor>Siim Kinks</vendor>
+  <description><![CDATA[
+    Formats Kotlin files with <a href="https://github.com/SiimKinks/kotlinformat">kotlinformat</a> when the IDE
+    reformats code and, when enabled, on save, with the options of the project's <code>.kotlinformat</code> file.
+    The formatter is bundled and runs in its own process.
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <formattingService implementation="com.siimkinks.kotlinformat.intellij.KotlinformatFormattingService"/>
+    <notificationGroup id="kotlinformat" displayType="BALLOON"/>
+    <projectConfigurable
+      parentId="tools"
+      instance="com.siimkinks.kotlinformat.intellij.KotlinformatConfigurable"
+      id="com.siimkinks.kotlinformat"
+      displayName="kotlinformat"/>
+    <actionOnSave
+      id="KotlinformatActionOnSave"
+      implementation="com.siimkinks.kotlinformat.intellij.KotlinformatActionOnSave"
+      order="after FormatOnSaveAction"/>
+    <actionOnSaveInfoProvider
+      id="KotlinformatOnSaveInfoProvider"
+      implementation="com.siimkinks.kotlinformat.intellij.KotlinformatOnSaveInfoProvider"
+      order="after FormatOnSaveInfoProvider"/>
+  </extensions>
+</idea-plugin>

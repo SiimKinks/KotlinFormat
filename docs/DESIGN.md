@@ -2525,7 +2525,8 @@ exclude = vendor, **/fixtures/*.input.kt
 The Gradle plugin runs the CLI on the root project's directory, so it applies them the same way, and keeps the CLI's
 cache in the root project's build directory. It resolves the formatter at the `version` of the file that applies to
 that directory, or at its own version when there is none, so changing `version` is all it takes to move a Gradle
-build to another formatter version.
+build to another formatter version. The [IntelliJ plugin](#intellij-plugin) passes each file to the CLI on stdin, so
+the CLI applies the config file. The plugin resolves no versions: a `version` its formatter doesn't match is an error.
 
 ### Command line
 
@@ -2572,6 +2573,36 @@ build to another formatter version.
   are smaller, so the 16 MiB stack holds about three times as many levels of nesting: a file nested that deeply formats
   with the executable and fails with a stack overflow on the JVM. The Gradle plugin always runs the formatter on the
   JVM.
+
+### IntelliJ plugin
+
+The plugin in `intellij-plugin` adds no formatting of its own: it runs the command line on the editor's text with
+`--stdin-name`, so the config file, the version it requires and the files it excludes apply as everywhere else.
+
+- **A separate process.** The formatter parses with the Kotlin compiler, and the IDE has its own Kotlin plugin and
+  standard library. Loading a second compiler into the IDE would tie the plugin to the IDE's Kotlin version, so the
+  formatter runs as a child process, one per file, and no daemon stays behind.
+- **A bundled formatter.** The plugin's zip carries the command line's jars in a `formatter` directory beside
+  `lib`, where the IDE doesn't load them, and runs them with the IDE's own Java runtime. That is why the plugin
+  needs an IDE whose runtime is Java 21. The Executable setting replaces them with any `kotlinformat` command, for
+  another version or the native executable. A launcher script started that way gets the IDE's runtime as
+  `JAVA_HOME` when the environment has none.
+- **Which files.** The plugin handles a file when its project's mode says so: automatically, when a `.kotlinformat`
+  file applies to the file; always; or never. The automatic mode repeats the lookup of `ConfigFile`, the nearest
+  file in the directory or its parents up to the one that holds `.git`, through the IDE's virtual file system, so a
+  config file created outside the IDE counts once the IDE has refreshed that directory. Neither mode handles a file
+  that the config file excludes, by `exclude` or `formatScripts = false`. The plugin reads those two options itself,
+  and reads them leniently: an option it can't make sense of leaves the file to the formatter, which reports the
+  error. Every other file stays with the IDE's formatter: installing the plugin changes nothing in a project that
+  hasn't adopted the formatter, and Reformat Code formats an excluded file in the IDE's own style.
+- **Reformat Code** goes through the IDE's formatting service for whole documents. The IDE keeps formatting
+  selections, changed lines and the code its refactorings touch with its own code style, because the formatter
+  only formats whole files. An error, such as a syntax error or a version the config file doesn't allow, is shown
+  as a notification and the text stays as it was.
+- **Format on save** is an action on save of the plugin's own instead of the IDE's "Reformat code" action on save.
+  That action formats through the service above, which the IDE runs in the background, so the save finishes first
+  and the formatted text is left unsaved. The IDE waits for the plugin's action and then saves. Its failures are
+  only logged: saving a file that doesn't parse yet must not raise a notification each time.
 
 ## Testing
 

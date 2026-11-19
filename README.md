@@ -91,6 +91,7 @@ in the chain and condition on its own line.
 
 - Command line: JDK 21 or newer. The native executable needs no JDK.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
+- IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
 - Building the native executable: Oracle GraalVM for JDK 25, which Gradle downloads when it doesn't find one.
 
 ## Quick start
@@ -195,6 +196,35 @@ Both tasks skip hidden and `build` directories, and the files that a `.kotlinfor
 formatter version that the root `.kotlinformat` file requires, or else the version of the plugin, in a separate
 process. That version must be in the repository above. `kotlinformatCheck` is incremental: it runs again only when a
 Kotlin file, a `.kotlinformat` file or the formatter changes, and then checks only the files that changed.
+
+### IntelliJ IDEA and Android Studio
+
+The plugin makes the IDE's Reformat Code format Kotlin files with KotlinFormat. Build it and install the zip with
+Settings | Plugins | ⚙ | Install Plugin from Disk:
+
+```sh
+./gradlew -p intellij-plugin buildPlugin    # intellij-plugin/build/distributions/kotlinformat-<version>.zip
+```
+
+Out of the box it formats every `.kt` and `.kts` file that a `.kotlinformat` file applies to, with that file's
+options, and leaves other projects to the IDE's own formatter. Settings | Tools | kotlinformat changes that:
+
+| Setting | What it does |
+|---|---|
+| Format Kotlin files with kotlinformat | When a `.kotlinformat` file applies to them (the default), always, or never. Saved in `.idea/kotlinformat.xml`, which a team can commit. |
+| Format on save | Formats those files when the IDE saves them, and saves the result. Off by default. It is also listed as "Format with kotlinformat" under Settings \| Tools \| Actions on Save. A file that doesn't parse is saved as it is. |
+| Executable | A `kotlinformat` command to run instead of the bundled formatter. This setting is per computer. |
+
+The plugin bundles the formatter of its own version and runs it in a separate process on the IDE's Java runtime. A
+project whose `.kotlinformat` requires another `version` reports that when a file is formatted: point Executable at a
+command of that version. The native executable fits there too, and starts in about 20 ms where the bundled formatter
+takes about 0.6 s per file.
+
+- Use Format on save instead of the IDE's own "Reformat code" action on save for Kotlin files. The IDE applies the
+  result of its action after the save, which leaves the file modified.
+- The plugin formats whole files. Reformatting a selection or only changed lines, Optimize Imports and the formatting
+  the IDE does after a refactoring still use the IDE's code style, until the file is next formatted as a whole.
+  Setting the IDE's Kotlin indentation to the project's (2 by default, 4 for continuation) keeps the two close.
 
 ### Git pre-commit hook
 
