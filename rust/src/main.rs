@@ -1,9 +1,9 @@
 use bumpalo::Bump;
 use kotlinformat::{
+    cache::{Cache, Key},
     config::{Lookup, Settings},
     format::{Failure, format},
 };
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeSet, HashSet},
     env, fs,
@@ -16,59 +16,28 @@ use std::{
     },
     thread,
 };
-const HELP: &str = "Usage: kotlinformat [--check] [--no-cache | --cache-dir DIR] PATH...
-       kotlinformat [--stdin-name PATH] -
-       kotlinformat --version | --help";
+const USAGE: &str = "Usage: kotlinformat [--check] <path>...
+       kotlinformat [--stdin-name <path>] -     (format stdin to stdout)
+
+Formats .kt and .kts files in place. Directories are searched recursively, skipping hidden and build directories.
+  --check               Do not write files. List files that need formatting and exit with status 1 if there are any.
+  --stdin-name <path>   Format stdin as the file at <path>, which need not exist: a .kts path is formatted as a
+                        script, the config file for that path applies, and if it excludes the file, stdin is printed
+                        unchanged. Errors name this path.
+  --cache-dir <dir>     Keep the cache of files known to be formatted in <dir> instead of the user's cache directory.
+  --no-cache            Format every file, without reading or writing the cache.
+  --version             Print the formatter version.
+  --help                Print this message.
+
+Options come from the nearest .kotlinformat file in a file's directory or its parents, looking no further up than the
+root of the Git repository. Files it excludes are skipped, also when a path names them. Without --stdin-name, stdin is
+formatted as a .kt file with the config file for the current directory. Without a config file, the defaults apply.
+
+Files that don't parse, because of a syntax error or syntax newer than the formatter knows, are left unchanged with a
+warning. Stdin that doesn't parse is an error.
+
+Exit status: 0 on success, 1 when --check finds files that need formatting, 2 on any error.";
 const STACK: usize = 16 * 1024 * 1024;
-type Key = [u8; 32];
-struct Cache {
-    path: PathBuf,
-    keys: HashSet<Key>,
-}
-impl Cache {
-    fn load(dir: Option<PathBuf>) -> Option<Self> {
-        let dir = dir.or_else(|| {
-            if cfg!(target_os = "macos") {
-                Some(PathBuf::from(env::var_os("HOME")?).join("Library/Caches/kotlinformat"))
-            } else if cfg!(windows) {
-                Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("kotlinformat"))
-            } else {
-                Some(
-                    env::var_os("XDG_CACHE_HOME")
-                        .map(PathBuf::from)
-                        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".cache")))?
-                        .join("kotlinformat"),
-                )
-            }
-        })?;
-        let hash = Sha256::digest(fs::read(env::current_exe().ok()?).ok()?);
-        let path = dir.join(format!("rust-{hash:x}"));
-        let keys = fs::read(&path)
-            .unwrap_or_default()
-            .as_chunks::<32>()
-            .0
-            .iter()
-            .copied()
-            .collect();
-        Some(Self { path, keys })
-    }
-    fn store(&self, added: HashSet<Key>) -> io::Result<()> {
-        if added.is_empty() {
-            return Ok(());
-        }
-        fs::create_dir_all(self.path.parent().unwrap())?;
-        let tmp = self
-            .path
-            .with_extension(format!("tmp-{}", std::process::id()));
-        let mut file = io::BufWriter::new(fs::File::create_new(&tmp)?);
-        for k in self.keys.union(&added) {
-            file.write_all(k)?
-        }
-        file.flush()?;
-        drop(file);
-        fs::rename(tmp, &self.path)
-    }
-}
 fn walk(
     path: &Path,
     files: &mut BTreeSet<PathBuf>,
@@ -142,16 +111,13 @@ impl Job {
         }))
     }
     fn run(&self, bump: &mut Bump, cache: Option<&Cache>, check: bool) -> Result<Outcome, Failure> {
-        let input = fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
-        let key = cache.map(|_| {
-            Sha256::new()
-                .chain_update(format!("{:?}:{}", self.settings.cfg, self.script))
-                .chain_update(input.as_bytes())
-                .finalize()
-                .into()
-        });
+        let input = match fs::read_to_string(&self.path) {
+            Ok(input) => input,
+            Err(e) => return Ok(Outcome::Failed(format!("Cannot read the file: {e}"))),
+        };
+        let key = cache.map(|_| Cache::key(&self.settings.cfg, self.script, input.as_bytes()));
         if let (Some(c), Some(k)) = (cache, key)
-            && c.keys.contains(&k)
+            && c.contains(&k)
         {
             return Ok(Outcome::Clean(None));
         }
@@ -160,10 +126,14 @@ impl Job {
             return Ok(Outcome::Clean(key));
         }
         if !check {
-            if fs::read(&self.path).map_err(|e| e.to_string())? != input.as_bytes() {
-                return Err("file changed while formatting".to_string().into());
+            if fs::read(&self.path).ok().as_deref() != Some(input.as_bytes()) {
+                return Ok(Outcome::Failed(
+                    "The file changed while it was being formatted".into(),
+                ));
             }
-            fs::write(&self.path, out).map_err(|e| e.to_string())?
+            if let Err(e) = fs::write(&self.path, out) {
+                return Ok(Outcome::Failed(format!("Cannot write the file: {e}")));
+            }
         }
         Ok(Outcome::Changed)
     }
@@ -171,6 +141,7 @@ impl Job {
 enum Outcome {
     Clean(Option<Key>),
     Changed,
+    Failed(String),
 }
 fn run() -> Result<u8, String> {
     let mut args = env::args().skip(1);
@@ -179,10 +150,11 @@ fn run() -> Result<u8, String> {
     let mut stdin = None;
     let mut dir = None;
     let mut cache = true;
+    let value = |arg: Option<String>| arg.filter(|a| !a.is_empty()).ok_or(USAGE);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" => {
-                println!("{HELP}");
+                println!("{USAGE}");
                 return Ok(0);
             }
             "--version" => {
@@ -190,11 +162,11 @@ fn run() -> Result<u8, String> {
                 return Ok(0);
             }
             "--no-cache" => cache = false,
-            "--cache-dir" => dir = Some(PathBuf::from(args.next().ok_or(HELP)?)),
-            "--stdin-name" => stdin = Some(args.next().ok_or(HELP)?),
+            "--cache-dir" => dir = Some(PathBuf::from(value(args.next())?)),
+            "--stdin-name" => stdin = Some(value(args.next())?),
             "--check" => check = true,
             "-" => paths.push(arg),
-            _ if arg.starts_with('-') => return Err(HELP.into()),
+            _ if arg.starts_with('-') => return Err(USAGE.into()),
             _ => paths.push(arg),
         }
     }
@@ -211,8 +183,12 @@ fn run() -> Result<u8, String> {
             }),
         };
         let out = match job {
-            Some(job) => format(&input, job.script, &job.settings.cfg, &mut Bump::new())
-                .map_err(|e| format!("{display}:{e}"))?,
+            Some(job) => format(&input, job.script, &job.settings.cfg, &mut Bump::new()).map_err(
+                |e| match e {
+                    Failure::Syntax(_) => format!("{display}:{e}"),
+                    Failure::Internal(_) => format!("{display}: {e}"),
+                },
+            )?,
             None => input,
         };
         io::stdout()
@@ -221,7 +197,14 @@ fn run() -> Result<u8, String> {
         return Ok(0);
     }
     if paths.is_empty() || stdin.is_some() || paths.iter().any(|p| p == "-") {
-        return Err(HELP.into());
+        return Err(USAGE.into());
+    }
+    let missing: Vec<_> = paths.iter().filter(|p| !Path::new(p).exists()).collect();
+    if !missing.is_empty() {
+        let messages = missing
+            .iter()
+            .map(|p| format!("{p}: No such file or directory"));
+        return Err(messages.collect::<Vec<_>>().join("\n"));
     }
     let mut files = BTreeSet::new();
     for path in &paths {
@@ -234,7 +217,10 @@ fn run() -> Result<u8, String> {
             jobs.push(job)
         }
     }
-    let cache = if cache { Cache::load(dir) } else { None };
+    let cache = cache
+        .then(|| dir.or_else(Cache::default_dir))
+        .flatten()
+        .and_then(|dir| Some(Cache::open(&dir, &fs::read(env::current_exe().ok()?).ok()?)));
     let next = AtomicUsize::new(0);
     let workers = thread::available_parallelism()
         .map_or(1, usize::from)
@@ -294,14 +280,18 @@ fn run() -> Result<u8, String> {
                     m.trim_end_matches(": unexpected syntax")
                 )
             }
-            Err(Failure::Internal(m)) => {
+            Err(e @ Failure::Internal(_)) => {
+                failed = true;
+                eprintln!("{p}: {e}")
+            }
+            Ok(Outcome::Failed(m)) => {
                 failed = true;
                 eprintln!("{p}: {m}")
             }
         }
     }
     if let Some(c) = cache {
-        let _ = c.store(added);
+        c.save(&added);
     }
     if warnings > 0 {
         let count = if warnings == 1 {

@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUSTUP_TOOLCHAIN: 1.100.1
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+      - run: cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
+
+  rust-lint:
+    name: Rust format and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install --profile minimal --component clippy,rustfmt "$RUSTUP_TOOLCHAIN"
+      - run: cargo fmt --check --manifest-path rust/Cargo.toml
+      - run: cargo clippy --locked --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+
+  real-code:
+    name: Real code and compiler syntax trees
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Kotlin/kotlinx.coroutines
+          ref: ead082131ceb45b8e4fda027c74471103c1cd09f
+          path: corpus
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+          cache: gradle
+      - run: rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+      - run: cargo build --release --locked --examples --manifest-path rust/Cargo.toml
+      - name: Format real code
+        run: rust/target/release/examples/corpus corpus
+      - name: Compare syntax trees with the Kotlin compiler's
+        run: |
+          for sources in "$PWD/core/src/test/resources/fixtures" "$PWD/corpus"; do
+            ./gradlew -q :core:compilerTrees -Pcorpus="$sources" |
+              rust/target/release/examples/compare_trees "$sources"
+          done
+
+  gradle:
+    name: Kotlin formatter and Gradle plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+          cache: gradle
+      - run: rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      - run: ./gradlew build -Pkotlinformat.testExecutable=rust/target/release/kotlinformat
+
+  intellij-plugin:
+    name: IntelliJ plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+          cache: gradle
+      - run: ./gradlew -p intellij-plugin test buildPlugin

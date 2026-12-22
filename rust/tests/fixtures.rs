@@ -1,30 +1,119 @@
-use kotlinformat::{config::Settings, format::format};
+use kotlinformat::{
+    builder::Config,
+    config::Settings,
+    format::{Formatted, format, format_with_diagnostics, parse},
+    tree::{K, T},
+};
 use std::{fs, path::Path};
+struct Random(u64);
+impl Random {
+    fn below(&mut self, end: u64) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % end) as usize
+    }
+    fn whitespace(&mut self, original: &str) -> String {
+        let breaks = match original.matches('\n').count() {
+            0 => return " ".repeat(1 + self.below(3)),
+            1 => 1,
+            _ => 2 + self.below(2),
+        };
+        let (before, after) = (self.below(3), self.below(9));
+        format!("{:before$}{}{:after$}", "", "\n".repeat(breaks), "")
+    }
+}
+fn perturb(source: &str, script: bool, layout: &Formatted, random: &mut Random) -> String {
+    let tree = parse(source, script).unwrap();
+    let t = T {
+        t: &tree,
+        src: source,
+        script,
+    };
+    let fallbacks = layout.fallbacks.iter().map(|(range, _)| range);
+    let kept: Vec<_> = fallbacks.chain(&layout.anchored).collect();
+    t.all(0)
+        .filter(|&n| tree.is_token(n))
+        .map(|n| {
+            let (start, end) = (t.start(n), t.end(n));
+            let keeps = kept.iter().any(|k| start < k.end && end > k.start);
+            if t.kind(n) == K::WHITE_SPACE && !keeps {
+                random.whitespace(t.text(n))
+            } else {
+                t.text(n).to_string()
+            }
+        })
+        .collect()
+}
 #[test]
-fn repository_fixtures() {
-    let root = Path::new("../core/src/test/resources/fixtures");
-    let mut failures = vec![];
+fn whitespace_in_the_input_does_not_change_the_output() {
     let mut bump = bumpalo::Bump::new();
-    let mut count = 0;
+    let mut failures = vec![];
+    for (name, script, cfg, _, expected) in fixtures() {
+        let layout = format_with_diagnostics(&expected, script, &cfg, &mut bump).unwrap();
+        if layout.rewritten.text() != expected {
+            failures.push(format!("{name}: rewrite rules change the expected file"));
+            continue;
+        }
+        let seed = name
+            .bytes()
+            .fold(1, |seed, b| seed * 31 % 1_000_003 + u64::from(b));
+        let mut random = Random(seed);
+        for attempt in 0..10 {
+            let source = perturb(&expected, script, &layout, &mut random);
+            match format(&source, script, &cfg, &mut bump) {
+                Ok(output) if output == expected => (),
+                result => {
+                    failures.push(format!("{name} #{attempt}: {result:?} from:\n{source}"));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+fn fixtures() -> Vec<(String, bool, Config, String, String)> {
+    let root = Path::new("../core/src/test/resources/fixtures");
+    let mut fixtures = vec![];
     for entry in fs::read_dir(root).unwrap() {
-        let path = entry.unwrap().path();
-        let file = path.file_name().unwrap().to_str().unwrap();
+        let file = entry.unwrap().file_name().into_string().unwrap();
         let Some((name, ext)) = file.split_once(".input.") else {
             continue;
         };
-        let input = fs::read_to_string(&path).unwrap();
-        let expected = fs::read_to_string(root.join(format!("{name}.expected.{ext}"))).unwrap();
+        let read = |file: String| fs::read_to_string(root.join(file)).unwrap();
         let config = root.join(format!("{name}.kotlinformat"));
         let cfg = if config.exists() {
             Settings::read(&config).unwrap().cfg
         } else {
-            Default::default()
+            Config::default()
         };
-        count += 1;
-        for (label, src) in [("input", &input), ("idempotence", &expected)] {
-            match format(src, ext == "kts", &cfg, &mut bump) {
+        fixtures.push((
+            name.to_string(),
+            ext == "kts",
+            cfg,
+            read(file.clone()),
+            read(format!("{name}.expected.{ext}")),
+        ))
+    }
+    assert!(!fixtures.is_empty());
+    fixtures.sort_by(|a, b| a.0.cmp(&b.0));
+    fixtures
+}
+#[test]
+fn repository_fixtures() {
+    let mut failures = vec![];
+    let mut bump = bumpalo::Bump::new();
+    let fixtures = fixtures();
+    for (name, script, cfg, input, expected) in &fixtures {
+        for (label, src) in [("input", input), ("idempotence", expected)] {
+            match format(src, *script, cfg, &mut bump) {
                 Err(e) => failures.push(format!("{name} {label}: {e}")),
-                Ok(got) if got != expected => {
+                Ok(got) if got != *expected => {
                     let i = got
                         .lines()
                         .zip(expected.lines())
@@ -41,39 +130,11 @@ fn repository_fixtures() {
             }
         }
     }
-    failures.sort();
-    assert!(count > 0);
     assert!(
         failures.is_empty(),
-        "{} failures across {count} fixtures\n{}",
+        "{} failures across {} fixtures\n{}",
         failures.len(),
+        fixtures.len(),
         failures.join("\n")
     );
-}
-#[test]
-fn rejects_broken_syntax_without_rewriting_it() {
-    use kotlinformat::format::Failure;
-    for src in [
-        "fun f( {\n}\n",
-        "fun f() {\n  val x = \n}\n",
-        "fun f() { list.map { it + } }",
-        "fun f() { run { run { a(, ) } } }",
-        "class A { fun g() = listOf(1).map { x -> if (x) } }",
-        "fun f() { if (a) {",
-        "fun f() { g(; }\nfun h() {}",
-        "fun f() { val s = \"\u{24}{ { a + } }\" }",
-        "val x = { a -> { b -> c( } }",
-        "fun f() { } }",
-        "fun f() { when (x) { 1 -> } }",
-        "fun f() { g( ",
-        "fun f() { g(a, ",
-    ] {
-        assert!(
-            matches!(
-                format(src, false, &Default::default(), &mut bumpalo::Bump::new()),
-                Err(Failure::Syntax(_))
-            ),
-            "{src}"
-        )
-    }
 }

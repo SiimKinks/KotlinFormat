@@ -14,6 +14,9 @@ impl<'a> B<'a> {
         let s = self.src[..at].rfind('\n').map_or(0, |i| i + 1);
         indent_len(&self.src[s..])
     }
+    fn range_from_line_break(&self, start: usize, end: usize) -> std::ops::Range<usize> {
+        self.src[..start].rfind('\n').unwrap_or(0)..end
+    }
     pub fn comment(&mut self, n: N) -> D<'a> {
         let d = self.d;
         if self.kind(n) == K::DOC_COMMENT {
@@ -35,7 +38,12 @@ impl<'a> B<'a> {
             .clone()
             .filter(|l| !l.trim_matches(ws_char).is_empty())
             .all(|l| l.trim_start_matches(ws_char).starts_with('*'));
-        let line_indent = self.indent_of_line_at(self.start(n));
+        let start = self.start(n);
+        let line_indent = self.indent_of_line_at(start);
+        if !starred {
+            let range = self.range_from_line_break(start, start + text.len());
+            self.anchored.push(range)
+        }
         let mut p = self.vec();
         p.push(d.text(head.trim_end_matches(ws_char)));
         for l in lines {
@@ -56,8 +64,12 @@ impl<'a> B<'a> {
         let d = self.d;
         let start = self.start(n);
         let text = self.t.text(n).trim_end_matches(ws_char);
-        self.fallbacks
-            .push((start, start + text.len(), self.kind(n)));
+        let range = if has_nl(text) {
+            self.range_from_line_break(start, start + text.len())
+        } else {
+            start..start + text.len()
+        };
+        self.fallbacks.push((range, self.kind(n)));
         if !has_nl(text) {
             return d.text(text);
         }

@@ -1,0 +1,1 @@
+context(a: B) fun c() = object : D by e, F(g) { val `h i` = 1 }

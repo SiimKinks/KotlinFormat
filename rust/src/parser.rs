@@ -426,11 +426,19 @@ impl Parser<'_> {
             self.done(m, IMPORT_LIST)
         }
         let a = self.mark();
-        let at = self.before_trivia(a).event;
-        let start = if self.i == 0 {
-            0
-        } else {
-            self.at(self.i - 1).end
+        let mut at = self.before_trivia(a).event;
+        if let Some(Event::Leaf(SHEBANG_COMMENT, _)) = self.events.get(at) {
+            at += 1;
+            if let Some(Event::Leaf(WHITE_SPACE, _)) = self.events.get(at) {
+                at += 1
+            }
+        }
+        let start = match self.events.get(at) {
+            Some(Event::Leaf(_, span)) => span.0,
+            _ => self
+                .tokens
+                .get(self.raw)
+                .map_or(self.src.len() as _, |t| t.start as _),
         };
         while self.k() != EOF {
             if self.eat(SEMICOLON) {
@@ -449,7 +457,7 @@ impl Parser<'_> {
             self.trivia();
             for k in [BLOCK, SCRIPT] {
                 self.events
-                    .insert(at, Event::Open(k, Span(start as _, self.src.len() as _)));
+                    .insert(at, Event::Open(k, Span(start, self.src.len() as _)));
                 self.events.push(Event::End)
             }
         }

@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="License: Apache 2.0"></a>
+  <a href="https://github.com/SiimKinks/KotlinFormat/actions/workflows/ci.yml"><img src="https://github.com/SiimKinks/KotlinFormat/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
 </p>
 
 KotlinFormat is a heavily opinionated Kotlin formatter. It pairs SwiftFormat-style configurable rewrite rules with

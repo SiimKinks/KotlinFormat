@@ -29,6 +29,16 @@ For a profile-guided build on Unix, install `rustup component add llvm-tools` an
 `rust/verification/profile.sh`. It trains on this repository and its fixtures and produces
 `rust/target/pgo/release/kotlinformat`. Keep benchmark inputs separate from that training set.
 
+`cargo test` covers the rules, layout, options, cache and command line, and runs every fixture. CI also requires
+`cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` to pass in `rust/`.
+
+To check the formatter on real code, run the following with one or more directories. It formats every Kotlin file with
+the default options and at `maxLineLength = 60`, and fails when formatting fails or a second run changes the output.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml --example corpus -- path/to/code
+```
+
 The Gradle property above enables two additional TestKit runs against the executable. On Windows append `.exe`.
 The IDE plugin accepts the same binary through its Executable setting.
 
@@ -70,6 +80,16 @@ The artifacts are published in the group `com.siimkinks.kotlinformat`.
   the same change.
 - Run the formatter on real code with `corpusTest` (below). It must report zero failures.
 - Rule order is part of the output contract. Append new rules deliberately.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+
+- the Rust tests on Linux, macOS and Windows, and the Rust format and lint checks
+- the `corpus` check and the syntax tree comparison on a pinned commit of kotlinx.coroutines
+- `./gradlew build` with the Rust executable, and the IDE plugin's tests and build
+
+It pins the Rust version in `RUSTUP_TOOLCHAIN`. `verifyPlugin` and `nativeImageTest` don't run in CI.
 
 ## Testing
 

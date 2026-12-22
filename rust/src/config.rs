@@ -8,64 +8,75 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub cfg: Config,
+    pub version: Option<String>,
+    pub scripts: bool,
+    pub exclude: Vec<String>,
     dir: PathBuf,
-    exclude: Vec<String>,
-    scripts: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             cfg: Config::default(),
-            dir: PathBuf::new(),
-            exclude: vec![],
+            version: None,
             scripts: true,
+            exclude: vec![],
+            dir: PathBuf::new(),
         }
     }
 }
+fn rule_ids() -> impl Iterator<Item = &'static str> {
+    RULES.iter().map(|&(id, _)| id).chain(["redundantPublic"])
+}
 impl Settings {
     pub fn read(path: &Path) -> Result<Self, String> {
-        let mut s = Settings {
+        let file = path.display();
+        let text = fs::read_to_string(path)
+            .map_err(|e| format!("{file}: Cannot read the config file: {e}"))?;
+        let settings = Self::parse(&text).map_err(|e| format!("{file}:{e}"))?;
+        let version = env!("CARGO_PKG_VERSION");
+        if let Some(required) = settings.version.as_deref().filter(|&v| v != version) {
+            return Err(format!(
+                "{file}: requires kotlinformat {required}, but this is kotlinformat {version}"
+            ));
+        }
+        Ok(Self {
             dir: path.parent().unwrap_or(Path::new("")).into(),
-            ..Default::default()
-        };
-        let content = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            ..settings
+        })
+    }
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut s = Self::default();
         let mut seen = HashSet::new();
-        for (i, line) in content.lines().enumerate() {
+        for (i, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let fail = |msg: &str| format!("{}:{}: {msg}: {line}", path.display(), i + 1);
+            let fail = |message: String| format!("{}: {message}", i + 1);
             let (k, v) = line
                 .split_once('=')
-                .ok_or_else(|| fail("expected option = value"))?;
-            let k = k.trim();
-            let v = v.trim();
-            if k.is_empty() || v.is_empty() {
-                return Err(fail("expected option = value"));
-            }
+                .map(|(k, v)| (k.trim(), v.trim()))
+                .filter(|(k, v)| !k.is_empty() && !v.is_empty())
+                .ok_or_else(|| fail(format!("Expected `option = value`, not `{line}`")))?;
             if !seen.insert(k) {
-                return Err(fail("duplicate option"));
+                return Err(fail(format!("`{k}` is set more than once")));
             }
             let boolean = || {
                 v.parse::<bool>()
-                    .map_err(|_| fail("expected true or false"))
+                    .map_err(|_| fail(format!("`{k}` must be `true` or `false`, not `{v}`")))
             };
             let number = || {
                 v.parse::<i32>()
                     .ok()
                     .filter(|n| *n > 0)
-                    .ok_or_else(|| fail("expected a positive number"))
+                    .ok_or_else(|| fail(format!("`{k}` must be a positive number, not `{v}`")))
             };
             let list = || v.split(',').map(str::trim).filter(|x| !x.is_empty());
             match k {
-                "version" => {
-                    if v != env!("CARGO_PKG_VERSION") {
-                        return Err(fail("formatter version mismatch"));
-                    }
-                }
+                "version" => s.version = Some(v.into()),
                 "formatScripts" => s.scripts = boolean()?,
                 "maxLineLength" => s.cfg.max = number()?,
                 "indent" => s.cfg.indent = number()?,
@@ -79,27 +90,34 @@ impl Settings {
                         "LITERALS" => Inference::Literals,
                         "NAMED_CALLS" => Inference::NamedCalls,
                         "EXPRESSIONS" => Inference::Expressions,
-                        _ => return Err(fail("unknown type inference mode")),
+                        _ => {
+                            return Err(fail(format!(
+                                "`{k}` must be one of LITERALS, NAMED_CALLS, EXPRESSIONS, not `{v}`"
+                            )));
+                        }
                     }
                 }
                 "disabledRules" => {
-                    for x in list() {
-                        if x != "redundantPublic" && !RULES.iter().any(|&(id, _)| id == x) {
-                            return Err(fail("unknown rule"));
-                        }
-                        s.cfg.disabled.push(x.into())
+                    if let Some(x) = list().find(|&x| !rule_ids().any(|id| id == x)) {
+                        let ids = rule_ids().collect::<Vec<_>>().join(", ");
+                        return Err(fail(format!("Unknown rule `{x}`. The rules are {ids}")));
                     }
+                    s.cfg.disabled = list().map(String::from).collect();
+                    s.cfg.disabled.sort();
+                    s.cfg.disabled.dedup()
                 }
                 "exclude" => {
-                    for x in list() {
-                        let x = x.trim_end_matches('/');
+                    for glob in list() {
+                        let x = glob.trim_end_matches('/');
                         if x.is_empty() || x.starts_with('/') || x.contains('\\') {
-                            return Err(fail("invalid relative path"));
+                            return Err(fail(format!(
+                                "`{k}` takes paths relative to this file that use `/`, not `{glob}`"
+                            )));
                         }
                         s.exclude.push(x.into())
                     }
                 }
-                _ => return Err(fail("unknown option")),
+                _ => return Err(fail(format!("Unknown option `{k}`"))),
             }
         }
         Ok(s)
@@ -160,6 +178,7 @@ impl Lookup {
         let s = if file
             .try_exists()
             .map_err(|e| format!("{}: {e}", file.display()))?
+            && !file.is_dir()
         {
             Arc::new(Settings::read(&file)?)
         } else if let Some(p) = dir.parent()

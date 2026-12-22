@@ -2,6 +2,7 @@ use crate::{doc::*, tree::*};
 use bumpalo::Bump;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
+use std::ops::Range;
 
 #[derive(Default)]
 pub struct Fx(u64);
@@ -32,7 +33,7 @@ pub enum Inference {
     NamedCalls,
     Expressions,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     pub inference: Inference,
     pub explicit_api: bool,
@@ -83,7 +84,8 @@ pub struct B<'a> {
     pub measured_with: Option<Gid>,
     pub body_params: Option<N>,
     pub in_template: bool,
-    pub fallbacks: Vec<(usize, usize, K)>,
+    pub fallbacks: Vec<(Range<usize>, K)>,
+    pub anchored: Vec<Range<usize>>,
     pub brace_groups: Vec<Gid>,
     pub kdoc_after_code: bool,
 }
@@ -132,6 +134,7 @@ impl<'a> B<'a> {
             body_params: None,
             in_template: false,
             fallbacks: vec![],
+            anchored: vec![],
             brace_groups: vec![],
             kdoc_after_code: false,
         }
