@@ -31,6 +31,10 @@ The plugins' builds bundle the executable for the computer they run on. To bundl
 `macos-arm64/kotlinformat`, `macos-x64/kotlinformat` and `windows-x64/kotlinformat.exe`. The build fails when one is
 missing. Every CI run keeps these files as its artifacts.
 
+The version of the formatter and both plugins is the `version` in `rust/Cargo.toml`. After changing it, run
+`cargo update --workspace --offline` in `rust/`, which updates `Cargo.lock` to match. Builds with `--locked` fail until
+then.
+
 For a profile-guided build on Unix, install `rustup component add llvm-tools` and run `rust/verification/profile.sh`. It
 trains on this repository and its fixtures and produces `rust/target/pgo/release/kotlinformat`. Keep benchmark inputs
 separate from that training set.

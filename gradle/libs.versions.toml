@@ -7,7 +7,6 @@ junit4 = "4.13.2"
 kotlin = "2.5.0"
 # The last compiler that supports language version 2.1, which the oldest supported IDE needs.
 kotlin-intellij-plugin = "2.4.21"
-kotlinformat = "1.0.0-SNAPSHOT"
 truth = "1.4.5"
 
 [libraries]
@@ -17,8 +16,8 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
-# Resolves only through the composite build that includes this repository, as intellij-plugin does.
-kotlinformat-rust = { module = "com.siimkinks.kotlinformat:rust", version.ref = "kotlinformat" }
+# Has no version, because it resolves only through a composite build that includes this repository.
+kotlinformat-rust = { module = "com.siimkinks.kotlinformat:rust" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 
 [plugins]

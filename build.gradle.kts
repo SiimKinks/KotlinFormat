@@ -4,9 +4,11 @@ plugins {
   alias(libs.plugins.kotlin.jvm) apply false
 }
 
+apply(from = "gradle/version.gradle.kts")
+
 subprojects {
   group = "com.siimkinks.kotlinformat"
-  version = rootProject.libs.versions.kotlinformat.get()
+  version = rootProject.version
 
   pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
     extensions.configure<KotlinJvmProjectExtension> {

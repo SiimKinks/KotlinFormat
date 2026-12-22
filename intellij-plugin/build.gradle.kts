@@ -11,7 +11,7 @@ plugins {
 
 group = "com.siimkinks.kotlinformat"
 
-version = libs.versions.kotlinformat.get()
+apply(from = "../gradle/version.gradle.kts")
 
 repositories {
   mavenCentral()
