@@ -462,11 +462,14 @@ fn starts_lambda(t: T, n: N, stop_at_entry: bool) -> bool {
 fn is_lambda(t: T, n: N) -> bool {
     match t.kind(n) {
         K::LAMBDA_EXPRESSION => true,
-        K::LABELED_EXPRESSION | K::ANNOTATED_EXPRESSION => {
-            t.expr(n).is_some_and(|b| is_lambda(t, b))
-        }
+        K::LABELED_EXPRESSION | K::ANNOTATED_EXPRESSION => t
+            .expr(n)
+            .is_some_and(|b| t.left_edge_first(b).into_iter().any(|x| is_lambda(t, x))),
         _ => false,
     }
+}
+fn before_lambda(t: T, n: N) -> bool {
+    t.code_after(n).is_some_and(|x| starts_lambda(t, x, false))
 }
 
 fn semicolons(t: T, out: &mut Out) {
@@ -594,7 +597,9 @@ fn expression_body(t: T, out: &mut Out) {
         if !typed {
             continue;
         }
-        let Some(b) = t.body_block(d) else { continue };
+        let Some(b) = t.body_block(d).filter(|&b| !before_lambda(t, b)) else {
+            continue;
+        };
         let Some(r) = t.single(b).filter(|&r| t.kind(r) == K::RETURN) else {
             continue;
         };
@@ -605,7 +610,8 @@ fn expression_body(t: T, out: &mut Out) {
         if t.comments_in(b).any(|c| !t.all(x).contains(&c)) {
             continue;
         }
-        out.push(e(t.start(b), t.end(b), format!("= {}", t.text(x))));
+        out.push(e(t.start(b), t.start(x), "= "));
+        out.push(e(t.end(x), t.end(b), ""));
     }
 }
 
@@ -883,10 +889,12 @@ fn shadowed_names<'a>(t: T<'a>) -> Option<HashSet<&'a str>> {
 fn empty_class_body(t: T, out: &mut Out) {
     for b in t.scan([K::CLASS_BODY]) {
         if t.parent(b).is_some_and(|o| {
-            t.kind(o) == K::OBJECT_DECLARATION && t.pk(o) == Some(K::OBJECT_LITERAL)
-        }) || !t
-            .kids(b)
-            .all(|c| matches!(t.kind(c), K::WHITE_SPACE | K::LBRACE | K::RBRACE))
+            t.kind(o) == K::COMPANION_BLOCK
+                || t.kind(o) == K::OBJECT_DECLARATION && t.pk(o) == Some(K::OBJECT_LITERAL)
+        }) || before_lambda(t, b)
+            || !t
+                .kids(b)
+                .all(|c| matches!(t.kind(c), K::WHITE_SPACE | K::LBRACE | K::RBRACE))
         {
             continue;
         }
@@ -991,7 +999,7 @@ fn when_braces(t: T, out: &mut Out) {
         let (Some(o), Some(c)) = (t.find(b, K::LBRACE), t.find(b, K::RBRACE)) else {
             continue;
         };
-        if t.kids(b).any(|x| x > o && x < c && t.is_cmt(x)) {
+        if before_lambda(t, b) || t.kids(b).any(|x| x > o && x < c && t.is_cmt(x)) {
             continue;
         }
         let mut base = s;
@@ -1654,6 +1662,7 @@ fn else_braces(t: T, out: &mut Out) {
             || (attach && dangles(t, i))
             || !(exhaustive(t, i) || !implicit_result(t, o))
             || (t.angle(i) && t.list_separator(following))
+            || (!semi && following.is_some_and(|x| starts_lambda(t, x, false)))
         {
             continue;
         }

@@ -181,7 +181,15 @@ val size: Int                  →    val size: Int
 
 Only declarations with an explicit type are changed, so the declared type stays the same. A block body without a
 return type returns `Unit`, and converting it could change the type or break explicit API mode. Blocks with comments
-outside the returned expression are left alone so no comment is lost.
+outside the returned expression are left alone so no comment is lost. So is a function followed by a statement that
+starts with a lambda, which would otherwise become the last argument of the call the expression body ends with:
+
+```kotlin
+fun one(): Int {
+  return first()
+}
+{ second() }
+```
 
 ### `redundantType`
 
@@ -282,7 +290,9 @@ Removes empty bodies from classes, interfaces, objects, companion objects and en
 object Empty {}    →    object Empty
 ```
 
-Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`.
+Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`. So do companion blocks,
+`companion {}`, whose `companion` would otherwise become a modifier of the next declaration, and a declaration followed
+by a statement that starts with a lambda, which would otherwise become its body.
 
 ### `sortImports`
 
@@ -315,7 +325,8 @@ is Start -> {                              →  is Start -> pongRef.tell(Ball(0)
 ```
 
 Braces stay around a body with comments, a lambda (`-> { { work() } }` would otherwise become a block), a declaration,
-and an assignment or a loop in a `when` used as a value, where a bare `-> count = 1` doesn't compile.
+and an assignment or a loop in a `when` used as a value, where a bare `-> count = 1` doesn't compile. They also stay when
+the next entry's condition starts with a lambda, which would otherwise become an argument of the body's call.
 
 ### `loopBraces`
 
@@ -544,7 +555,8 @@ function body, a `return` value, a value argument or inside parentheses. An `if`
 
 When an `else` follows and the inner chain doesn't end in an `else`, the braces stay, because that `else` would attach
 to the inner `if`: `if (p) if (a) x() else { if (b) y() } else z()`. They also stay when the inner `if` contains `<` or
-`>` and a `,` or `->` follows, where the result could read as type arguments.
+`>` and a `,` or `->` follows, where the result could read as type arguments, and when the next statement starts with a
+lambda, which would otherwise become an argument of the call the chain ends with.
 
 An inner chain without a final `else` keeps its braces where its value becomes the result of a lambda or a script.
 Kotlin treats such a chain as a statement there, so the value would change: `run { if (a) 1 else { if (b) 2 } }` returns
