@@ -62,7 +62,8 @@ separate from that training set.
 - the `corpus` check and the syntax tree comparison on a pinned commit of kotlinx.coroutines
 - `./gradlew build`, which includes the check that this repository is formatted, and the IDE plugin's tests and build,
   with the executables of all platforms bundled
-- the Gradle plugin's tests on macOS and Windows as well
+- the Gradle plugin's tests on Apple silicon and Windows as well. The Rust tests for Apple silicon run in that job too,
+  and its executable is built on an Intel Mac, so no other job waits for one of GitHub's scarce Apple silicon machines
 
 It pins the Rust version in `RUSTUP_TOOLCHAIN`. `verifyPlugin` doesn't run in CI.
 

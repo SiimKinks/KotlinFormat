@@ -37,8 +37,10 @@ jobs:
           - platform: macos-x64
             os: macos-15-intel
             target: x86_64-apple-darwin
+          # Built on an Intel Mac, because GitHub often has no Apple silicon machine free and every plugin job needs this
+          # executable. The `gradle-plugin` job runs the tests on Apple silicon.
           - platform: macos-arm64
-            os: macos-latest
+            os: macos-15-intel
             target: aarch64-apple-darwin
           - platform: windows-x64
             os: windows-latest
@@ -54,7 +56,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --profile minimal --target "$CARGO_BUILD_TARGET" "$RUSTUP_TOOLCHAIN"
-      - run: cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
+      - if: matrix.platform != 'macos-arm64'
+        run: cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
       - run: cargo build --release --locked --manifest-path rust/Cargo.toml
       - name: Collect the executable
         run: |
@@ -128,12 +131,16 @@ jobs:
       - run: ./gradlew build -Pkotlinformat.binaries=binaries
 
   gradle-plugin:
-    name: Gradle plugin (${{ matrix.os }})
+    name: Gradle plugin (${{ matrix.platform }})
     needs: rust
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - platform: macos-arm64
+            os: macos-latest
+          - platform: windows-x64
+            os: windows-latest
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -151,6 +158,10 @@ jobs:
             25
           cache: gradle
       - run: ./gradlew :gradle-plugin:test -Pkotlinformat.binaries=binaries
+      - if: ${{ !cancelled() && matrix.platform == 'macos-arm64' }}
+        run: |
+          rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+          cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
 
   intellij-plugin:
     name: IntelliJ plugin
