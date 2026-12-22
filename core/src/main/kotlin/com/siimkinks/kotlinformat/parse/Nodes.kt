@@ -5,8 +5,10 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiComment
 import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtBinaryExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
 /** All comments under this node, including leaf comments that `PsiTreeUtil.collectElements` skips. */
@@ -87,6 +89,15 @@ internal fun ASTNode.compactText(): String {
   }
   visit(this)
   return text.toString()
+}
+
+/** Two or more infix function calls in a row, as in `SELECT FROM BOOK LIMIT 10`, unless all of them are `to`. */
+internal fun KtExpression?.isInfixChain(): Boolean {
+  val operators = generateSequence(this as? KtBinaryExpression) { it.left as? KtBinaryExpression }
+    .takeWhile { it.operationToken == KtTokens.IDENTIFIER }
+    .map { it.operationReference.getReferencedName() }
+    .toList()
+  return operators.size > 1 && operators.any { it != "to" }
 }
 
 internal fun ASTNode.rawStringTrim(): String? {

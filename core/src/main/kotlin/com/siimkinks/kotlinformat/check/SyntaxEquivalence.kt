@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.check
 
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.layout.kdocContent
+import com.siimkinks.kotlinformat.parse.isInfixChain
 import com.siimkinks.kotlinformat.parse.rawStringTrim
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.com.intellij.lang.ASTNode
@@ -12,6 +13,7 @@ import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 
 /**
  * Compares two parse trees with whitespace ignored. Comparing tree structure rather than tokens matters in Kotlin,
@@ -47,6 +49,7 @@ internal object SyntaxEquivalence {
       }
       val type = node.elementType
       val braced = node.bracedBranchStatement()
+      val infixParentheses = (node.psi as? KtParenthesizedExpression)?.expression.isInfixChain()
       val chainComments = node.ifChainComments()
       if (chainComments.isNotEmpty()) {
         pooled += chainComments
@@ -59,6 +62,10 @@ internal object SyntaxEquivalence {
         pooled.isNotEmpty() &&
             chainComments.isEmpty() &&
             node in pooled -> emptyList()
+        infixParentheses -> node
+          .childNodes()
+          .filterNot { it.elementType in parentheses }
+          .toList()
         braced != null -> node
           .childNodes()
           .filter(ASTNode::isCommentNextToAnnotation)
@@ -252,6 +259,8 @@ private fun ASTNode.isTrailingComma(): Boolean {
       next.elementType in listClosers ||
       next.elementType == KtTokens.SEMICOLON
 }
+
+private val parentheses = setOf(KtTokens.LPAR, KtTokens.RPAR)
 
 private val braces = setOf(KtTokens.LBRACE, KtTokens.RBRACE)
 

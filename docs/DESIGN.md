@@ -16,11 +16,12 @@ reference for what the formatter does and why. Change it in the same commit as a
 - Formatting never changes meaning. Line breaks only go where Kotlin allows them: breaking before `.`, `?.`, `?:`,
   `&&` and `||` is safe, while breaking after `return`, before a binary operator such as `+`, or before a trailing
   lambda changes meaning.
-- Layout changes only whitespace outside string literals, with one exception: an `if` that doesn't fit on one line, or a
-  statement `if` wider than 65 characters, gets braces around every branch. Braces already in the input stay, so a
-  braced branch is laid out as a block even when it would fit. Braces that layout adds count as if the input had them,
-  so the output is a fixed point and is the same as for the input with those braces. Inside a raw string, layout changes
-  only indentation that `.trimIndent()` or `.trimMargin()` removes, so the string's value stays the same (see
+- Layout changes only whitespace outside string literals, with two exceptions: an `if` that doesn't fit on one line, or
+  a statement `if` wider than 65 characters, gets braces around every branch, and a chain of infix calls that breaks
+  outside brackets gets parentheses around it (see [Infix calls](#infix-calls)). Braces already in the input stay, so a
+  braced branch is laid out as a block even when it would fit. Braces and parentheses that layout adds count as if the
+  input had them, so the output is a fixed point and is the same as for the input with them. Inside a raw string, layout
+  changes only indentation that `.trimIndent()` or `.trimMargin()` removes, so the string's value stays the same (see
   [Strings](#strings)).
 
 ## Pipeline
@@ -38,10 +39,10 @@ reference for what the formatter does and why. Change it in the same commit as a
    whitespace, and make no edits on their own output.
 3. **Lay out** by converting the tree into a Wadler/Oppen-style document of text, groups, indents and possible line
    breaks, then printing it within the line width. The original whitespace is ignored. Whether an `if` gets braces is
-   only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a
-   property gets blank lines around it. So when printing adds braces, the output is laid out again, until a pass adds
-   none. The same happens when printing moves a KDoc that followed code on its line to a line of its own, because
-   only a KDoc that starts its line is laid out.
+   only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a property
+   gets blank lines around it. So when printing adds braces, or parentheses around a chain of infix calls, the output is
+   laid out again, until a pass adds none. The same happens when printing moves a KDoc that followed code on its line to
+   a line of its own, because only a KDoc that starts its line is laid out.
 4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace. When
    layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
    compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
@@ -49,11 +50,12 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 ### Safety checks
 
-- A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The
-  tree comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a
-  single-statement `{ … }` `if` branch as equal to the bare statement, so the braces layout adds are the only token
-  change it accepts. A `//` comment next to an annotation may also move, but its text must stay the same. A raw string
-  that is the receiver of `.trimIndent()` or `.trimMargin()` is compared by the value that call returns.
+- A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The tree
+  comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a single-statement
+  `{ … }` `if` branch as equal to the bare statement, and a chain of infix calls in parentheses as equal to the bare
+  chain, so the braces and parentheses layout adds are the only token changes it accepts. A `//` comment next to an
+  annotation may also move, but its text must stay the same. A raw string that is the receiver of `.trimIndent()` or
+  `.trimMargin()` is compared by the value that call returns.
 - Output that doesn't parse fails formatting with `InvalidOutput`. Its message says that the formatter produced invalid
   output for the file, which is left unchanged, and gives the position in the formatted output. Only `SyntaxError`
   means that the input doesn't parse, and only its position refers to the input.
@@ -571,6 +573,8 @@ The rule leaves parentheses alone where removing them could change how the code 
   with `fun`, which would start a function declaration there, unless it is a whole anonymous function.
 - Content that starts with an annotation or a label, as in `(@Suppress("UNCHECKED_CAST") x as List<String>)`, so it
   stays clear what they apply to.
+- A chain of two or more [infix calls](#infix-calls). Its parentheses are what lets each call start a line, so they
+  stay, also when the chain is short enough for one line.
 - An assignment. Inside parentheses it doesn't compile, and without them it would either compile or, as an argument,
   become a named one: `log((total = 2))` would become `log(total = 2)`.
 - A statement that starts with a soft or modifier keyword used as a name, next to a declaration or a `try` it would
@@ -1818,15 +1822,24 @@ check(
 
 ### Binary operators
 
-Arithmetic, infix calls, `in`, comparisons and equality stay on one line when they fit. Otherwise the line breaks after
-every operator of the same precedence, and the operands that follow go at the continuation indent, as with `&&` and
-`||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A first operand
-that spans lines is indented one extra level, so its links or block body sit deeper than the operands that follow. Mixed
-precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`. Ranges are
-written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable as operands
-(`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`), the spelling
-of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is:
-`21 /* tasks */ .. 20 + cores`.
+Arithmetic, a single infix call, `in`, comparisons and equality stay on one line when they fit. Otherwise the line
+breaks after every operator of the same precedence, and the operands that follow go at the continuation indent, as with
+`&&` and `||`. Kotlin ends a statement at a line break before most of these operators, so they always end a line. A
+first operand that spans lines is indented one extra level, so its links or block body sit deeper than the operands that
+follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
+Ranges are written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable as
+operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`), the
+spelling of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is: `21 /* tasks */ ..
+20 + cores`.
+
+A `+` that joins two or more string literals with spaces in them breaks when it is wider than 65 characters, even when
+it fits, since each literal is a piece of text written to have its own line. A literal without spaces, such as the
+`"\n"` that ends a message, doesn't count.
+
+```kotlin
+val message = "Mutex.onLock deprecated without replacement. " +
+    "For additional details please refer to #2794"
+```
 
 A comment before `&&` or `||` moves after it, since the line breaks after the operator, so a comment on its own line
 still sits above the operand it explains.
@@ -1926,6 +1939,53 @@ val inputs = fixture
       .toSet() -
     originalInputs.toSet()
 ```
+
+### Infix calls
+
+Two or more infix function calls in a row are a chain, like the calls of a query DSL:
+`SELECT FROM BOOK WHERE (…) LIMIT 10`. A chain stays on one line when it fits and is at most 65 characters wide.
+Otherwise every call starts its own line with the function's name, at the continuation indent under the first operand,
+so the names read down like clauses. A chain with an operand that always spans lines breaks as well.
+
+Kotlin only continues an expression on a line that starts with a name inside `(…)` or `[…]`. A chain that breaks
+anywhere else gets parentheses: `(` ends its line, the chain goes one indent deeper, and `)` starts the line after it.
+Parentheses already in the input stay, and open the same way when the chain breaks. Links after them line up with the
+`)`, as after any receiver in parentheses. A chain that is an argument needs none, because the call's own parentheses
+allow the line breaks.
+
+```kotlin
+fun find(id: Long) = SELECT FROM TODO_LIST WHERE (TODO_LIST.ID IS id)
+
+fun itemsFor(listId: Long) = (
+  SELECT
+      FROM TODO_ITEM
+      WHERE (TODO_ITEM.LIST IS listId)
+      ORDER_BY arrayOf(TODO_ITEM.COMPLETED.ASC(), TODO_ITEM.TITLE.ASC())
+)
+
+val authors: List<Author> = (
+  SELECT
+      FROM AUTHOR
+      WHERE ((AUTHOR.FIRST_NAME LIKE "Foo%") AND (AUTHOR.LAST_NAME IS_NOT "Bar"))
+      LIMIT 10
+)
+.execute()
+
+val flags = (
+  (permissionsMask shl PERMISSION_SHIFT_BITS)
+      or (visibilityMask shl VISIBILITY_SHIFT_BITS)
+      or ownerFlagsForCurrentUser
+)
+```
+
+The rule goes by structure, not by names, so it holds for bit operations as well as for queries. These keep the layout
+of [binary operators](#binary-operators) instead:
+
+- A single infix call, and a chain made only of `to`.
+- A chain with an operand that is a lambda, or a call with a trailing lambda, that spans lines. The next call follows
+  its `}`, as in `} and whenCreating(1) {`.
+- A chain outside brackets where a `(` before it would join what precedes it: after an annotation, and after a class
+  without a body, where it would start the primary constructor.
 
 ### If
 

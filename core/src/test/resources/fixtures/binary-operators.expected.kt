@@ -27,9 +27,11 @@ class BinaryOperators {
         paddingTop +
         paddingBottom +
         marginTop
-    val flags = (permissionsMask shl PERMISSION_SHIFT_BITS) or
-        (visibilityMask shl VISIBILITY_SHIFT_BITS) or
-        ownerFlagsForCurrentUser
+    val flags = (
+      (permissionsMask shl PERMISSION_SHIFT_BITS)
+          or (visibilityMask shl VISIBILITY_SHIFT_BITS)
+          or ownerFlagsForCurrentUser
+    )
     val visibleRange = layoutInfo.firstVisibleItemIndex.coerceAtLeast(0) until
         layoutInfo.lastVisibleItemIndex.coerceAtMost(items.lastIndex)
     val allowed = request.headers["X-Requested-Role"]?.lowercase() in

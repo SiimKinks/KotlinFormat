@@ -602,6 +602,7 @@ internal fun DocBuilder.initializer(node: ASTNode): Doc {
         node.psi is KtTryExpression ||
         node.isElvis() ||
         node.precedence() != null ||
+        node.isParenthesizedInfixChain() ||
         expression.containsHardBreak() -> concat(text(" "), expression)
     else -> group(indent(config.continuationIndent, line, expression))
   }

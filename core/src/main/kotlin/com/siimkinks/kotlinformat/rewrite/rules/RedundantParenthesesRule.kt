@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.parse.elementsOfType
+import com.siimkinks.kotlinformat.parse.isInfixChain
 import com.siimkinks.kotlinformat.parse.leaves
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
@@ -152,6 +153,7 @@ internal object RedundantParenthesesRule : Rule {
   private fun KtParenthesizedExpression.isRedundant(
     content: KtExpression
   ): Boolean {
+    if (content.isInfixChain()) return false
     val position = position() ?: return false
     val leftEdge = content.leftEdge()
     val plain =
