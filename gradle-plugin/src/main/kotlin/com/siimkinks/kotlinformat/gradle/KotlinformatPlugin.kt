@@ -9,13 +9,19 @@ import java.io.File
  * Adds `kotlinformat`, which formats every Kotlin file under the project directory, and `kotlinformatCheck`, which
  * fails when one of them is not formatted. `check` depends on `kotlinformatCheck`. Apply it to the root project.
  *
- * The formatter comes from the `kotlinformat` configuration. Unless the build declares a dependency there, it is the
- * version the project's `.kotlinformat` file requires, or else the version of this plugin.
+ * Set the Gradle property `kotlinformat.executable` to run a local command. Otherwise the formatter comes from the
+ * `kotlinformat` configuration. Unless the build declares a dependency there, it is the version the project's
+ * `.kotlinformat` file requires, or else the version of this plugin.
  */
 public abstract class KotlinformatPlugin : Plugin<Project> {
   override fun apply(project: Project) {
     project.pluginManager.apply(LifecycleBasePlugin::class.java)
     val directory = project.projectDir
+    val executable = project
+      .providers
+      .gradleProperty("kotlinformat.executable")
+      .orNull
+      ?.let(project::file)
     val configFile = findConfigFile(directory)
     val version = project.formatterVersion(configFile)
     val formatter = project.configurations.create("kotlinformat") { configuration ->
@@ -45,7 +51,10 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
       task.sources.from(sources)
       task.configFiles.from(configFiles)
       if (configFile != null) task.configFiles.from(configFile)
-      task.formatterClasspath.from(formatter)
+      when (executable) {
+        null -> task.formatterClasspath.from(formatter)
+        else -> task.executable.set(executable)
+      }
     }
 
     val tasks = project.tasks
@@ -53,7 +62,7 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
       task.group = "formatting"
       task.description = "Formats every Kotlin file under the project directory."
       configure(task)
-      task.dependsOn(formatter)
+      if (executable == null) task.dependsOn(formatter)
       task.onlyIf("there are Kotlin files") { !(it as KotlinformatTask).sources.isEmpty }
     }
     val check = tasks.register("kotlinformatCheck", KotlinformatCheckTask::class.java) { task ->

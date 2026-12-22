@@ -10,9 +10,11 @@ import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Destroys
 import org.gradle.api.tasks.IgnoreEmptyDirectories
+import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.LocalState
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
@@ -31,6 +33,9 @@ public interface FormatterTask {
 
   /** The `.kotlinformat` files that can apply to the sources. */
   public val configFiles: ConfigurableFileCollection
+
+  /** An executable to run instead of resolving the command-line jar. */
+  public val executable: RegularFileProperty
 
   /** The formatter's command-line jar and its dependencies. */
   public val formatterClasspath: ConfigurableFileCollection
@@ -53,6 +58,9 @@ public abstract class KotlinformatTask : DefaultTask(), FormatterTask {
 
   @get:Internal
   abstract override val configFiles: ConfigurableFileCollection
+
+  @get:Internal
+  abstract override val executable: RegularFileProperty
 
   @get:Internal
   abstract override val formatterClasspath: ConfigurableFileCollection
@@ -86,6 +94,11 @@ public abstract class KotlinformatCheckTask : DefaultTask(), FormatterTask {
   @get:InputFiles
   @get:PathSensitive(PathSensitivity.RELATIVE)
   abstract override val configFiles: ConfigurableFileCollection
+
+  @get:Optional
+  @get:InputFile
+  @get:PathSensitive(PathSensitivity.NONE)
+  abstract override val executable: RegularFileProperty
 
   @get:Classpath
   abstract override val formatterClasspath: ConfigurableFileCollection
@@ -148,31 +161,43 @@ private fun ExecOperations.runFormatter(
 ): FormatterResult {
   val out = ByteArrayOutputStream()
   val err = ByteArrayOutputStream()
-  val result = javaexec { spec ->
-    spec.classpath(task.formatterClasspath)
-    spec.mainClass.set("com.siimkinks.kotlinformat.cli.MainKt")
-    spec.workingDir = task
-      .directory
+  val arguments = listOf(
+    "--cache-dir",
+    task.cacheDirectory
       .get()
       .asFile
-    spec.jvmArgs(
-      "-XX:TieredStopAtLevel=1",
-      "-Dfile.encoding=UTF-8",
-      "-Dstdout.encoding=UTF-8",
-      "-Dstderr.encoding=UTF-8"
-    )
-    spec.args(
-      "--cache-dir",
-      task.cacheDirectory
-        .get()
-        .asFile
-        .path,
-      *options,
-      "."
-    )
-    spec.standardOutput = out
-    spec.errorOutput = err
-    spec.isIgnoreExitValue = true
+      .path,
+    *options,
+    "."
+  )
+  val directory = task
+    .directory
+    .get()
+    .asFile
+  val result = when (val executable = task.executable.asFile.orNull) {
+    null -> javaexec { spec ->
+      spec.classpath(task.formatterClasspath)
+      spec.mainClass.set("com.siimkinks.kotlinformat.cli.MainKt")
+      spec.jvmArgs(
+        "-XX:TieredStopAtLevel=1",
+        "-Dfile.encoding=UTF-8",
+        "-Dstdout.encoding=UTF-8",
+        "-Dstderr.encoding=UTF-8"
+      )
+      spec.workingDir = directory
+      spec.args(arguments)
+      spec.standardOutput = out
+      spec.errorOutput = err
+      spec.isIgnoreExitValue = true
+    }
+    else -> exec { spec ->
+      spec.executable(executable)
+      spec.workingDir = directory
+      spec.args(arguments)
+      spec.standardOutput = out
+      spec.errorOutput = err
+      spec.isIgnoreExitValue = true
+    }
   }
   return FormatterResult(
     exitCode = result.exitValue,

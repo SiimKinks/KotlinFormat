@@ -123,3 +123,11 @@ class BlockCommentMembers {
     */
   val value = 1
 }
+
+class CommentAfterLastComma(
+  val first: Int,
+  val second: Int, // Stays when the comma goes.
+)
+
+fun blockCommentAfterLastComma(first: Int, second: Int, /* Stays too. */
+) {}

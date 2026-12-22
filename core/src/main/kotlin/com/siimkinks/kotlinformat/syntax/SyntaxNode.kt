@@ -245,3 +245,13 @@ internal fun unquoteIdentifier(quoted: String): String = when {
       quoted.endsWith('`') -> quoted.substring(1, quoted.length - 1)
   else -> quoted
 }
+
+internal fun KtExpression.unwrapped(): KtExpression = when (this) {
+  is KtLabeledExpression -> baseExpression
+    ?.unwrapped()
+    ?: this
+  is KtAnnotatedExpression -> baseExpression
+    ?.unwrapped()
+    ?: this
+  else -> this
+}

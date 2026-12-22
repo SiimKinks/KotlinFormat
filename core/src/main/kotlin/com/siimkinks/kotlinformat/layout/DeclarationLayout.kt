@@ -502,7 +502,7 @@ private fun DocBuilder.contextParameters(
   isItem = { it is KtParameter || it is KtContextReceiver },
   item = { item ->
     when (item) {
-      is KtParameter -> parameter(item)
+      is KtParameter -> listParameter(item)
       else -> contextReceiver(item)
     }
   },
@@ -659,7 +659,7 @@ internal fun DocBuilder.parameters(node: SyntaxNode): Doc {
   return commaList(
     node = node,
     isItem = { it is KtParameter },
-    item = ::parameter,
+    item = ::listParameter,
     forceBreak = parameters.size >= 2 &&
         parameters.any {
           (it as KtParameter).declaresSomething()
@@ -689,6 +689,26 @@ internal fun DocBuilder.parameter(node: SyntaxNode): Doc = supportedOr({ verbati
     node = node,
     annotationsOnOwnLine = false
   )
+}
+
+private fun DocBuilder.listParameter(node: SyntaxNode): Doc {
+  val children = node
+    .childList()
+    .dropLastWhile { it.isWhitespace || it.isComment }
+  return supportedOr(
+    {
+      verbatim(
+        node = node,
+        text = children.joinToString("", transform = SyntaxNode::text)
+      )
+    }
+  ) {
+    declaration(
+      node = node,
+      annotationsOnOwnLine = false,
+      children = children
+    )
+  }
 }
 
 /**
@@ -816,7 +836,7 @@ private fun DocBuilder.typeElement(node: SyntaxNode): Doc {
       child is KtParameterList -> commaList(
         node = child,
         isItem = { it is KtParameter },
-        item = ::parameter,
+        item = ::listParameter,
         forceBreak = false,
         id = null,
         lastResort = node.parent?.parent is KtFunctionType ||

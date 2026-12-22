@@ -68,9 +68,11 @@ internal fun DocBuilder.comment(node: SyntaxNode): Doc {
   return Doc.AtLineIndent(Doc.Concat(parts))
 }
 
-internal fun DocBuilder.verbatim(node: SyntaxNode): Doc {
+internal fun DocBuilder.verbatim(
+  node: SyntaxNode,
+  text: String = node.text.trimEnd()
+): Doc {
   val start = node.startOffset
-  val text = node.text.trimEnd()
   addFallback(
     Fallback(
       start = when {

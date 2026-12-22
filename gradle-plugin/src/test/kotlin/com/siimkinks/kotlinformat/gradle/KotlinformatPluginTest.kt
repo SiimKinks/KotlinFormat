@@ -5,6 +5,7 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedClass
 import org.junit.jupiter.params.provider.ValueSource
@@ -319,6 +320,45 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
     assertThat(error.substringAfterLast('/'))
       .isEqualTo(".kotlinformat:1: `indent` must be a positive number, not `none`")
+  }
+
+  @Test
+  @EnabledIfSystemProperty(
+    named = "kotlinformat.testExecutable",
+    matches = ".+"
+  )
+  fun `an executable can format and check without resolving a jar`() {
+    val executable = "-Pkotlinformat.executable=" + System.getProperty("kotlinformat.testExecutable")
+    val unsupported = "fun example() = ⊛future()\n"
+    write(
+      path = "build.gradle",
+      text = PLUGIN
+    )
+    write(
+      path = "A.kt",
+      text = unsupported
+    )
+    write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+    val check = runner(executable, "kotlinformatCheck")
+      .buildAndFail()
+    val format = runner(executable, "kotlinformat")
+      .build()
+    val verified = runner(executable, "kotlinformatCheck")
+      .build()
+    assertThat(
+      listOf(check, format, verified)
+            .map { result ->
+              result
+                .output
+                .lines()
+                .count { "A.kt:" in it && "warning:" in it }
+            } +
+          listOf(read("A.kt"), read("B.kt"))
+    )
+    .isEqualTo(listOf(1, 1, 1, unsupported, FORMATTED))
   }
 
   @Test

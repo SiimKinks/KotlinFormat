@@ -89,18 +89,19 @@ in the chain and condition on its own line.
 
 ## Requirements
 
-- Command line: JDK 21 or newer. The native executable needs no JDK.
+- Building the Rust command requires a current stable Rust toolchain with Cargo. Running it needs no JDK.
+- The JVM command requires JDK 21 or newer.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
 - IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
-- Building the native executable: Oracle GraalVM for JDK 25, which Gradle downloads when it doesn't find one.
+- Building the GraalVM executable: Oracle GraalVM for JDK 25, which Gradle downloads when it doesn't find one.
 
 ## Quick start
 
 ```sh
 git clone https://github.com/SiimKinks/kotlinformat.git
 cd kotlinformat
-./gradlew :cli:installDist
-export PATH="$PWD/cli/build/install/kotlinformat/bin:$PATH"
+cargo build --manifest-path rust/Cargo.toml --release --locked
+export PATH="$PWD/rust/target/release:$PATH"
 
 kotlinformat --check path/to/project/
 ```
@@ -131,9 +132,21 @@ Files that an earlier run found formatted are skipped: the command remembers the
 (`~/Library/Caches/kotlinformat`, `~/.cache/kotlinformat` or `%LOCALAPPDATA%\kotlinformat`). `--cache-dir <dir>` puts
 the cache elsewhere, and `--no-cache` turns it off. The cache never changes what a run reports or writes.
 
-### Native executable
+### Rust executable
 
-The command also builds as a native executable. It starts in about 20 ms instead of 0.6 s and checks a codebase about
+The quick start builds a standalone Rust formatter for the host system. It includes an independent Kotlin parser.
+Use `--check` to review the files it would change. The Rust and JVM commands share the same configuration and
+fixture suite. They can report different syntax diagnostics.
+
+The Gradle and IntelliJ plugins still default to the JVM command. To use the Rust build with the Gradle plugin,
+pass `-Pkotlinformat.executable=/absolute/path/to/kotlinformat` or set `kotlinformat.executable` in your local
+Gradle properties. The plugin then skips resolution of the formatter jars. For IntelliJ IDEA and Android Studio,
+set **Executable** to the same file.
+
+### JVM and GraalVM commands
+
+Build the JVM reference command with `./gradlew :cli:installDist`. It lives at
+`cli/build/install/kotlinformat/bin/kotlinformat`. The JVM command also builds as a native executable. It starts in about 20 ms instead of 0.6 s and checks a codebase about
 three times as fast, with the same output:
 
 ```sh
@@ -206,7 +219,8 @@ whose syntax the formatter can't read yet is left unchanged with a warning, and 
 fail because of it. The warning names the Kotlin version the formatter reads. A plain syntax error gets the same
 warning, since the formatter can't tell the two apart, and the compiler reports it anyway.
 
-With Gradle you can also give the formatter a newer Kotlin parser without waiting for a release:
+The Rust parser ships inside the executable. New grammar requires a new executable. For the JVM command,
+Gradle can also supply a newer Kotlin parser without waiting for a release.
 
 ```kotlin
 dependencies {

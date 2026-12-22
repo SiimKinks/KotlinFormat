@@ -204,3 +204,11 @@ class Nested {
     SECOND(2)
   }
 }
+
+enum class CommaThenModifier {
+  FIRST {
+    override fun next() = FIRST
+  };
+
+  abstract fun next(): CommaThenModifier
+}

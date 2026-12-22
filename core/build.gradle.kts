@@ -19,6 +19,20 @@ tasks.test {
   }
 }
 
+tasks.register<JavaExec>("compilerTrees") {
+  description = "Prints the compiler's syntax trees: ./gradlew -q :core:compilerTrees -Pcorpus=<dir>"
+  group = "verification"
+  mainClass = "com.siimkinks.kotlinformat.syntax.CompilerTreesKt"
+  classpath = sourceSets.test.get().runtimeClasspath
+  args(
+    rootProject.file(
+      providers
+        .gradleProperty("corpus")
+        .getOrElse("core/src/test/resources/fixtures")
+    )
+  )
+}
+
 tasks.register<Test>("corpusTest") {
   description = "Formats an external corpus: ./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]"
   group = "verification"

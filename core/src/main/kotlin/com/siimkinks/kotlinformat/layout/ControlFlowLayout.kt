@@ -23,6 +23,7 @@ import com.siimkinks.kotlinformat.syntax.KtWhileExpression
 import com.siimkinks.kotlinformat.syntax.SyntaxNode
 import com.siimkinks.kotlinformat.syntax.child
 import com.siimkinks.kotlinformat.syntax.children
+import com.siimkinks.kotlinformat.syntax.unwrapped
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
@@ -559,6 +560,9 @@ private fun DocBuilder.branch(
   if (expression is KtBlockExpression) {
     if (commented) throw Unsupported()
     return block(expression)
+  }
+  if (expression.unwrapped() is KtBlockExpression) {
+    throw Unsupported()
   }
   addBraceGroup(id)
   val doc = element(expression)

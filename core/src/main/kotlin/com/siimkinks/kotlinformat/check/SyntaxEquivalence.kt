@@ -2,6 +2,7 @@ package com.siimkinks.kotlinformat.check
 
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.layout.kdocContent
+import com.siimkinks.kotlinformat.layout.trailingComments
 import com.siimkinks.kotlinformat.parse.isInfixChain
 import com.siimkinks.kotlinformat.parse.rawStringTrim
 import com.siimkinks.kotlinformat.syntax.KtAnnotationEntry
@@ -101,8 +102,10 @@ internal object SyntaxEquivalence {
           result += "$type("
           val visited = mutableListOf<Any>()
           val deferred = mutableListOf<SyntaxNode>()
+          val trailing = node.trailingComments()
           for (child in node.children()) {
             when {
+              child in trailing -> continue
               child.isCommentBeforeLogicalOperator() -> deferred += child
               else -> visited += child
             }
@@ -111,6 +114,7 @@ internal object SyntaxEquivalence {
             }
           }
           visited += ")"
+          visited.addAll(trailing)
           visited
         }
       }

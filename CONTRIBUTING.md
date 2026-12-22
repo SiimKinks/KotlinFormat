@@ -15,6 +15,39 @@ KotlinFormat builds with the Gradle wrapper on a JDK 21 toolchain.
 - `./gradlew -p intellij-plugin buildPlugin` builds the IDE plugin. `intellij-plugin` is a Gradle build of its own
   that includes this one, so `./gradlew build` never downloads an IDE.
 
+## Rust command
+
+Use a current stable Rust toolchain. The following commands run from the repository root.
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml
+cargo test --locked --manifest-path rust/Cargo.toml
+./gradlew build -Pkotlinformat.testExecutable=rust/target/release/kotlinformat
+```
+
+For a profile-guided build on Unix, install `rustup component add llvm-tools` and run
+`rust/verification/profile.sh`. It trains on this repository and its fixtures and produces
+`rust/target/pgo/release/kotlinformat`. Keep benchmark inputs separate from that training set.
+
+The Gradle property above enables two additional TestKit runs against the executable. On Windows append `.exe`.
+The IDE plugin accepts the same binary through its Executable setting.
+
+To compare the Rust parser's syntax trees with the pinned JetBrains parser's, run the following in a shell with
+pipeline failure propagation. Set `src` to the absolute path of another directory of Kotlin sources to compare a
+larger corpus.
+
+```sh
+set -o pipefail
+src=$PWD/core/src/test/resources/fixtures
+./gradlew -q :core:compilerTrees -Pcorpus="$src" |
+  cargo run --quiet --locked --manifest-path rust/Cargo.toml --example compare_trees -- "$src"
+```
+
+To compare output against an existing reference directory with the same relative paths, run
+`cargo run --release --locked --manifest-path rust/Cargo.toml --example cmp -- INPUT EXPECTED 120`.
+Both directories should contain only the Kotlin files under test. The comparison uses the default options at
+the given width. Pass the expected directory twice to check idempotence.
+
 ## Modules
 
 | Module | Artifact | Contents |

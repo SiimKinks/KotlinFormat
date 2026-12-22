@@ -49,6 +49,17 @@ gradlePlugin {
 }
 
 tasks.test {
+  providers
+    .gradleProperty("kotlinformat.testExecutable")
+    .orNull
+    ?.let { path ->
+      val executable = rootProject.file(path)
+      inputs.file(executable)
+      systemProperty(
+        "kotlinformat.testExecutable",
+        executable.absolutePath
+      )
+    }
   val classpath = formatter.incoming.files
   inputs
     .files(classpath)

@@ -137,3 +137,12 @@ enum class CommentBeforeComma {
 class Nested {
   enum class Inner(val a: Int) : Marker, Other by delegate { FIRST(1), SECOND(2) }
 }
+
+enum class CommaThenModifier {
+  FIRST {
+    override fun next() = FIRST
+  },
+  ;
+
+  abstract fun next(): CommaThenModifier
+}

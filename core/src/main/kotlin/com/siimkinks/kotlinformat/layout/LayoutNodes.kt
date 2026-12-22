@@ -10,6 +10,7 @@ import com.siimkinks.kotlinformat.syntax.KtDeclaration
 import com.siimkinks.kotlinformat.syntax.KtDestructuringDeclaration
 import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
 import com.siimkinks.kotlinformat.syntax.KtNamedFunction
+import com.siimkinks.kotlinformat.syntax.KtParameter
 import com.siimkinks.kotlinformat.syntax.KtPostfixExpression
 import com.siimkinks.kotlinformat.syntax.KtProperty
 import com.siimkinks.kotlinformat.syntax.KtPropertyAccessor
@@ -280,6 +281,13 @@ internal val SyntaxNode.isInlineComment get() =
     '\n' !in text &&
     !hasLineBreakBefore &&
     !hasLineBreakAfter
+
+internal fun SyntaxNode.trailingComments(): List<SyntaxNode> = when (this) {
+  is KtParameter -> childList()
+    .takeLastWhile { it.isWhitespace || it.isComment }
+    .filter(SyntaxNode::isComment)
+  else -> emptyList()
+}
 
 internal val SyntaxNode.leadsItem get() =
     elementType == KtTokens.BLOCK_COMMENT &&

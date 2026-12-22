@@ -10,6 +10,7 @@ import com.siimkinks.kotlinformat.syntax.SyntaxNode
 import com.siimkinks.kotlinformat.syntax.WhiteSpace
 import com.siimkinks.kotlinformat.syntax.children
 import com.siimkinks.kotlinformat.syntax.nextLeaf
+import com.siimkinks.kotlinformat.syntax.unwrapped
 import org.jetbrains.kotlin.KtNodeTypes
 import org.jetbrains.kotlin.lexer.KtTokens
 
@@ -26,7 +27,7 @@ internal object LoopBracesRule : Rule {
     val container = this
       .findChildByType(KtNodeTypes.BODY)
       ?: return false
-    return body !is KtBlockExpression &&
+    return body.unwrapped() !is KtBlockExpression &&
         (children() + container.children()).none { it is Comment }
   }
 

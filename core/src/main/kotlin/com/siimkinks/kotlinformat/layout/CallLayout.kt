@@ -299,7 +299,9 @@ internal fun DocBuilder.commaList(
   ) {
     return verbatim(node)
   }
-  val inner = children.subList(1, children.size - 1)
+  val inner = children
+    .subList(1, children.size - 1)
+    .flatMap { listOf(it) + it.trailingComments() }
   var structureSize = 0
   for (index in inner.indices) {
     val child = inner[index]
@@ -372,7 +374,8 @@ internal fun DocBuilder.commaList(
         parts += concat(text(" "), comment(child))
         if (
           child.elementType == KtTokens.EOL_COMMENT ||
-          child.hasLineBreakAfter
+          child.hasLineBreakAfter ||
+          (child.nextSibling == null && child.parent?.hasLineBreakAfter == true)
         ) {
           needsNewline = true
           breaks = true

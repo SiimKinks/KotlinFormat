@@ -45,6 +45,27 @@ reference for what the formatter does and why. Change it in the same commit as a
    compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
    out again, and when that prints the same text, its tree is the one compared.
 
+### Rust implementation
+
+The standalone command in `rust/` follows this pipeline. Its lexer preserves UTF-8 byte ranges, including comments
+and whitespace. Its recursive descent parser records the start and end of each grammatical construct, then builds
+a flat tree in preorder. Each node stores its parent, subtree end and sibling information. An index links nodes of the same kind
+in source order so rules can visit only the kinds they need. The parser checks that
+the token ranges cover the input in order. Script mode adds a script body. The layout builder and printer allocate
+documents in a per-worker arena, reset on each layout pass.
+
+The Rust grammar targets Kotlin 2.5.0 and has no compiler or ktrs runtime dependency. A compiler upgrade requires
+checking the lexer, grammar and tree accessors. `rust/examples/compare_trees.rs` compares every node's kind and
+source range with the compiler's tree, comments included. It leaves out string contents, empty nodes and the trailing
+comments of parameters, which the Rust tree keeps next to the parameter. The fixture and corpus checks compare
+complete output and idempotence separately.
+
+The CLI reports input syntax failures as warnings in file mode and errors on stdin. The parser also refuses
+excessive nesting. Failed rewrites, invalid output and non-equivalent trees remain errors. Only unchanged successful
+inputs enter the Rust cache, keyed by executable contents, options, script mode and source. The option
+`-Pkotlinformat.executable=<path>` selects an external command for both Gradle tasks. The check task tracks its
+contents as an input. Without that property, the plugin resolves the JVM command as before.
+
 ### Syntax tree
 
 The compiler's grammar doesn't build a tree itself. It calls a builder: advance one token, open a node, close it as an
@@ -326,7 +347,8 @@ and an assignment or a loop in a `when` used as a value, where a bare `-> count 
 
 Puts braces around every loop body that doesn't have them. A `//` comment at the end of the body's line moves inside
 with it, so it stays on the statement it explains. A comment between the loop's header and its body leaves the loop
-alone.
+alone. So does a body like `l@{ … }`, which is already a block: inside another pair of braces it would be a lambda that
+never runs.
 
 ```kotlin
 for (i in 0 until size) array[i] = other[i]    →    for (i in 0 until size) {
@@ -2218,7 +2240,7 @@ A `try` with a comment between its sections, such as between `}` and `catch`, ha
 
 A loop body is always a block, because [`loopBraces`](#loopbraces) has given every body braces, and a loop repeats work
 that should start its own line. A body that is still bare, with the rule disabled or a comment before it, is copied
-through. An empty body stays `{}`, and a `while` with no body at all stays `while (busy());`. A label is followed by
+through, and so is a labeled or annotated block. The same goes for an `if` with such a block as a branch. An empty body stays `{}`, and a `while` with no body at all stays `while (busy());`. A label is followed by
 one space: `retry@ while (true) {`.
 
 A `for` header or `while` condition that doesn't fit breaks like an `if` condition: inside its parentheses, unless it is
@@ -2375,7 +2397,8 @@ Comments keep their order and their placement relative to code: on their own lin
 its own line inside the body. The text of `//` and `/* */` comments is never changed apart
 from trailing spaces and the indentation of continuation lines. KDoc is laid out (see below). Blank lines before
 comments are capped at one, like all blank lines. A block comment in front of a declaration moves above it; in front of
-a parameter it stays inline.
+a parameter it stays inline. A trailing comma goes before a comment at the end of the last item's line, and removing the
+comma leaves the comment in place.
 
 When every continuation line of a block comment starts with `*`, each is aligned to ` *`. Otherwise the comment keeps
 its shape: every continuation line moves by as much as the indentation of the line the comment starts on changes, also

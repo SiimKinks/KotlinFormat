@@ -1,0 +1,11 @@
+[package]
+name = "kotlinformat"
+version = "1.0.0-SNAPSHOT"
+edition = "2024"
+[dependencies]
+sha2 = "0.10"
+bumpalo = { version = "3", features = ["collections"] }
+[profile.release]
+lto = "fat"
+codegen-units = 1
+[workspace]
