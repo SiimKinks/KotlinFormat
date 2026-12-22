@@ -1,38 +1,37 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.codeLeafAfter
 import com.siimkinks.kotlinformat.rewrite.hasAngleBrackets
 import com.siimkinks.kotlinformat.rewrite.isListSeparator
 import com.siimkinks.kotlinformat.rewrite.wordSeparator
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtCatchClause
+import com.siimkinks.kotlinformat.syntax.KtContainerNodeForControlStructureBody
+import com.siimkinks.kotlinformat.syntax.KtDeclarationWithBody
+import com.siimkinks.kotlinformat.syntax.KtDestructuringDeclaration
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFunctionLiteral
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtScript
+import com.siimkinks.kotlinformat.syntax.KtScriptInitializer
+import com.siimkinks.kotlinformat.syntax.KtTryExpression
+import com.siimkinks.kotlinformat.syntax.KtValueArgument
+import com.siimkinks.kotlinformat.syntax.KtWhenEntry
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtCatchClause
-import org.jetbrains.kotlin.psi.KtContainerNodeForControlStructureBody
-import org.jetbrains.kotlin.psi.KtDeclarationWithBody
-import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtScript
-import org.jetbrains.kotlin.psi.KtScriptInitializer
-import org.jetbrains.kotlin.psi.KtTryExpression
-import org.jetbrains.kotlin.psi.KtValueArgument
-import org.jetbrains.kotlin.psi.KtWhenEntry
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal object RedundantElseBracesRule : Rule {
   override val id = "redundantElseBraces"
@@ -55,19 +54,16 @@ internal object RedundantElseBracesRule : Rule {
       .unwrappableIf()
       ?: return emptyList()
     val leavesAfter = outer.leavesAfterUnwrapping()
-    val following = leavesAfter.firstOrNull { it.node.elementType != KtTokens.SEMICOLON }
+    val following = leavesAfter.firstOrNull { it.elementType != KtTokens.SEMICOLON }
     val afterSemicolon = leavesAfter
       .firstOrNull()
-      ?.node
       ?.elementType == KtTokens.SEMICOLON
-    val elseCanAttach = following
-          ?.node
-          ?.elementType == KtTokens.ELSE_KEYWORD &&
+    val elseCanAttach =
+        following?.elementType == KtTokens.ELSE_KEYWORD &&
         (
           afterSemicolon ||
           following
             .codeLeafAfter()
-            ?.node
             ?.elementType != KtTokens.ARROW
         )
     val safe = outer.isInSafePosition() &&
@@ -109,22 +105,21 @@ internal object RedundantElseBracesRule : Rule {
       ?: return null
     val innerRange = inner.textRange
     return inner.takeIf {
-      node.comments()
-        .all {
-          innerRange.contains(it.textRange)
-        }
+      comments().all {
+        innerRange.contains(it.textRange)
+      }
     }
   }
 
-  private fun KtIfExpression.leavesAfterUnwrapping(): Sequence<PsiElement> = generateSequence(codeLeafAfter()) {
+  private fun KtIfExpression.leavesAfterUnwrapping(): Sequence<SyntaxNode> = generateSequence(codeLeafAfter()) {
     it.codeLeafAfter()
   }
   .filterNot { leaf ->
-    leaf.node.elementType == KtTokens.RBRACE &&
+    leaf.elementType == KtTokens.RBRACE &&
         (leaf.parent as? KtBlockExpression)?.unwrappableIf() != null
   }
 
-  private fun PsiElement.dangles(): Boolean = when (this) {
+  private fun SyntaxNode.dangles(): Boolean = when (this) {
     is KtIfExpression if `else` == null -> true
     is KtBlockExpression -> unwrappableIf()
       ?.dangles() == true
@@ -132,11 +127,11 @@ internal object RedundantElseBracesRule : Rule {
       ?.dangles() == true
   }
 
-  private fun PsiElement.lastCodeChild(): PsiElement? = generateSequence(lastChild) { it.prevSibling }
+  private fun SyntaxNode.lastCodeChild(): SyntaxNode? = generateSequence(lastChild) { it.prevSibling }
     .firstOrNull {
-      it !is PsiWhiteSpace &&
-          it !is PsiComment &&
-          it.node.elementType != KtTokens.SEMICOLON
+      it !is WhiteSpace &&
+          it !is Comment &&
+          it.elementType != KtTokens.SEMICOLON
     }
 
   private fun KtIfExpression.isExhaustive(): Boolean = when (val branch = `else`?.unlabeled()) {
@@ -158,7 +153,7 @@ internal object RedundantElseBracesRule : Rule {
   private fun KtIfExpression.isInSafePosition(): Boolean = when (val parent = parent) {
     is KtBinaryExpression -> parent.operationToken in KtTokens.ALL_ASSIGNMENTS &&
         parent.right == this
-    is KtValueArgument -> parent.getSpreadElement() == null
+    is KtValueArgument -> parent.spreadElement == null
     is KtWhenEntry -> parent.expression == this
     is KtProperty -> parent.initializer == this
     is KtDestructuringDeclaration -> parent.initializer == this
@@ -185,7 +180,7 @@ internal object RedundantElseBracesRule : Rule {
     is KtParenthesizedExpression,
     is KtLabeledExpression,
     is KtAnnotatedExpression,
-    is KtScriptInitializer -> (parent as KtExpression).isImplicitResult()
+    is KtScriptInitializer -> parent.isImplicitResult()
     else -> false
   }
 }

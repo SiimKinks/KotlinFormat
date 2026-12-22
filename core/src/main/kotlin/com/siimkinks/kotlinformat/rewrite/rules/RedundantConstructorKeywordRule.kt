@@ -1,14 +1,14 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtPrimaryConstructor
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtPrimaryConstructor
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.prevLeaf
 
 internal object RedundantConstructorKeywordRule : Rule {
   override val id = "redundantConstructorKeyword"
@@ -18,16 +18,13 @@ internal object RedundantConstructorKeywordRule : Rule {
     .mapNotNull(::edit)
 
   private fun edit(constructor: KtPrimaryConstructor): TextEdit? {
-    constructor
-      .getConstructorKeyword()
-      ?: return null
+    constructor.constructorKeyword ?: return null
     val parameters = constructor.valueParameterList ?: return null
     if (constructor.modifierList != null) return null
     val hasComments = generateSequence(constructor.firstChild) { it.nextSibling }
       .takeWhile { it != parameters }
       .any {
-        it.node
-          .comments()
+        it.comments()
           .isNotEmpty()
       }
     if (hasComments) return null
@@ -42,12 +39,12 @@ internal object RedundantConstructorKeywordRule : Rule {
 }
 
 internal fun KtPrimaryConstructor.removalStart(): Int? {
-  val previous = PsiTreeUtil.prevLeaf(this)
-  val code = generateSequence(previous, PsiTreeUtil::prevLeaf)
-    .firstOrNull { it !is PsiWhiteSpace }
+  val previous = prevLeaf()
+  val code = generateSequence(previous, SyntaxNode::prevLeaf)
+    .firstOrNull { it !is WhiteSpace }
   return when {
-    PsiTreeUtil.getParentOfType(code, PsiComment::class.java, false) != null -> null
-    previous is PsiWhiteSpace -> previous.textRange.startOffset
+    code is Comment -> null
+    previous is WhiteSpace -> previous.textRange.startOffset
     else -> textRange.startOffset
   }
 }

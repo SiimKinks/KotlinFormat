@@ -2,9 +2,7 @@ package com.siimkinks.kotlinformat.rewrite
 
 import com.google.common.truth.Truth.assertThat
 import com.siimkinks.kotlinformat.FormatException
-import com.siimkinks.kotlinformat.parse.KotlinParser
-import org.jetbrains.kotlin.psi.KtFile
-import org.junit.jupiter.api.AfterAll
+import com.siimkinks.kotlinformat.syntax.KtFile
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
@@ -46,7 +44,6 @@ class RuleEngineTest {
 
     val messages = failures.mapValues { (_, failing) ->
       val engine = RuleEngine(
-        parser = parser,
         rules = listOf(
           replacing(
             old = "foo()",
@@ -86,7 +83,6 @@ class RuleEngineTest {
   fun `passes repeat until every rule has run on the final text without editing it`() {
     val runs = mutableListOf<String>()
     val engine = RuleEngine(
-      parser = parser,
       rules = listOf(
         recording(
           id = "first",
@@ -140,7 +136,6 @@ class RuleEngineTest {
   fun `every rule runs once on a file that no rule edits`() {
     val runs = mutableListOf<String>()
     val engine = RuleEngine(
-      parser = parser,
       rules = listOf("one", "two").map {
         recording(
           id = it,
@@ -162,11 +157,7 @@ class RuleEngineTest {
 
   @Test
   fun `no rules leave the text unchanged`() {
-    val rewritten = RuleEngine(
-      parser = parser,
-      rules = emptyList()
-    )
-    .rewrite(
+    val rewritten = RuleEngine(rules = emptyList()).rewrite(
       source = "  fun f() = Unit\n",
       isScript = false
     )
@@ -180,7 +171,6 @@ class RuleEngineTest {
     // The first rule moves the comment; the second removes it. The failure names the second rule and the comment's
     // position in the input, although the tree it was compared with was never walked for comments before.
     val engine = RuleEngine(
-      parser = parser,
       rules = listOf(
         replacing(
           old = "foo()",
@@ -259,15 +249,5 @@ class RuleEngineTest {
     override val id = ruleId
 
     override fun edits(file: KtFile) = edits(file)
-  }
-
-  companion object {
-    private val parser = KotlinParser()
-
-    @JvmStatic
-    @AfterAll
-    fun tearDown() {
-      parser.close()
-    }
   }
 }

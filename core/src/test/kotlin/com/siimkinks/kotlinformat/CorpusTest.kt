@@ -88,13 +88,12 @@ class CorpusTest {
   ): List<Outcome> {
     val outcomes = arrayOfNulls<Outcome>(files.size)
     val next = AtomicInteger()
+    val formatter = KotlinFormatter(config)
     val worker = Runnable {
-      KotlinFormatter(config).use { formatter ->
-        while (true) {
-          val index = next.getAndIncrement()
-          if (index >= files.size) break
-          outcomes[index] = formatter.outcome(files[index])
-        }
+      while (true) {
+        val index = next.getAndIncrement()
+        if (index >= files.size) break
+        outcomes[index] = formatter.outcome(files[index])
       }
     }
     val threads = minOf(

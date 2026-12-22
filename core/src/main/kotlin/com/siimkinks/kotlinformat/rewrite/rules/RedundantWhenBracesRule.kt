@@ -1,24 +1,23 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtClassInitializer
+import com.siimkinks.kotlinformat.syntax.KtContainerNodeForControlStructureBody
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtDeclarationWithBody
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtLoopExpression
+import com.siimkinks.kotlinformat.syntax.KtWhenEntry
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtClassInitializer
-import org.jetbrains.kotlin.psi.KtContainerNodeForControlStructureBody
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtDeclarationWithBody
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtLoopExpression
-import org.jetbrains.kotlin.psi.KtWhenEntry
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal object RedundantWhenBracesRule : Rule {
   override val id = "redundantWhenBraces"
@@ -37,7 +36,7 @@ internal object RedundantWhenBracesRule : Rule {
     val close = block.rBrace ?: return emptyList()
     val hasComments = generateSequence(open.nextSibling) { it.nextSibling }
       .takeWhile { it != close }
-      .any { it is PsiComment }
+      .any { it is Comment }
     if (hasComments || !statement.canStandAlone(entry)) {
       return emptyList()
     }

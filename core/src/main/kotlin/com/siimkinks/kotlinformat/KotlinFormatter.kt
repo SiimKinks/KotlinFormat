@@ -9,19 +9,17 @@ import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.parse.ParseError
 import com.siimkinks.kotlinformat.rewrite.RuleEngine
 import com.siimkinks.kotlinformat.rewrite.defaultRules
-import org.jetbrains.kotlin.psi.KtFile
+import com.siimkinks.kotlinformat.syntax.KDoc
+import com.siimkinks.kotlinformat.syntax.KtFile
 
 /**
  * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning, then a
  * layout pass that rebuilds all whitespace from the syntax tree.
  *
- * Instances hold a parser environment, are not thread-safe and must be closed.
+ * An instance can be used by several threads at once.
  */
-public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) : AutoCloseable {
-  private val parser = KotlinParser()
-
+public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) {
   private val ruleEngine = RuleEngine(
-    parser = parser,
     rules = defaultRules(config)
       .filterNot { it.id in config.disabledRules }
   )
@@ -91,15 +89,11 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     }
   }
 
-  override fun close() {
-    parser.close()
-  }
-
   private fun parseOutput(
     output: String,
     isScript: Boolean
   ): KtFile = try {
-    parser.parse(
+    KotlinParser.parse(
       source = output,
       isScript = isScript
     )

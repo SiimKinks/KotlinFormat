@@ -1,23 +1,23 @@
 package com.siimkinks.kotlinformat.layout
 
+import com.siimkinks.kotlinformat.syntax.KtArrayAccessExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpressionWithTypeRHS
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFunctionLiteral
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtIsExpression
+import com.siimkinks.kotlinformat.syntax.KtLoopExpression
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtThrowExpression
+import com.siimkinks.kotlinformat.syntax.KtTryExpression
+import com.siimkinks.kotlinformat.syntax.KtUnaryExpression
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtArrayAccessExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtIsExpression
-import org.jetbrains.kotlin.psi.KtLoopExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
-import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtThrowExpression
-import org.jetbrains.kotlin.psi.KtTryExpression
-import org.jetbrains.kotlin.psi.KtUnaryExpression
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal fun KtFunctionLiteral.parameterNames(): Set<String> = when {
   hasParameterSpecification() -> valueParameters
@@ -49,7 +49,7 @@ internal fun isAction(
       if (root.selectorExpression is KtCallExpression) calls = true
       root = root.receiverExpression
     }
-    val fromParameter = (root as? KtNameReferenceExpression)?.getReferencedName() in parameters
+    val fromParameter = (root as? KtNameReferenceExpression)?.referencedName in parameters
     !fromParameter && (calls || root is KtCallExpression)
   }
   is KtBinaryExpression -> when (expression.operationToken) {

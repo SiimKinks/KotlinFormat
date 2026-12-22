@@ -2,22 +2,25 @@ package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.parse.rawStringTrim
+import com.siimkinks.kotlinformat.syntax.KtBlockStringTemplateEntry
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.child
+import com.siimkinks.kotlinformat.syntax.children
+import com.siimkinks.kotlinformat.syntax.descendantsOfType
+import com.siimkinks.kotlinformat.syntax.firstChild
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
 
-internal fun DocBuilder.string(node: ASTNode): Doc = when {
+internal fun DocBuilder.string(node: SyntaxNode): Doc = when {
   node.isRawString() && node.rawStringTrim() != null -> trimmedRawString(node)
     ?: plainString(node)
   else -> plainString(node)
 }
 
-private fun ASTNode.isRawString() = firstChildNode
+private fun SyntaxNode.isRawString() = firstChild
   ?.let { it.elementType == KtTokens.OPEN_QUOTE && it.textLength == 3 } == true
 
-private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
+private fun DocBuilder.trimmedRawString(node: SyntaxNode): Doc? {
   val margin = node.rawStringTrim() == "trimMargin"
   val children = node.childList()
   if (
@@ -93,7 +96,7 @@ private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
           listOf(text(text)) +
               line.drop(1)
                 .map { part ->
-                  when (val entry = (part as? ASTNode)?.psi) {
+                  when (val entry = part as? SyntaxNode) {
                     is KtBlockStringTemplateEntry -> templateEntry(entry)
                     null -> text(part as String)
                     else -> text(entry.text)
@@ -120,16 +123,19 @@ private fun DocBuilder.trimmedRawString(node: ASTNode): Doc? {
   )
 }
 
-private fun DocBuilder.plainString(node: ASTNode): Doc = when {
-  PsiTreeUtil.findChildOfType(node.psi, KtBlockStringTemplateEntry::class.java) != null -> Doc.Concat(
-    node.childList()
-      .map { child ->
-        when (val entry = child.psi) {
-          is KtBlockStringTemplateEntry -> templateEntry(entry)
-          else -> stringPart(child.text)
+private fun DocBuilder.plainString(
+  node: SyntaxNode
+): Doc = when {
+  node.descendantsOfType<KtBlockStringTemplateEntry>()
+    .isNotEmpty() -> Doc.Concat(
+      node.childList()
+        .map { child ->
+          when (child) {
+            is KtBlockStringTemplateEntry -> templateEntry(child)
+            else -> stringPart(child.text)
+          }
         }
-      }
-  )
+    )
   else -> stringPart(node.text)
 }
 
@@ -144,25 +150,38 @@ private fun DocBuilder.templateEntry(
   val expression = entry.expression ?: throw Unsupported()
   if (
     entry
-      .node
       .comments()
       .isNotEmpty()
   ) {
     throw Unsupported()
   }
   val doc = inTemplate {
-    element(expression.node)
+    element(expression)
       .flat()
   }
   return when (doc.flatWidth()) {
     null -> Doc.AtLineIndent(
       concat(
-        text(entry.node.firstChildNode.text),
-        indent(config.indent, Doc.HardLine, element(expression.node)),
+        text(
+          entry
+            .firstChild
+            ?.text
+            .orEmpty()
+        ),
+        indent(config.indent, Doc.HardLine, element(expression)),
         Doc.HardLine,
         text("}")
       )
     )
-    else -> concat(text(entry.node.firstChildNode.text), doc, text("}"))
+    else -> concat(
+      text(
+        entry
+          .firstChild
+          ?.text
+          .orEmpty()
+      ),
+      doc,
+      text("}")
+    )
   }
 }

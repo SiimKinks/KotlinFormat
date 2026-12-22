@@ -19,7 +19,7 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import java.util.concurrent.PriorityBlockingQueue
@@ -507,12 +507,7 @@ private class SourceDirectory(
 )
 
 private class Workers(count: Int, stackSize: Long) : AutoCloseable {
-  private val all = ConcurrentLinkedQueue<Formatters>()
-
-  private val formatters = ThreadLocal.withInitial {
-    Formatters()
-      .also(all::add)
-  }
+  private val formatters = Formatters()
 
   private val executor = ThreadPoolExecutor(
     count,
@@ -529,7 +524,7 @@ private class Workers(count: Int, stackSize: Long) : AutoCloseable {
     task: (Formatters) -> Outcome
   ): Future<Outcome> = Task(path) {
     try {
-      task(formatters.get())
+      task(formatters)
     } catch (e: Throwable) {
       Outcome.Failed(" Internal formatter error, file left unchanged: $e")
     }
@@ -539,7 +534,6 @@ private class Workers(count: Int, stackSize: Long) : AutoCloseable {
   override fun close() {
     executor.shutdownNow()
     executor.awaitTermination(Long.MAX_VALUE, TimeUnit.DAYS)
-    all.forEach(Formatters::close)
   }
 }
 
@@ -551,8 +545,8 @@ private class Task(
   override fun compareTo(other: Task): Int = path.compareTo(other.path)
 }
 
-private class Formatters : AutoCloseable {
-  private val formatters = HashMap<FormatConfig, KotlinFormatter>()
+private class Formatters {
+  private val formatters = ConcurrentHashMap<FormatConfig, KotlinFormatter>()
 
   fun format(
     source: String,
@@ -560,9 +554,7 @@ private class Formatters : AutoCloseable {
     isScript: Boolean
   ): Outcome = try {
     val output = formatters
-      .getOrPut(config) {
-        KotlinFormatter(config)
-      }
+      .computeIfAbsent(config, ::KotlinFormatter)
       .format(
         source = source,
         isScript = isScript
@@ -574,14 +566,7 @@ private class Formatters : AutoCloseable {
   } catch (e: FormatException) {
     Outcome.Failed(e.message.orEmpty())
   } catch (e: Throwable) {
-    formatters
-      .remove(config)
-      ?.close()
     Outcome.Failed(" Internal formatter error, file left unchanged: $e")
-  }
-
-  override fun close() {
-    formatters.values.forEach(KotlinFormatter::close)
   }
 }
 

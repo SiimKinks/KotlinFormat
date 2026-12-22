@@ -7,10 +7,10 @@ import com.siimkinks.kotlinformat.lineAt
 import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.parse.ParseError
 import com.siimkinks.kotlinformat.parse.comments
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
 import org.jetbrains.kotlin.lexer.KotlinLexer
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtFile
 
 internal class Rewritten(
   val text: String,
@@ -19,7 +19,6 @@ internal class Rewritten(
 
 /** Runs rules in their fixed order, again and again, until every rule has seen the final text without editing it. */
 internal class RuleEngine(
-  private val parser: KotlinParser,
   private val rules: List<Rule>,
   private val maxPasses: Int = 10
 ) {
@@ -27,10 +26,9 @@ internal class RuleEngine(
     val history = mutableListOf(firstLineDedent(source))
     var text = source.applyEdits(history.single())
     var file = try {
-      parser.parse(
+      KotlinParser.parse(
         source = text,
-        isScript = isScript,
-        indexed = true
+        isScript = isScript
       )
     } catch (e: ParseError) {
       val offset = history.inputOffset(e.offset)
@@ -61,10 +59,9 @@ internal class RuleEngine(
           )
         }
         val editedFile = try {
-          parser.parse(
+          KotlinParser.parse(
             source = edited,
-            isScript = isScript,
-            indexed = true
+            isScript = isScript
           )
         } catch (e: ParseError) {
           throw failure(
@@ -74,8 +71,8 @@ internal class RuleEngine(
             description = "produced code that does not parse (${e.description})"
           )
         }
-        val before = comments ?: Comments(file.node.comments())
-        val after = Comments(editedFile.node.comments())
+        val before = comments ?: Comments(file.comments())
+        val after = Comments(editedFile.comments())
         val changedComment = (0 until maxOf(before.keys.size, after.keys.size)).firstOrNull {
           before.keys.getOrNull(it) != after.keys.getOrNull(it)
         }
@@ -105,12 +102,12 @@ internal class RuleEngine(
   }
 }
 
-private class Comments(nodes: List<ASTNode>) {
+private class Comments(nodes: List<SyntaxNode>) {
   val keys = nodes.map { it.commentKey() }
-  val offsets = nodes.map(ASTNode::getStartOffset)
+  val offsets = nodes.map(SyntaxNode::startOffset)
 }
 
-private fun ASTNode.commentKey() = text
+private fun SyntaxNode.commentKey() = text
   .trim()
   .collapseWhitespace()
 

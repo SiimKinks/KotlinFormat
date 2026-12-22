@@ -1,7 +1,6 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.clashesWithArrow
@@ -12,32 +11,33 @@ import com.siimkinks.kotlinformat.rewrite.isClosedOnTheRight
 import com.siimkinks.kotlinformat.rewrite.isListSeparator
 import com.siimkinks.kotlinformat.rewrite.lineBreaksToSpaces
 import com.siimkinks.kotlinformat.rewrite.wordSeparator
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockStringTemplateEntry
+import com.siimkinks.kotlinformat.syntax.KtContainerNode
+import com.siimkinks.kotlinformat.syntax.KtContainerNodeForControlStructureBody
+import com.siimkinks.kotlinformat.syntax.KtDeclarationWithBody
+import com.siimkinks.kotlinformat.syntax.KtDestructuringDeclaration
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFunctionLiteral
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtIsExpression
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtPrefixExpression
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtSimpleNameExpression
+import com.siimkinks.kotlinformat.syntax.KtValueArgument
+import com.siimkinks.kotlinformat.syntax.KtWhenConditionWithExpression
+import com.siimkinks.kotlinformat.syntax.KtWhenEntry
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.firstChild
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
-import org.jetbrains.kotlin.psi.KtContainerNode
-import org.jetbrains.kotlin.psi.KtContainerNodeForControlStructureBody
-import org.jetbrains.kotlin.psi.KtDeclarationWithBody
-import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtIsExpression
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtPrefixExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtValueArgument
-import org.jetbrains.kotlin.psi.KtWhenConditionWithExpression
-import org.jetbrains.kotlin.psi.KtWhenEntry
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
 internal object NegatedOperatorsRule : Rule {
   override val id = "negatedOperators"
@@ -66,11 +66,7 @@ internal object NegatedOperatorsRule : Rule {
       .mapNotNull(::negation)
     val structural = matches.flatMap { it.edits(file.text) }
     val lineBreaks = matches
-      .flatMap {
-        it.inner
-          .node
-          .lineBreaksToSpaces()
-      }
+      .flatMap { it.inner.lineBreaksToSpaces() }
       .distinct()
       .filter { space ->
         structural.none { it.start < space.end && space.start < it.end }
@@ -86,9 +82,8 @@ internal object NegatedOperatorsRule : Rule {
       is KtBinaryExpression -> inner.operationReference
       else -> return null
     }
-    val negated = negations[operation.getReferencedNameElementType()] ?: return null
+    val negated = negations[operation.referencedNameElementType] ?: return null
     val safe = prefix
-          .node
           .comments()
           .isEmpty() &&
         prefix.isInSafePosition() &&
@@ -151,8 +146,8 @@ internal object NegatedOperatorsRule : Rule {
       else -> false
     }
     is KtContainerNodeForControlStructureBody -> parent.parent is KtIfExpression
-    is KtContainerNode -> parent.node.elementType == KtNodeTypes.CONDITION
-    is KtValueArgument -> parent.getSpreadElement() == null
+    is KtContainerNode -> parent.elementType == KtNodeTypes.CONDITION
+    is KtValueArgument -> parent.spreadElement == null
     is KtWhenConditionWithExpression -> (parent.parent?.parent as? KtWhenExpression)
       ?.let { it.subjectExpression == null && it.subjectVariable == null } == true
     is KtWhenEntry -> parent.expression == this
@@ -167,12 +162,11 @@ internal object NegatedOperatorsRule : Rule {
   }
 
   private fun KtExpression.startsPlainly(): Boolean {
-    val leftEdge = generateSequence<PsiElement>(this) { it.firstChild }
+    val leftEdge = generateSequence<SyntaxNode>(this) { it.firstChild }
       .toList()
     return leftEdge.none { it is KtAnnotatedExpression || it is KtLabeledExpression } &&
         leftEdge
           .last()
-          .node
           .elementType != KtTokens.LBRACE
   }
 
@@ -194,6 +188,5 @@ internal object NegatedOperatorsRule : Rule {
       typeReference?.clashesWithArrow() == true &&
       prefix
         .codeLeafAfter()
-        ?.node
         ?.elementType == KtTokens.ARROW
 }

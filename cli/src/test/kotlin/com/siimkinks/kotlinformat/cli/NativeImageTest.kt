@@ -11,8 +11,9 @@ import java.io.PrintStream
 
 /**
  * Runs the native executable in the `kotlinformat.native` system property on every fixture input and on a file of
- * rarely used syntax, and compares what it prints, returns and writes with the command line on the JVM. A syntax
- * element whose class is missing from the reflection metadata fails here. Run with `./gradlew :cli:nativeImageTest`.
+ * rarely used syntax, each also with a syntax error added, and compares what it prints, returns and writes with the
+ * command line on the JVM. The compiler's PSI parser reads the files with errors, and a syntax element whose class is
+ * missing from the reflection metadata fails there. Run with `./gradlew :cli:nativeImageTest`.
  */
 @Tag("native")
 @EnabledIfSystemProperty(
@@ -63,7 +64,11 @@ class NativeImageTest {
         val name = input.name.substringBefore(".input.")
         val directory = File(root, name)
         directory.mkdirs()
-        input.copyTo(File(directory, "Input.${input.extension}"))
+        val source = input.readText()
+        File(directory, "Input.${input.extension}")
+          .writeText(source)
+        File(directory, "Broken.${input.extension}")
+          .writeText(source + SYNTAX_ERROR)
         fixtures
           .firstOrNull { it.name == "$name.kotlinformat" }
           ?.copyTo(File(directory, ".kotlinformat"))
@@ -72,6 +77,8 @@ class NativeImageTest {
       .readText()
     File(root, "Rare.kt")
       .writeText(rare)
+    File(root, "BrokenRare.kt")
+      .writeText(rare + SYNTAX_ERROR)
   }
 
   private fun runOnJvm(args: List<String>): Result {
@@ -116,4 +123,8 @@ class NativeImageTest {
     val out: String,
     val err: String
   )
+
+  private companion object {
+    const val SYNTAX_ERROR = "\nval broken = (\n"
+  }
 }

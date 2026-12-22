@@ -1,11 +1,10 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtFile
 
 /** Wraps `&&` operands of `||` in parentheses, so `a && b || c` reads as `(a && b) || c`. */
 internal object ClarifyingParenthesesRule : Rule {

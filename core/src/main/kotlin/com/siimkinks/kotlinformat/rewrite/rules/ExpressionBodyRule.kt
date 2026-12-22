@@ -1,15 +1,14 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.psi.KtDeclarationWithBody
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtPropertyAccessor
-import org.jetbrains.kotlin.psi.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtDeclarationWithBody
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtNamedFunction
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtPropertyAccessor
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
 
 /**
  * Turns `fun f(): T { return x }` into `fun f(): T = x`, and `get() { return x }` into `get() = x`. Only declarations
@@ -38,11 +37,10 @@ internal object ExpressionBodyRule : Rule {
       .statements
       .singleOrNull() as? KtReturnExpression
       ?: return null
-    if (returned.getTargetLabel() != null) return null
+    if (returned.targetLabel != null) return null
     val expression = returned.returnedExpression ?: return null
     val expressionRange = expression.textRange
     val hasComments = block
-      .node
       .comments()
       .any {
         !expressionRange.contains(it.textRange)

@@ -1,38 +1,39 @@
 package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.parse.isInfixChain
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpressionWithTypeRHS
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockStringTemplateEntry
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtClassBody
+import com.siimkinks.kotlinformat.syntax.KtClassOrObject
+import com.siimkinks.kotlinformat.syntax.KtCollectionLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtConstantExpression
+import com.siimkinks.kotlinformat.syntax.KtDotQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFunctionLiteral
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtLiteralStringTemplateEntry
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtObjectLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtParameterList
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtPostfixExpression
+import com.siimkinks.kotlinformat.syntax.KtQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtStringTemplateExpression
+import com.siimkinks.kotlinformat.syntax.KtThisExpression
+import com.siimkinks.kotlinformat.syntax.KtTryExpression
+import com.siimkinks.kotlinformat.syntax.KtTypeReference
+import com.siimkinks.kotlinformat.syntax.KtValueArgument
+import com.siimkinks.kotlinformat.syntax.KtValueArgumentList
+import com.siimkinks.kotlinformat.syntax.KtWhenEntry
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.children
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtClassBody
-import org.jetbrains.kotlin.psi.KtClassOrObject
-import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
-import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
-import org.jetbrains.kotlin.psi.KtParameterList
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtPostfixExpression
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
-import org.jetbrains.kotlin.psi.KtStringTemplateExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
-import org.jetbrains.kotlin.psi.KtTryExpression
-import org.jetbrains.kotlin.psi.KtTypeReference
-import org.jetbrains.kotlin.psi.KtValueArgument
-import org.jetbrains.kotlin.psi.KtValueArgumentList
-import org.jetbrains.kotlin.psi.KtWhenEntry
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
 /**
  * `a ?: b ?: c`, breaking before every `?:` when it doesn't fit or the first operand spans lines, and always when the
@@ -43,10 +44,10 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
  * After a call whose arguments break, every `?:` starts at the column of its `)`, and after a `}` on its own line, at
  * the column of that `}`.
  */
-internal fun DocBuilder.elvis(node: ASTNode): Doc {
-  val operands = ArrayDeque<ASTNode>()
-  val before = ArrayDeque<List<ASTNode>>()
-  val after = ArrayDeque<List<ASTNode>>()
+internal fun DocBuilder.elvis(node: SyntaxNode): Doc {
+  val operands = ArrayDeque<SyntaxNode>()
+  val before = ArrayDeque<List<SyntaxNode>>()
+  val after = ArrayDeque<List<SyntaxNode>>()
   var first = node
   while (first.isElvis()) {
     val children = first.significantChildren()
@@ -61,11 +62,11 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
   }
   val id = GroupId()
   val subject = first
-    .takeIf { it.psi is KtBinaryExpressionWithTypeRHS }
+    .takeIf { it is KtBinaryExpressionWithTypeRHS }
     ?.wrappedOperand()
     ?: first
   val (firstDoc, firstArguments) = when {
-    subject != first && subject.psi is KtQualifiedExpression -> supportedOr(
+    subject != first && subject is KtQualifiedExpression -> supportedOr(
       { verbatim(first) to null }
     ) {
       val children = first.significantChildren()
@@ -79,7 +80,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
         typeReference(children[2])
       ) to null
     }
-    first.psi is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
+    first is KtQualifiedExpression -> supportedOr({ verbatim(first) to null }) {
       chain(
         node = first,
         breakWith = id
@@ -102,7 +103,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
     }
     Doc.Concat(leading[index] + operator + element(operand) + trailing[index + 1])
   }
-  val commented = before.any(List<ASTNode>::isNotEmpty) ||
+  val commented = before.any(List<SyntaxNode>::isNotEmpty) ||
       after.any { comments -> !comments.all { it.leadsItem } }
   val flatRest = Doc.Concat(
     rest.map {
@@ -112,10 +113,9 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
   val restWidth = flatRest
     .flatWidth()
     ?: Int.MAX_VALUE
-  val fillsParentheses = operands.size == 1 &&
-      node.treeParent?.psi is KtParenthesizedExpression
-  val afterPlainCall = subject.psi is KtCallExpression &&
-      node.treeParent?.psi !is KtValueArgument &&
+  val fillsParentheses = operands.size == 1 && node.parent is KtParenthesizedExpression
+  val afterPlainCall = subject is KtCallExpression &&
+      node.parent !is KtValueArgument &&
       !commented &&
       !fillsParentheses &&
       operands.size == 1 &&
@@ -173,7 +173,7 @@ internal fun DocBuilder.elvis(node: ASTNode): Doc {
  * end-of-line ones on the operator's line and own-line ones on their own lines, then a line break.
  */
 private fun DocBuilder.commentsBefore(
-  comments: List<ASTNode>,
+  comments: List<SyntaxNode>,
   separator: Doc
 ): Doc {
   if (comments.all { it.leadsItem }) {
@@ -197,11 +197,11 @@ private fun DocBuilder.commentsBefore(
   return Doc.Concat(parts)
 }
 
-internal fun ASTNode.isElvis() = (psi as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
+internal fun SyntaxNode.isElvis() = (this as? KtBinaryExpression)?.operationToken == KtTokens.ELVIS
 
-internal fun ASTNode.isAssignment() = (psi as? KtBinaryExpression)?.operationToken in KtTokens.ALL_ASSIGNMENTS
+internal fun SyntaxNode.isAssignment() = (this as? KtBinaryExpression)?.operationToken in KtTokens.ALL_ASSIGNMENTS
 
-internal fun ASTNode.precedence(): Int? = when ((psi as? KtBinaryExpression)?.operationToken) {
+internal fun SyntaxNode.precedence(): Int? = when ((this as? KtBinaryExpression)?.operationToken) {
   KtTokens.MUL,
   KtTokens.DIV,
   KtTokens.PERC -> 1
@@ -223,7 +223,7 @@ internal fun ASTNode.precedence(): Int? = when ((psi as? KtBinaryExpression)?.op
   else -> null
 }
 
-internal fun DocBuilder.assignment(node: ASTNode): Doc {
+internal fun DocBuilder.assignment(node: SyntaxNode): Doc {
   val children = node.significantChildren()
   if (
     children.size != 3 ||
@@ -231,10 +231,7 @@ internal fun DocBuilder.assignment(node: ASTNode): Doc {
   ) {
     throw Unsupported()
   }
-  if (
-    children[0].psi !is KtExpression ||
-    children[2].psi !is KtExpression
-  ) {
+  if (children[0] !is KtExpression || children[2] !is KtExpression) {
     throw Unsupported()
   }
   return concat(
@@ -244,23 +241,23 @@ internal fun DocBuilder.assignment(node: ASTNode): Doc {
   )
 }
 
-internal fun DocBuilder.operation(node: ASTNode): Doc {
+internal fun DocBuilder.operation(node: SyntaxNode): Doc {
   val level = node
     .precedence()
     ?: throw Unsupported()
   if (
-    (node.psi as KtExpression).isInfixChain() &&
+    (node as KtExpression).isInfixChain() &&
     !node.rejectsParentheses()
   ) {
     infixChain(node)?.let {
       return it
     }
   }
-  val operands = mutableListOf<ASTNode>()
+  val operands = mutableListOf<SyntaxNode>()
   val operators = mutableListOf<String>()
-  val operatorComments = mutableListOf<List<ASTNode>>()
-  val commentsBeforeOperator = mutableListOf<List<ASTNode>>()
-  val binaries = ArrayDeque<List<ASTNode>>()
+  val operatorComments = mutableListOf<List<SyntaxNode>>()
+  val commentsBeforeOperator = mutableListOf<List<SyntaxNode>>()
+  val binaries = ArrayDeque<List<SyntaxNode>>()
   var leftmost = node
   while (leftmost.precedence() == level) {
     val children = leftmost.significantChildren()
@@ -283,7 +280,7 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   val docs = operands.map {
     when {
       level <= ADDITIVE &&
-          (it.psi as? KtQualifiedExpression)?.chainRoot() is KtCallExpression -> supportedOr({ verbatim(it) }) {
+          (it as? KtQualifiedExpression)?.chainRoot() is KtCallExpression -> supportedOr({ verbatim(it) }) {
             chain(
               node = it,
               breakWith = operationId
@@ -340,20 +337,15 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
     )
     else -> line
   }
-  val firstRoot = (
-    operands
-      .first()
-      .psi as? KtQualifiedExpression
-  )
-  ?.chainRoot()
-  ?.node
-  ?: operands.first()
+  val firstRoot = (operands.first() as? KtQualifiedExpression)
+    ?.chainRoot()
+    ?: operands.first()
   val parenthesizedFirst = !attached &&
-      firstRoot.psi is KtParenthesizedExpression &&
+      firstRoot is KtParenthesizedExpression &&
       !firstRoot.significantChildren()[1].isLogical()
   val trailingValue = level <= ADDITIVE &&
       operands.size == 2 &&
-      firstRoot.psi !is KtParenthesizedExpression &&
+      firstRoot !is KtParenthesizedExpression &&
       (operatorComments + commentsBeforeOperator)
         .flatten()
         .isEmpty() &&
@@ -377,9 +369,7 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   val chainFirst = level > INFIX &&
       operands.size == 2 &&
       !attached &&
-      operands
-        .first()
-        .psi is KtQualifiedExpression &&
+      operands.first() is KtQualifiedExpression &&
       (operatorComments + commentsBeforeOperator)
         .flatten()
         .isEmpty() &&
@@ -387,7 +377,7 @@ internal fun DocBuilder.operation(node: ASTNode): Doc {
   val joinsWideText = level == ADDITIVE &&
       !inTemplate &&
       operators.all { it == "+" } &&
-      operands.count(ASTNode::isTextWithSpaces) > 1 &&
+      operands.count(SyntaxNode::isTextWithSpaces) > 1 &&
       docs.sumOf { it.flatWidth() ?: 0 } + operators.size * " + ".length > SHORT_SIGNATURE
   val wideTextMeasure = when {
     joinsWideText -> Doc.IfGroupBreaks(
@@ -496,7 +486,7 @@ private class InfixLinks(
  * name inside brackets, so anywhere else a chain that breaks gets parentheses. Null when an operand ends with a block,
  * whose `}` the next call follows instead.
  */
-private fun DocBuilder.infixChain(node: ASTNode): Doc? {
+private fun DocBuilder.infixChain(node: SyntaxNode): Doc? {
   val links = infixLinks(node) ?: return null
   if (node.isInsideBrackets()) {
     return Doc.Group(
@@ -518,8 +508,10 @@ private fun DocBuilder.infixChain(node: ASTNode): Doc? {
   )
 }
 
-private fun DocBuilder.infixLinks(node: ASTNode): InfixLinks? {
-  val calls = ArrayDeque<List<ASTNode>>()
+private fun DocBuilder.infixLinks(
+  node: SyntaxNode
+): InfixLinks? {
+  val calls = ArrayDeque<List<SyntaxNode>>()
   var first = node
   while (first.precedence() == INFIX) {
     val children = first.significantChildren()
@@ -530,7 +522,7 @@ private fun DocBuilder.infixLinks(node: ASTNode): InfixLinks? {
   val before = calls.map { it.subList(1, it.operatorIndex()) }
   val after = calls.map { it.subList(it.operatorIndex() + 1, it.size - 1) }
   val (leading, trailing) = placedComments(before)
-  val operands = listOf(first) + calls.map(List<ASTNode>::last)
+  val operands = listOf(first) + calls.map(List<SyntaxNode>::last)
   val docs = operands.map(::element)
   val joinsBlocks = operands.indices.any {
     operands[it].endsWithLambda() &&
@@ -568,18 +560,18 @@ private fun DocBuilder.infixLinks(node: ASTNode): InfixLinks? {
   )
 }
 
-private fun ASTNode.endsWithLambda(): Boolean = when (val expression = psi) {
+private fun SyntaxNode.endsWithLambda(): Boolean = when (this) {
   is KtLambdaExpression -> true
-  is KtCallExpression -> expression.lambdaArguments.isNotEmpty()
+  is KtCallExpression -> lambdaArguments.isNotEmpty()
   else -> false
 }
 
-private fun ASTNode.isInsideBrackets(): Boolean = generateSequence(
-  treeParent,
-  ASTNode::getTreeParent
+private fun SyntaxNode.isInsideBrackets(): Boolean = generateSequence(
+  parent,
+  SyntaxNode::parent
 )
 .firstNotNullOfOrNull { parent ->
-  when (parent.psi) {
+  when (parent) {
     is KtParenthesizedExpression,
     is KtValueArgumentList,
     is KtParameterList,
@@ -596,17 +588,16 @@ private fun ASTNode.isInsideBrackets(): Boolean = generateSequence(
 ?: false
 
 /** Whether `(` before this expression would join the annotation or the class header before it. */
-private fun ASTNode.rejectsParentheses(): Boolean {
-  val start = generateSequence(this, ASTNode::getTreeParent)
-    .takeWhile { it.startOffset == startOffset && it.psi !is KtBlockExpression }
+private fun SyntaxNode.rejectsParentheses(): Boolean {
+  val start = generateSequence(this, SyntaxNode::parent)
+    .takeWhile { it.startOffset == startOffset && it !is KtBlockExpression }
     .toList()
   val previous = start
     .last()
     .previousSignificant()
-    ?.psi
   return !isInsideBrackets() &&
       (
-        start.any { it.treeParent?.psi is KtAnnotatedExpression } ||
+        start.any { it.parent is KtAnnotatedExpression } ||
         (previous is KtClassOrObject && previous.body == null)
       )
 }
@@ -617,49 +608,40 @@ private val bracketedContainers = setOf(
   KtNodeTypes.LOOP_RANGE
 )
 
-private fun ASTNode.isTextWithSpaces() = (psi as? KtStringTemplateExpression)
+private fun SyntaxNode.isTextWithSpaces() = (this as? KtStringTemplateExpression)
   ?.entries
   .orEmpty()
   .any { it is KtLiteralStringTemplateEntry && ' ' in it.text }
 
-private fun ASTNode.isPlainValue(): Boolean = when (val expression = psi) {
+private fun SyntaxNode.isPlainValue(): Boolean = when (this) {
   is KtConstantExpression,
   is KtNameReferenceExpression,
   is KtThisExpression,
   is KtStringTemplateExpression -> true
-  is KtDotQualifiedExpression -> expression
-        .receiverExpression
-        .node
-        .isPlainValue() &&
-      expression.selectorExpression is KtNameReferenceExpression
+  is KtDotQualifiedExpression -> receiverExpression.isPlainValue() &&
+      selectorExpression is KtNameReferenceExpression
   else -> false
 }
 
-private fun ASTNode.makesCall(): Boolean = when (val expression = psi) {
-  is KtQualifiedExpression -> expression.selectorExpression is KtCallExpression ||
-      expression
-        .receiverExpression
-        .node
-        .makesCall()
+private fun SyntaxNode.makesCall(): Boolean = when (this) {
+  is KtQualifiedExpression -> selectorExpression is KtCallExpression ||
+      receiverExpression.makesCall()
   is KtCallExpression -> true
-  is KtPostfixExpression -> expression
-    .baseExpression
-    ?.node
-    ?.makesCall() == true
+  is KtPostfixExpression -> baseExpression?.makesCall() == true
   else -> false
 }
 
-private fun ASTNode.parenthesizedElvisCount(): Int {
-  val root = (psi as? KtQualifiedExpression)
+private fun SyntaxNode.parenthesizedElvisCount(): Int {
+  val root = (this as? KtQualifiedExpression)
     ?.chainRoot()
-    ?: psi
+    ?: this
   val inner = (root as? KtParenthesizedExpression)?.expression ?: return 0
-  return generateSequence(inner.node) {
-    it.takeIf(ASTNode::isElvis)
+  return generateSequence<SyntaxNode>(inner) {
+    it.takeIf(SyntaxNode::isElvis)
       ?.significantChildren()
       ?.first()
   }
-  .count(ASTNode::isElvis)
+  .count(SyntaxNode::isElvis)
 }
 
 private fun KtExpression.chainRoot(): KtExpression = when (this) {
@@ -667,7 +649,7 @@ private fun KtExpression.chainRoot(): KtExpression = when (this) {
   else -> this
 }
 
-internal fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken in logicalOperators
+internal fun SyntaxNode.isLogical() = (this as? KtBinaryExpression)?.operationToken in logicalOperators
 
 /**
  * `a && b || c` on one line when it fits, otherwise breaking after every `&&` and `||`, all at one indent. With
@@ -681,7 +663,7 @@ internal fun ASTNode.isLogical() = (psi as? KtBinaryExpression)?.operationToken 
  * [breaksWith] have broken.
  */
 internal fun DocBuilder.logical(
-  node: ASTNode,
+  node: SyntaxNode,
   breakWith: GroupId? = null,
   nested: Boolean = false,
   breaksWith: GroupId? = null,
@@ -689,11 +671,11 @@ internal fun DocBuilder.logical(
   afterEquals: Boolean = false,
   parenthesized: Boolean = false
 ): Doc {
-  val operands = mutableListOf<ASTNode>()
+  val operands = mutableListOf<SyntaxNode>()
   val operators = mutableListOf<String>()
-  val operatorComments = mutableListOf<List<ASTNode>>()
-  val pending = ArrayDeque<List<ASTNode>>()
-  var next: ASTNode? = node
+  val operatorComments = mutableListOf<List<SyntaxNode>>()
+  val pending = ArrayDeque<List<SyntaxNode>>()
+  var next: SyntaxNode? = node
   while (next != null || pending.isNotEmpty()) {
     when {
       next == null -> {
@@ -815,12 +797,12 @@ private fun afterBrokenParameters(
   )
 }
 
-internal fun ASTNode.isParenthesizedInfixChain(): Boolean = (psi as? KtParenthesizedExpression)
+internal fun SyntaxNode.isParenthesizedInfixChain(): Boolean = (this as? KtParenthesizedExpression)
   ?.expression
   .isInfixChain()
 
-internal fun ASTNode.isParenthesizedLogical(): Boolean {
-  if (psi !is KtParenthesizedExpression) return false
+internal fun SyntaxNode.isParenthesizedLogical(): Boolean {
+  if (this !is KtParenthesizedExpression) return false
   val children = significantChildren()
   return children.size == 3 && children[1].isLogical()
 }
@@ -830,7 +812,7 @@ internal fun ASTNode.isParenthesizedLogical(): Boolean {
  * [breakWith], it also breaks when that group breaks. Also returns the id of the parentheses' group.
  */
 internal fun DocBuilder.parenthesizedLogical(
-  node: ASTNode,
+  node: SyntaxNode,
   breakWith: GroupId? = null
 ): Pair<Doc, GroupId> {
   val id = GroupId()
@@ -856,11 +838,11 @@ internal fun DocBuilder.parenthesizedLogical(
 }
 
 internal fun DocBuilder.parenthesized(
-  node: ASTNode,
+  node: SyntaxNode,
   id: GroupId = GroupId()
 ): Doc {
   val children = node.significantChildren()
-  if (children.size != 3 || children.any(ASTNode::isComment)) {
+  if (children.size != 3 || children.any(SyntaxNode::isComment)) {
     throw Unsupported()
   }
   if (children[1].isLogical()) {
@@ -882,7 +864,7 @@ internal fun DocBuilder.parenthesized(
       id = id
     )
   }
-  val content = children[1].psi
+  val content = children[1]
   if (
     content is KtLambdaExpression ||
     content is KtWhenExpression ||
@@ -902,19 +884,19 @@ internal fun DocBuilder.parenthesized(
   )
 }
 
-internal fun ASTNode.assertedOperand(): ASTNode? {
-  if (psi !is KtPostfixExpression) return null
+internal fun SyntaxNode.assertedOperand(): SyntaxNode? {
+  if (this !is KtPostfixExpression) return null
   val children = significantChildren()
   return children
     .first()
     .takeIf {
       children.size == 2 &&
           children[1].text == "!!" &&
-          it.psi is KtQualifiedExpression
+          it is KtQualifiedExpression
     }
 }
 
-internal fun DocBuilder.prefix(node: ASTNode): Doc {
+internal fun DocBuilder.prefix(node: SyntaxNode): Doc {
   val children = node.significantChildren()
   if (
     children.size != 2 ||
@@ -924,7 +906,7 @@ internal fun DocBuilder.prefix(node: ASTNode): Doc {
   }
   val operator = children[0].text
   val operand = children[1]
-  if (operand.psi !is KtExpression) throw Unsupported()
+  if (operand !is KtExpression) throw Unsupported()
   val separator = when {
     operand.text.first() in "+-" &&
         operator.last() == operand.text.first() -> " "
@@ -933,7 +915,7 @@ internal fun DocBuilder.prefix(node: ASTNode): Doc {
   return concat(text(operator + separator), element(operand))
 }
 
-internal fun DocBuilder.postfix(node: ASTNode): Doc {
+internal fun DocBuilder.postfix(node: SyntaxNode): Doc {
   val children = node.significantChildren()
   if (
     children.size != 2 ||
@@ -941,11 +923,11 @@ internal fun DocBuilder.postfix(node: ASTNode): Doc {
   ) {
     throw Unsupported()
   }
-  if (children[0].psi !is KtExpression) throw Unsupported()
+  if (children[0] !is KtExpression) throw Unsupported()
   return concat(element(children[0]), text(children[1].text))
 }
 
-internal fun DocBuilder.typeCheck(node: ASTNode): Doc {
+internal fun DocBuilder.typeCheck(node: SyntaxNode): Doc {
   val children = node.significantChildren()
   if (
     children.size != 3 ||
@@ -953,10 +935,7 @@ internal fun DocBuilder.typeCheck(node: ASTNode): Doc {
   ) {
     throw Unsupported()
   }
-  if (
-    children[0].psi !is KtExpression ||
-    children[2].psi !is KtTypeReference
-  ) {
+  if (children[0] !is KtExpression || children[2] !is KtTypeReference) {
     throw Unsupported()
   }
   return concat(

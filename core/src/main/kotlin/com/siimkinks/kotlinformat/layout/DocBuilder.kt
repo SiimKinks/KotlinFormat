@@ -1,58 +1,61 @@
 package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.FormatConfig
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtArrayAccessExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpressionWithTypeRHS
+import com.siimkinks.kotlinformat.syntax.KtBreakExpression
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtClassInitializer
+import com.siimkinks.kotlinformat.syntax.KtCollectionLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtConstantExpression
+import com.siimkinks.kotlinformat.syntax.KtContinueExpression
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtDestructuringDeclaration
+import com.siimkinks.kotlinformat.syntax.KtDoWhileExpression
+import com.siimkinks.kotlinformat.syntax.KtDoubleColonExpression
+import com.siimkinks.kotlinformat.syntax.KtEnumEntry
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFileAnnotationList
+import com.siimkinks.kotlinformat.syntax.KtForExpression
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtImportList
+import com.siimkinks.kotlinformat.syntax.KtIsExpression
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtNamedFunction
+import com.siimkinks.kotlinformat.syntax.KtObjectDeclaration
+import com.siimkinks.kotlinformat.syntax.KtObjectLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtPackageDirective
+import com.siimkinks.kotlinformat.syntax.KtParameterList
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtPostfixExpression
+import com.siimkinks.kotlinformat.syntax.KtPrefixExpression
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtScript
+import com.siimkinks.kotlinformat.syntax.KtScriptInitializer
+import com.siimkinks.kotlinformat.syntax.KtSecondaryConstructor
+import com.siimkinks.kotlinformat.syntax.KtStringTemplateExpression
+import com.siimkinks.kotlinformat.syntax.KtSuperExpression
+import com.siimkinks.kotlinformat.syntax.KtThisExpression
+import com.siimkinks.kotlinformat.syntax.KtThrowExpression
+import com.siimkinks.kotlinformat.syntax.KtTryExpression
+import com.siimkinks.kotlinformat.syntax.KtTypeAlias
+import com.siimkinks.kotlinformat.syntax.KtValueArgument
+import com.siimkinks.kotlinformat.syntax.KtValueArgumentList
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
+import com.siimkinks.kotlinformat.syntax.KtWhileExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.child
+import com.siimkinks.kotlinformat.syntax.children
+import com.siimkinks.kotlinformat.syntax.childrenOfType
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtArrayAccessExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
-import org.jetbrains.kotlin.psi.KtBreakExpression
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtClassInitializer
-import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
-import org.jetbrains.kotlin.psi.KtContinueExpression
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtDestructuringDeclaration
-import org.jetbrains.kotlin.psi.KtDoWhileExpression
-import org.jetbrains.kotlin.psi.KtDoubleColonExpression
-import org.jetbrains.kotlin.psi.KtEnumEntry
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtFileAnnotationList
-import org.jetbrains.kotlin.psi.KtForExpression
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtImportList
-import org.jetbrains.kotlin.psi.KtIsExpression
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtObjectDeclaration
-import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
-import org.jetbrains.kotlin.psi.KtPackageDirective
-import org.jetbrains.kotlin.psi.KtParameterList
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtPostfixExpression
-import org.jetbrains.kotlin.psi.KtPrefixExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
-import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtScript
-import org.jetbrains.kotlin.psi.KtScriptInitializer
-import org.jetbrains.kotlin.psi.KtSecondaryConstructor
-import org.jetbrains.kotlin.psi.KtStringTemplateExpression
-import org.jetbrains.kotlin.psi.KtSuperExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
-import org.jetbrains.kotlin.psi.KtThrowExpression
-import org.jetbrains.kotlin.psi.KtTryExpression
-import org.jetbrains.kotlin.psi.KtTypeAlias
-import org.jetbrains.kotlin.psi.KtValueArgument
-import org.jetbrains.kotlin.psi.KtValueArgumentList
-import org.jetbrains.kotlin.psi.KtWhenExpression
-import org.jetbrains.kotlin.psi.KtWhileExpression
 
 /**
  * A node emitted verbatim because its layout is not implemented yet. Offsets are in the formatted source. Multi-line
@@ -76,14 +79,14 @@ internal class DocBuilder(
   val file: KtFile
 ) {
   val source: String = file.text
-  val parameterGroups = HashMap<ASTNode, GroupId>()
-  val argumentGroups = HashMap<ASTNode, GroupId>()
-  val brokenSuperTypes = HashMap<ASTNode, GroupId>()
-  val headerMarks = HashMap<ASTNode, MarkId>()
-  val shortScriptChains = HashSet<ASTNode>()
-  val veryShortChains = HashSet<ASTNode>()
-  val claimedComments = HashSet<ASTNode>()
-  val ifComments = HashMap<ASTNode, Boolean>()
+  val parameterGroups = HashMap<SyntaxNode, GroupId>()
+  val argumentGroups = HashMap<SyntaxNode, GroupId>()
+  val brokenSuperTypes = HashMap<SyntaxNode, GroupId>()
+  val headerMarks = HashMap<SyntaxNode, MarkId>()
+  val shortScriptChains = HashSet<SyntaxNode>()
+  val veryShortChains = HashSet<SyntaxNode>()
+  val claimedComments = HashSet<SyntaxNode>()
+  val ifComments = HashMap<SyntaxNode, Boolean>()
   val tooWide = text(" ".repeat(config.maxLineLength + 1))
 
   var measuredWith: GroupId? = null
@@ -92,9 +95,7 @@ internal class DocBuilder(
   var bodyParameters: KtParameterList? = null
     private set
 
-  val bodyParameterGroup: GroupId? get() = bodyParameters
-    ?.node
-    ?.let(parameterGroups::get)
+  val bodyParameterGroup: GroupId? get() = bodyParameters?.let(parameterGroups::get)
 
   var inTemplate = false
     private set
@@ -124,12 +125,12 @@ internal class DocBuilder(
 
   fun build(): Doc {
     val parts = members(
-      nodes = file.node.childList(),
+      nodes = file.childList(),
       member = ::element,
       blankLineAfter = {
-        it.psi is KtFileAnnotationList ||
-            it.psi is KtPackageDirective ||
-            it.psi is KtImportList
+        it is KtFileAnnotationList ||
+            it is KtPackageDirective ||
+            it is KtImportList
       },
       separateMultilineProperties = true
     )
@@ -139,11 +140,11 @@ internal class DocBuilder(
     }
   }
 
-  fun element(node: ASTNode): Doc = supportedOr({ verbatim(node) }) {
+  fun element(node: SyntaxNode): Doc = supportedOr({ verbatim(node) }) {
     layout(node)
   }
 
-  fun layout(node: ASTNode): Doc = when (node.psi) {
+  fun layout(node: SyntaxNode): Doc = when (node) {
     is KtFileAnnotationList -> Doc.Concat(
       members(
         nodes = node.childList(),
@@ -212,12 +213,12 @@ internal class DocBuilder(
    * properties that span lines. Comments directly above a declaration stay attached to it.
    */
   fun members(
-    nodes: List<ASTNode>,
-    member: (ASTNode) -> Doc,
-    blankLineAfter: (ASTNode) -> Boolean = { false },
+    nodes: List<SyntaxNode>,
+    member: (SyntaxNode) -> Doc,
+    blankLineAfter: (SyntaxNode) -> Boolean = { false },
     separateMultilineProperties: Boolean = false
   ): List<Doc> {
-    val items = ArrayList<ASTNode>(nodes.size)
+    val items = ArrayList<SyntaxNode>(nodes.size)
     val newlinesBefore = IntArray(nodes.size)
     var newlines = 0
     for (index in nodes.indices) {
@@ -277,27 +278,25 @@ internal class DocBuilder(
           lineStart = index
         }
       }
-      lineEndsWithComment = node.psi !is KtEnumEntry && node.endsWithLineComment
+      lineEndsWithComment = node !is KtEnumEntry && node.endsWithLineComment
     }
     return parts
   }
 
   fun needsBlankLine(
-    previous: ASTNode,
+    previous: SyntaxNode,
     previousDoc: Doc,
-    next: ASTNode,
+    next: SyntaxNode,
     nextDoc: Doc,
     separateMultilineProperties: Boolean
   ): Boolean {
-    val previousPsi = previous.psi
-    val nextPsi = next.psi
-    if (previousPsi !is KtDeclaration || nextPsi !is KtDeclaration) {
+    if (previous !is KtDeclaration || next !is KtDeclaration) {
       return false
     }
-    if (previousPsi is KtEnumEntry && nextPsi is KtEnumEntry) {
+    if (previous is KtEnumEntry && next is KtEnumEntry) {
       return false
     }
-    return !(previousPsi.isGroupable && nextPsi.isGroupable) ||
+    return !(previous.isGroupable && next.isGroupable) ||
         (
           separateMultilineProperties &&
           (previousDoc.containsHardBreak() || nextDoc.containsHardBreak())
@@ -306,13 +305,11 @@ internal class DocBuilder(
 
   fun KtNamedFunction.parameterGroup() = valueParameterList
     ?.takeIf { it.parameters.isNotEmpty() }
-    ?.node
     ?.let(parameterGroups::get)
 
   fun KtClass.constructorGroup() = primaryConstructor
     ?.valueParameterList
     ?.takeIf { it.parameters.isNotEmpty() }
-    ?.node
     ?.let(parameterGroups::get)
 
   fun <T> measured(
@@ -342,18 +339,11 @@ internal class DocBuilder(
     }
   }
 
-  fun ASTNode.forcesBreak(): Boolean {
-    val arguments = significantChildren()
-      .mapNotNull { it.psi as? KtValueArgument }
+  fun SyntaxNode.forcesBreak(): Boolean {
+    val arguments = childrenOfType<KtValueArgument>()
     val named = arguments.filter(KtValueArgument::isNamed)
     val nestedNamed = named.isNotEmpty() &&
-        (
-          named.any {
-            it.getArgumentExpression()
-              .hasNamedArgument()
-          } ||
-          isOnlyNamedArgumentValue()
-        )
+        (named.any { it.argumentExpression.hasNamedArgument() } || isOnlyNamedArgumentValue())
     return (
           config.namedArgumentsOnSeparateLines &&
           (named.size > 1 || nestedNamed)
@@ -361,25 +351,24 @@ internal class DocBuilder(
         (
           arguments.size > 1 &&
           arguments.any { argument ->
-            val value = argument
-              .getArgumentExpression()
-              ?.node
-            value?.isActionLambda() == true || value in veryShortChains
+            val value = argument.argumentExpression
+            value != null &&
+                (value.isActionLambda() || value in veryShortChains)
           }
         )
   }
 
-  fun atom(node: ASTNode): Doc = when {
+  fun atom(node: SyntaxNode): Doc = when {
     node.hasWhitespaceInside() -> throw Unsupported()
     else -> text(node.text)
   }
 
-  fun block(node: ASTNode): Doc = braces(
+  fun block(node: SyntaxNode): Doc = braces(
     node = node,
     declarations = false
   )
 
-  fun braces(node: ASTNode, declarations: Boolean): Doc {
+  fun braces(node: SyntaxNode, declarations: Boolean): Doc {
     val children = node.childList()
     if (
       children.firstOrNull()?.elementType != KtTokens.LBRACE ||
@@ -393,7 +382,7 @@ internal class DocBuilder(
       nodes = inner
         .drop(opening.size)
         .flatMap { child ->
-          when (child.psi) {
+          when (child) {
             is KtEnumEntry -> listOf(child) +
                 child
                   .childList()
@@ -402,19 +391,19 @@ internal class DocBuilder(
           }
         },
       member = { child ->
-        when (child.psi) {
+        when (child) {
           is KtEnumEntry -> enumEntry(child)
           else -> element(child)
         }
       },
-      blankLineAfter = ASTNode::endsEmptyEnumEntries,
+      blankLineAfter = SyntaxNode::endsEmptyEnumEntries,
       separateMultilineProperties = declarations
     )
     val brace = concat(
       text("{"),
       Doc.Concat(
         opening
-          .filter(ASTNode::isComment)
+          .filter(SyntaxNode::isComment)
           .map {
             concat(text(" "), comment(it))
           }
@@ -445,20 +434,20 @@ internal inline fun <T> supportedOr(
 }
 
 private fun KtExpression?.hasNamedArgument(): Boolean = when (this) {
-  is KtCallExpression -> valueArguments.any { it.isNamed() }
+  is KtCallExpression -> valueArguments.any { it.isNamed }
   is KtQualifiedExpression -> selectorExpression.hasNamedArgument()
   else -> false
 }
 
-private fun ASTNode.isOnlyNamedArgumentValue(): Boolean {
-  val call = treeParent.psi as? KtCallExpression ?: return false
+private fun SyntaxNode.isOnlyNamedArgumentValue(): Boolean {
+  val call = parent as? KtCallExpression ?: return false
   val qualified = call.parent as? KtQualifiedExpression
   val value = when (call) {
     qualified?.selectorExpression -> qualified
     else -> call
   }
   val argument = value.parent as? KtValueArgument ?: return false
-  return argument.isNamed() &&
+  return argument.isNamed &&
       (argument.parent as? KtValueArgumentList)
         ?.arguments
         ?.size == 1

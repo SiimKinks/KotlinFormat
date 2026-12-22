@@ -1,17 +1,16 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtDeclarationWithBody
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFunctionLiteral
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtDeclarationWithBody
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtFunctionLiteral
-import org.jetbrains.kotlin.psi.KtReturnExpression
 
 internal object RedundantReturnRule : Rule {
   override val id = "redundantReturn"
@@ -38,18 +37,17 @@ internal object RedundantReturnRule : Rule {
     val following = generateSequence(returned.nextSibling) { it.nextSibling }
     val next = following.firstOrNull { !it.isSeparator() }
     if (
-      previous is PsiComment ||
-      next is PsiComment ||
+      previous is Comment ||
+      next is Comment ||
       returned
-        .node
         .comments()
         .isNotEmpty()
     ) {
       return null
     }
     val terminator = following
-      .firstOrNull { it !is PsiWhiteSpace }
-      ?.takeIf { it.node.elementType == KtTokens.SEMICOLON }
+      .firstOrNull { it !is WhiteSpace }
+      ?.takeIf { it.elementType == KtTokens.SEMICOLON }
     return TextEdit(
       start = returned.textRange.startOffset,
       end = (terminator ?: returned).textRange.endOffset,
@@ -57,5 +55,5 @@ internal object RedundantReturnRule : Rule {
     )
   }
 
-  private fun PsiElement.isSeparator() = this is PsiWhiteSpace || node.elementType == KtTokens.SEMICOLON
+  private fun SyntaxNode.isSeparator() = this is WhiteSpace || elementType == KtTokens.SEMICOLON
 }

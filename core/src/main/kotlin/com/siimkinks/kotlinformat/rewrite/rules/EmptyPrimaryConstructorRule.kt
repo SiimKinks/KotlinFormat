@@ -1,23 +1,21 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtPrimaryConstructor
+import com.siimkinks.kotlinformat.syntax.KtScriptInitializer
+import com.siimkinks.kotlinformat.syntax.KtSecondaryConstructor
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.nextLeaf
+import com.siimkinks.kotlinformat.syntax.nextSiblings
 import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtPrimaryConstructor
-import org.jetbrains.kotlin.psi.KtScriptInitializer
-import org.jetbrains.kotlin.psi.KtSecondaryConstructor
-import org.jetbrains.kotlin.psi.psiUtil.isExpectDeclaration
-import org.jetbrains.kotlin.psi.psiUtil.siblings
 
 internal object EmptyPrimaryConstructorRule : Rule {
   override val id = "emptyPrimaryConstructor"
@@ -47,10 +45,9 @@ internal object EmptyPrimaryConstructorRule : Rule {
     val skip = parameters.parameters.isNotEmpty() ||
         constructor.modifierList != null ||
         constructor
-          .node
           .comments()
           .isNotEmpty() ||
-        klass.isInterface() ||
+        klass.isInterface ||
         klass.secondaryConstructors.isNotEmpty() ||
         classModifiers.any(klass::hasModifier) ||
         klass.isExpectDeclaration() ||
@@ -69,15 +66,12 @@ internal object EmptyPrimaryConstructorRule : Rule {
     constructor: KtPrimaryConstructor
   ): Boolean {
     val endsHeader = constructor
-      .siblings(withItself = false)
-      .all(PsiElement::isTrivia)
-    val next = siblings(withItself = false)
+      .nextSiblings()
+      .all(SyntaxNode::isTrivia)
+    val next = nextSiblings()
       .firstOrNull { !it.isTrivia() }
-    val leaf = generateSequence(
-      PsiTreeUtil.nextLeaf(this),
-      PsiTreeUtil::nextLeaf
-    )
-    .firstOrNull { !it.isTrivia() }
+    val leaf = generateSequence(nextLeaf(), SyntaxNode::nextLeaf)
+      .firstOrNull { !it.isTrivia() }
     return endsHeader &&
         when (next) {
           is KtSecondaryConstructor -> true
@@ -88,5 +82,4 @@ internal object EmptyPrimaryConstructorRule : Rule {
   }
 }
 
-private fun PsiElement.isTrivia() = this is PsiWhiteSpace ||
-    PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) != null
+private fun SyntaxNode.isTrivia() = this is WhiteSpace || this is Comment

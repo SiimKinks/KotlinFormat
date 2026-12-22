@@ -137,13 +137,15 @@ The command also builds as a native executable. It starts in about 20 ms instead
 three times as fast, with the same output:
 
 ```sh
-./gradlew :cli:nativeImage
+./gradlew :cli:nativeImage -Ppgo
 cli/build/native/kotlinformat --check src/
 ```
 
 The build uses [Oracle GraalVM](https://www.graalvm.org/downloads/) for JDK 25. Gradle uses an installed one when it
 finds it and otherwise downloads it once, about 350 MB, into its own JDK directory. The executable runs only on the
-operating system and processor architecture it was built on.
+operating system and processor architecture it was built on. `-Ppgo` first builds an executable that records which
+code runs and then optimizes with that recording. It doubles the build time and takes a third off the processor time of
+every run, so leave it out only for a quick build.
 
 ### Gradle plugin
 
@@ -262,7 +264,7 @@ A file is formatted with the nearest `.kotlinformat` in its directory or its par
 
 ## How it works
 
-1. **Parse** with the Kotlin compiler's own PSI parser, so every construct parses exactly as the compiler sees it.
+1. **Parse** with the Kotlin compiler's own lexer and grammar, so every construct parses exactly as the compiler sees it.
 2. **Rewrite** with small, independently configurable rules that turn the syntax tree into text edits. Rules run in a
    fixed order, and whole passes repeat until no rule makes an edit.
 3. **Lay out** by turning the tree into a Wadler/Oppen-style document of text, groups, indents and possible line

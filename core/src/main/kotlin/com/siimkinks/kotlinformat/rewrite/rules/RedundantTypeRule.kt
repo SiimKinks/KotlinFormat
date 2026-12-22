@@ -2,31 +2,31 @@ package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.TypeInference
 import com.siimkinks.kotlinformat.collapseWhitespace
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.KtArrayAccessExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtCallableDeclaration
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtConstantExpression
+import com.siimkinks.kotlinformat.syntax.KtDotQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtImportDirective
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtNamedFunction
+import com.siimkinks.kotlinformat.syntax.KtNullableType
+import com.siimkinks.kotlinformat.syntax.KtPrefixExpression
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtStringTemplateExpression
+import com.siimkinks.kotlinformat.syntax.KtThisExpression
+import com.siimkinks.kotlinformat.syntax.KtTypeReference
+import com.siimkinks.kotlinformat.syntax.KtUserType
+import com.siimkinks.kotlinformat.syntax.descendantsOfType
+import com.siimkinks.kotlinformat.syntax.parentOfType
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtArrayAccessExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtCallableDeclaration
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtConstantExpression
-import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtImportDirective
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtNullableType
-import org.jetbrains.kotlin.psi.KtPrefixExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtStringTemplateExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
-import org.jetbrains.kotlin.psi.KtTypeReference
-import org.jetbrains.kotlin.psi.KtUserType
 import java.math.BigInteger
 
 /**
@@ -70,7 +70,6 @@ internal class RedundantTypeRule(
       return emptyList()
     }
     val colon = declaration
-      .node
       .findChildByType(KtTokens.COLON)
       ?: return emptyList()
     val removeType = TextEdit(
@@ -125,7 +124,7 @@ internal class RedundantTypeRule(
     } as? KtCallExpression
       ?: return null
     val callee = call.calleeExpression as? KtNameReferenceExpression ?: return null
-    val name = callee.getReferencedName()
+    val name = callee.referencedName
     if (name in (shadowed.value ?: return null)) return null
     val calledPath = when (expression) {
       is KtDotQualifiedExpression -> "${expression.receiverExpression.text}.$name"
@@ -175,18 +174,17 @@ internal class RedundantTypeRule(
     val imports = file.importDirectives
     if (imports.any(KtImportDirective::isAllUnder)) return null
     val functions = file.elementsOfType<KtNamedFunction>()
-    val declaredFunctions = functions.mapNotNull(KtNamedFunction::getName)
+    val declaredFunctions = functions.mapNotNull(KtNamedFunction::name)
     val invokable = functions
       .filter { it.name == "invoke" && it.hasModifier(KtTokens.OPERATOR_KEYWORD) }
       .mapNotNull {
-        PsiTreeUtil
-          .getParentOfType(it, KtClass::class.java)
+        it.parentOfType<KtClass>()
           ?.name
       }
     val importedFunctions = imports
-      .filterNot { it.importedFqName?.asString() == "kotlin.collections.${it.importedName}" }
-      .filter { it.importedName?.asString() in collectionFactories }
-      .mapNotNull { it.importedName?.asString() }
+      .filterNot { it.importedFqName == "kotlin.collections.${it.importedName}" }
+      .filter { it.importedName in collectionFactories }
+      .mapNotNull { it.importedName }
     return (declaredFunctions + invokable + importedFunctions).toSet()
   }
 
@@ -232,12 +230,9 @@ internal class RedundantTypeRule(
       return false
     }
     val name = declaration.name
-    val refersToItself = PsiTreeUtil
-      .collectElementsOfType(
-        expression,
-        KtNameReferenceExpression::class.java
-      )
-      .any { it.getReferencedName() == name }
+    val refersToItself = expression
+      .descendantsOfType<KtNameReferenceExpression>()
+      .any { it.referencedName == name }
     return !refersToItself && isSelfTyped(expression)
   }
 
@@ -269,7 +264,7 @@ internal class RedundantTypeRule(
     if (arguments.isEmpty() || call.lambdaArguments.isNotEmpty()) {
       return false
     }
-    if (arguments.any { it.getSpreadElement() != null || it.isNamed() }) {
+    if (arguments.any { it.spreadElement != null || it.isNamed }) {
       return false
     }
     fun infers(expression: KtExpression?, type: String) =
@@ -283,11 +278,11 @@ internal class RedundantTypeRule(
           )
         )
     return arguments.all { argument ->
-      val expression = argument.getArgumentExpression()
+      val expression = argument.argumentExpression
       when (elementTypes.size) {
         1 -> infers(expression, elementTypes[0])
         2 -> (expression as? KtBinaryExpression)
-          ?.takeIf { it.operationReference.getReferencedName() == "to" }
+          ?.takeIf { it.operationReference.referencedName == "to" }
           ?.let {
             infers(it.left, elementTypes[0]) &&
                 infers(it.right, elementTypes[1])
@@ -307,7 +302,7 @@ internal class RedundantTypeRule(
       ?.let {
         (it as? KtConstantExpression)?.let(::numberType)
       }
-    is KtConstantExpression -> when (expression.node.elementType) {
+    is KtConstantExpression -> when (expression.elementType) {
       KtNodeTypes.BOOLEAN_CONSTANT -> "Boolean"
       KtNodeTypes.CHARACTER_CONSTANT -> "Char"
       else -> numberType(expression)
@@ -317,7 +312,7 @@ internal class RedundantTypeRule(
 
   private fun numberType(constant: KtConstantExpression): String? {
     val text = constant.text.replace("_", "")
-    return when (constant.node.elementType) {
+    return when (constant.elementType) {
       KtNodeTypes.FLOAT_CONSTANT -> when {
         text.endsWith('f') || text.endsWith('F') -> "Float"
         else -> "Double"

@@ -1,13 +1,12 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.psi.KtBlockStringTemplateEntry
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockStringTemplateEntry
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtThisExpression
 
 internal object RedundantTemplateBracesRule : Rule {
   override val id = "redundantTemplateBraces"
@@ -38,7 +37,6 @@ internal object RedundantTemplateBracesRule : Rule {
       !isSimple ||
       joinsNext ||
       entry
-        .node
         .comments()
         .isNotEmpty()
     ) {
@@ -48,10 +46,10 @@ internal object RedundantTemplateBracesRule : Rule {
       start = entry.textRange.startOffset,
       end = entry.textRange.endOffset,
       replacement = entry
-        .node
-        .firstChildNode
-        .text
-        .dropLast(1) + expression.text
+        .firstChild
+        ?.text
+        ?.dropLast(1)
+        .orEmpty() + expression.text
     )
   }
 }

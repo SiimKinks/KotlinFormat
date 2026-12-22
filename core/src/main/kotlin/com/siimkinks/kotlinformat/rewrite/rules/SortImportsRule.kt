@@ -4,8 +4,8 @@ import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.parse.compactText
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtImportDirective
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtImportDirective
 
 /**
  * Sorts imports in IntelliJ's default Kotlin layout and removes duplicates: all other imports, then `java`, `javax` and
@@ -23,15 +23,14 @@ internal object SortImportsRule : Rule {
     if (
       imports.isEmpty() ||
       importList
-        .node
         .comments()
         .isNotEmpty()
     ) {
       return emptyList()
     }
-    val current = imports.map { it.node.compactText() }
+    val current = imports.map { it.compactText() }
     val sorted = imports
-      .associateBy { it.node.compactText() }
+      .associateBy { it.compactText() }
       .entries
       .sortedWith(
         compareBy(
@@ -51,8 +50,8 @@ internal object SortImportsRule : Rule {
   }
 
   private fun group(import: KtImportDirective): Int {
-    if (import.aliasName != null) return platformPackages.size + 1
-    val path = "${import.importedFqName?.asString()}."
+    if (import.alias != null) return platformPackages.size + 1
+    val path = "${import.importedFqName}."
     return platformPackages.indexOfFirst(path::startsWith) + 1
   }
 }

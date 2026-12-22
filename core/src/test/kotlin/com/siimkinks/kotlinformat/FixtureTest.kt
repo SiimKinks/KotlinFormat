@@ -1,7 +1,6 @@
 package com.siimkinks.kotlinformat
 
 import com.google.common.truth.Truth.assertWithMessage
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.DynamicContainer
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
@@ -115,12 +114,6 @@ class FixtureTest {
       return formatters.getOrPut(config) {
         KotlinFormatter(config)
       }
-    }
-
-    @JvmStatic
-    @AfterAll
-    fun tearDown() {
-      formatters.values.forEach(KotlinFormatter::close)
     }
   }
 }

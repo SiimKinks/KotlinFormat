@@ -1,16 +1,15 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.shadows
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtNamedFunction
-import org.jetbrains.kotlin.psi.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtNamedFunction
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.descendantsOfType
 
 internal object RedundantUnitRule : Rule {
   override val id = "redundantUnit"
@@ -38,8 +37,7 @@ internal object RedundantUnitRule : Rule {
     val hasComments = generateSequence(parameters.nextSibling) { it.nextSibling }
       .takeWhile { it != type.nextSibling }
       .any {
-        it.node
-          .comments()
+        it.comments()
           .isNotEmpty()
       }
     if (hasComments || function.returnsValue(body)) return null
@@ -54,14 +52,14 @@ internal object RedundantUnitRule : Rule {
     body: KtBlockExpression
   ): Boolean {
     val labels = generateSequence(parent as? KtLabeledExpression) { it.parent as? KtLabeledExpression }
-          .mapNotNull(KtLabeledExpression::getLabelName)
+          .mapNotNull(KtLabeledExpression::labelName)
           .toSet() +
         listOfNotNull(name)
-    return PsiTreeUtil
-      .collectElementsOfType(body, KtReturnExpression::class.java)
+    return body
+      .descendantsOfType<KtReturnExpression>()
       .any {
         it.returnedExpression != null &&
-            (it.getLabelName() == null || it.getLabelName() in labels)
+            (it.labelName == null || it.labelName in labels)
       }
   }
 }

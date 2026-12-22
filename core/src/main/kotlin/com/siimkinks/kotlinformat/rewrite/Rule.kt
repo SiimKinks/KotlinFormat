@@ -1,6 +1,6 @@
 package com.siimkinks.kotlinformat.rewrite
 
-import org.jetbrains.kotlin.psi.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFile
 
 /**
  * A meaning-preserving rewrite. Rules see only the syntax tree and must not depend on the input's whitespace: the

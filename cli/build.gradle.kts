@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import java.lang.reflect.Modifier
 import java.net.URLClassLoader
 import java.util.zip.ZipEntry
@@ -30,9 +31,10 @@ tasks.test {
   }
 }
 
-// The parser creates each syntax element through the constructor that takes its tree node, found by reflection. A
-// native executable can only call the ones listed in its reflection metadata, so this lists every such class in the
-// compiler, for `nativeImage` only. The rest of the metadata is in src/main/resources/META-INF/native-image.
+// Files with syntax errors are read by the compiler's PSI parser, which creates each syntax element through the
+// constructor that takes its tree node, found by reflection. A native executable can only call the ones listed in its
+// reflection metadata, so this lists every such class in the compiler, for `nativeImage` only. The rest of the metadata
+// is in src/main/resources/META-INF/native-image.
 val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
   description = "Lists the compiler's syntax element constructors in the native executable's reflection metadata."
   val classpath = files(configurations.runtimeClasspath)
@@ -86,24 +88,26 @@ val syntaxElementMetadata = tasks.register("syntaxElementMetadata") {
 
 // Optional and not part of `build`: Gradle downloads Oracle GraalVM for it unless a matching one is installed.
 // `bin/native-image` is a link to the launcher used here, and Gradle unpacks links as empty files.
-val nativeImage = tasks.register<Exec>("nativeImage") {
-  description = "Builds the CLI as a native executable with Oracle GraalVM's native-image."
-  group = "distribution"
+val graalVm = javaToolchains.launcherFor {
+  languageVersion = libs
+    .versions
+    .graalvm
+    .map(JavaLanguageVersion::of)
+  vendor = JvmVendorSpec.ORACLE
+  nativeImageCapable = true
+}
+
+fun Exec.buildNativeImage(
+  output: Provider<RegularFile>,
+  options: Provider<List<String>>
+) {
   val classpath = files(
     tasks.jar,
     configurations.runtimeClasspath,
     syntaxElementMetadata
   )
-  val output = layout.buildDirectory.file("native/kotlinformat")
   val mainClass = application.mainClass
-  val graalVm = javaToolchains.launcherFor {
-    languageVersion = libs
-      .versions
-      .graalvm
-      .map(JavaLanguageVersion::of)
-    vendor = JvmVendorSpec.ORACLE
-    nativeImageCapable = true
-  }
+  val graalVm = graalVm
   inputs.files(classpath)
   inputs.property(
     "graalVm",
@@ -112,13 +116,14 @@ val nativeImage = tasks.register<Exec>("nativeImage") {
   outputs.file(output)
   argumentProviders += CommandLineArgumentProvider {
     listOf(
-      "-cp",
-      classpath.asPath,
-      "--no-fallback",
-      "-o",
-      output.get().asFile.path,
-      mainClass.get()
-    )
+          "-cp",
+          classpath.asPath,
+          "--no-fallback",
+          "-o",
+          output.get().asFile.path
+        ) +
+        options.get() +
+        mainClass.get()
   }
   doFirst {
     executable = graalVm
@@ -130,6 +135,80 @@ val nativeImage = tasks.register<Exec>("nativeImage") {
       .path
     output.get().asFile.parentFile.mkdirs()
   }
+}
+
+val instrumentedNativeImage = tasks.register<Exec>("instrumentedNativeImage") {
+  description = "Builds a native executable that records which code runs, for `nativeImage -Ppgo`."
+  buildNativeImage(
+    output = layout.buildDirectory.file("pgo/kotlinformat-instrumented"),
+    options = provider {
+      listOf("--pgo-instrument")
+    }
+  )
+}
+
+val profileSources = tasks.register<Sync>("profileSources") {
+  description = "Collects the Kotlin sources that the native executable's profile is recorded on."
+  from(
+    rootProject
+      .layout
+      .projectDirectory
+      .dir("core/src/test/resources/fixtures")
+  ) {
+    into("samples")
+  }
+  listOf("core", "cli").forEach { module ->
+    from(rootProject.layout.projectDirectory.dir("$module/src")) {
+      include("*/kotlin/**")
+      into(module)
+    }
+  }
+  into(layout.buildDirectory.dir("pgo/sources"))
+}
+
+val nativeImageProfile = tasks.register<Exec>("nativeImageProfile") {
+  description = "Records the profile for `nativeImage -Ppgo` by formatting this repository's sources and fixtures."
+  val instrumented = instrumentedNativeImage.map { it.outputs.files.singleFile }
+  val sources = profileSources.map(Sync::getDestinationDir)
+  val profile = layout.buildDirectory.file("pgo/kotlinformat.iprof")
+  inputs.file(instrumented)
+  inputs.dir(sources)
+  outputs.file(profile)
+  isIgnoreExitValue = true
+  argumentProviders += CommandLineArgumentProvider {
+    listOf(
+      "--no-cache",
+      "--check",
+      sources.get().path,
+      "-XX:ProfilesDumpFile=${profile.get().asFile.path}"
+    )
+  }
+  doFirst {
+    executable = instrumented.get().path
+    standardOutput = ByteArrayOutputStream()
+    errorOutput = ByteArrayOutputStream()
+  }
+  doLast {
+    val status = executionResult.get().exitValue
+    check(status <= 1) { "The instrumented executable failed with exit status $status" }
+  }
+}
+
+val nativeImage = tasks.register<Exec>("nativeImage") {
+  description = "Builds the CLI as a native executable with Oracle GraalVM. -Ppgo optimizes it with a recorded profile."
+  group = "distribution"
+  val profile = nativeImageProfile.map { it.outputs.files.singleFile }
+  val profiled = providers.gradleProperty("pgo").isPresent
+  if (profiled) inputs.file(profile)
+  buildNativeImage(
+    output = layout.buildDirectory.file("native/kotlinformat"),
+    options = provider {
+      when {
+        profiled -> listOf("--pgo=${profile.get().path}")
+        else -> emptyList()
+      }
+    }
+  )
 }
 
 tasks.register<Test>("nativeImageTest") {

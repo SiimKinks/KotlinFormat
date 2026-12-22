@@ -2,16 +2,16 @@ package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.collapseWhitespace
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.KtAnnotationEntry
+import com.siimkinks.kotlinformat.syntax.KtElement
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtFunctionType
+import com.siimkinks.kotlinformat.syntax.KtPropertyAccessor
+import com.siimkinks.kotlinformat.syntax.KtTypeReference
+import com.siimkinks.kotlinformat.syntax.descendantsOfType
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
-import org.jetbrains.kotlin.psi.KtAnnotationEntry
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtFunctionType
-import org.jetbrains.kotlin.psi.KtPropertyAccessor
-import org.jetbrains.kotlin.psi.KtTypeReference
 
 /**
  * Removes the parameter type of a setter, which always equals the property's type, and the return type of a getter when
@@ -36,7 +36,6 @@ internal object RedundantAccessorTypeRule : Rule {
     val range = removedRange(accessor) ?: return "no type"
     return when {
       accessor
-        .node
         .comments()
         .any {
           range.intersects(it.textRange)
@@ -77,9 +76,5 @@ internal fun KtTypeReference?.sameTypeAs(
     other != null &&
     text.collapseWhitespace() == other.text.collapseWhitespace()
 
-private fun KtTypeReference.mayCarryAnnotations() = PsiTreeUtil.findChildOfAnyType(
-  this,
-  false,
-  KtAnnotationEntry::class.java,
-  KtFunctionType::class.java
-) != null
+private fun KtTypeReference.mayCarryAnnotations() = descendantsOfType<KtElement>()
+  .any { it is KtAnnotationEntry || it is KtFunctionType }

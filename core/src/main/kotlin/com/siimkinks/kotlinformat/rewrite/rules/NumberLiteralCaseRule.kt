@@ -1,10 +1,10 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
-import com.siimkinks.kotlinformat.parse.forEachInPreOrder
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.forEachInPreOrder
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtFile
 
 internal object NumberLiteralCaseRule : Rule {
   override val id = "numberLiteralCase"
@@ -17,7 +17,7 @@ internal object NumberLiteralCaseRule : Rule {
 
   override fun edits(file: KtFile): List<TextEdit> {
     val edits = mutableListOf<TextEdit>()
-    file.node.forEachInPreOrder { node ->
+    file.forEachInPreOrder { node ->
       val replacement = when (node.elementType) {
         KtTokens.INTEGER_LITERAL -> integer(node.text)
         KtTokens.FLOAT_LITERAL -> float(node.text)

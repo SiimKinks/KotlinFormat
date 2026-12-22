@@ -1,12 +1,12 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtModifierList
+import com.siimkinks.kotlinformat.syntax.children
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtModifierList
 
 internal object ModifierOrderRule : Rule {
   override val id = "modifierOrder"
@@ -47,15 +47,15 @@ internal object ModifierOrderRule : Rule {
 
   private fun edits(list: KtModifierList): List<TextEdit> {
     if (
-      list.node
-        .comments()
+      list.comments()
         .isNotEmpty()
     ) {
       return emptyList()
     }
     val keywords = list
-      .node
-      .getChildren(KtTokens.MODIFIER_KEYWORDS)
+      .children()
+      .filter { it.elementType in KtTokens.MODIFIER_KEYWORDS }
+      .toList()
       .filter { it.elementType != KtTokens.FUN_KEYWORD }
     if (keywords.any { it.text !in order }) return emptyList()
     val sorted = keywords.sortedBy {

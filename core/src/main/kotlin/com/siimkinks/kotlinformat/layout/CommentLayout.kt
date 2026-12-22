@@ -2,23 +2,25 @@ package com.siimkinks.kotlinformat.layout
 
 import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.parse.compactText
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtStringTemplateExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.descendantsOfType
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 
-internal fun KtFile.kdocsAfterCode() = node
+internal fun KtFile.kdocsAfterCode() = this
   .comments()
   .count { it.elementType == KtTokens.DOC_COMMENT && !it.startsLine }
 
-internal fun DocBuilder.normalized(node: ASTNode): Doc = when {
+internal fun DocBuilder.normalized(
+  node: SyntaxNode
+): Doc = when {
   node.comments()
     .isNotEmpty() -> verbatim(node)
   else -> text(node.compactText())
 }
 
-internal fun DocBuilder.comment(node: ASTNode): Doc {
+internal fun DocBuilder.comment(node: SyntaxNode): Doc {
   if (node.elementType == KtTokens.DOC_COMMENT) {
     when {
       node.startsLine -> kdoc(node.text)?.let {
@@ -66,7 +68,7 @@ internal fun DocBuilder.comment(node: ASTNode): Doc {
   return Doc.AtLineIndent(Doc.Concat(parts))
 }
 
-internal fun DocBuilder.verbatim(node: ASTNode): Doc {
+internal fun DocBuilder.verbatim(node: SyntaxNode): Doc {
   val start = node.startOffset
   val text = node.text.trimEnd()
   addFallback(
@@ -121,13 +123,10 @@ private fun reindented(
   return parts
 }
 
-private fun multilineStrings(node: ASTNode): List<IntRange> {
+private fun multilineStrings(node: SyntaxNode): List<IntRange> {
   val start = node.startOffset
-  val ranges = PsiTreeUtil
-    .collectElementsOfType(
-      node.psi,
-      KtStringTemplateExpression::class.java
-    )
+  val ranges = node
+    .descendantsOfType<KtStringTemplateExpression>()
     .filter { '\n' in it.text }
     .map { (it.textRange.startOffset - start) until (it.textRange.endOffset - start) }
     .sortedBy(IntRange::first)

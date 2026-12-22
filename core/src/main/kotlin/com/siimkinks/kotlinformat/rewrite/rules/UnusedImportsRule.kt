@@ -3,18 +3,19 @@ package com.siimkinks.kotlinformat.rewrite.rules
 import com.siimkinks.kotlinformat.parse.comments
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.kdoc.psi.api.KDoc
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KDoc
+import com.siimkinks.kotlinformat.syntax.KtDotQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtImportDirective
+import com.siimkinks.kotlinformat.syntax.KtImportList
+import com.siimkinks.kotlinformat.syntax.KtPackageDirective
+import com.siimkinks.kotlinformat.syntax.KtSimpleNameExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.child
+import com.siimkinks.kotlinformat.syntax.unquoteIdentifier
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.name.Name
-import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtImportDirective
-import org.jetbrains.kotlin.psi.KtImportList
-import org.jetbrains.kotlin.psi.KtPackageDirective
-import org.jetbrains.kotlin.psi.KtPsiUtil
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.types.expressions.OperatorConventions
 import org.jetbrains.kotlin.util.OperatorNameConventions
 
@@ -34,7 +35,6 @@ internal object UnusedImportsRule : Rule {
     if (
       imports.isEmpty() ||
       importList
-        .node
         .comments()
         .isNotEmpty()
     ) {
@@ -43,9 +43,9 @@ internal object UnusedImportsRule : Rule {
     val names = imports.map { it.namesToFind() }
     val candidates = names.flatMapTo(HashSet()) { it.orEmpty() }
     if (candidates.isEmpty()) return emptyList()
-    val kdocs = mutableListOf<ASTNode>()
+    val kdocs = mutableListOf<SyntaxNode>()
     val used = usedNames(
-      root = file.node,
+      root = file,
       candidates = candidates,
       kdocs = kdocs
     )
@@ -82,12 +82,12 @@ internal object UnusedImportsRule : Rule {
       is KtDotQualifiedExpression -> reference.selectorExpression
       else -> reference
     }
-    val original = (segment as? KtSimpleNameExpression)?.getReferencedName()
+    val original = (segment as? KtSimpleNameExpression)?.referencedName
     if (isAllUnder || original == null) return null
     val alias = alias
       ?.nameIdentifier
       ?.text
-      ?.let(KtPsiUtil::unquoteIdentifier)
+      ?.let(::unquoteIdentifier)
     return listOfNotNull(original, alias).takeUnless { names ->
       names.any {
         it in implicitNames ||
@@ -97,19 +97,19 @@ internal object UnusedImportsRule : Rule {
   }
 
   private fun usedNames(
-    root: ASTNode,
+    root: SyntaxNode,
     candidates: Set<String>,
-    kdocs: MutableList<ASTNode>
+    kdocs: MutableList<SyntaxNode>
   ): MutableSet<String> {
     val used = HashSet<String>()
     val lengths = BooleanArray(candidates.maxOf(String::length) + 1)
     for (candidate in candidates) {
       lengths[candidate.length] = true
     }
-    fun visit(node: ASTNode, header: Boolean): Boolean {
+    fun visit(node: SyntaxNode, header: Boolean): Boolean {
       when {
-        node.psi is KDoc -> kdocs += node
-        node.psi is PsiComment -> Unit
+        node is KDoc -> kdocs += node
+        node is Comment -> Unit
         node.elementType == KtTokens.IDENTIFIER -> {
           val length = node.textLength
           if (
@@ -118,22 +118,20 @@ internal object UnusedImportsRule : Rule {
           ) {
             return false
           }
-          val name = KtPsiUtil.unquoteIdentifier(node.text)
+          val name = unquoteIdentifier(node.text)
           if (name in candidates) used += name
           return used.size == candidates.size
         }
         else -> {
-          val inHeader = header ||
-              node.psi is KtImportList ||
-              node.psi is KtPackageDirective
-          var child = node.firstChildNode
+          val inHeader = header || node is KtImportList || node is KtPackageDirective
+          var child = node.firstChild
           while (child != null) {
             val done = visit(
               node = child,
               header = inHeader
             )
             if (done) return true
-            child = child.treeNext
+            child = child.nextSibling
           }
         }
       }

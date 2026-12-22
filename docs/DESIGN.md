@@ -26,14 +26,11 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 ## Pipeline
 
-1. **Parse** with the Kotlin compiler's PSI parser (`kotlin-compiler-embeddable`). Indentation before the first token
-   is dropped first, and as much of it from the continuation lines of a block comment that starts the file. The
-   parser attaches a comment that starts the file to the declaration below it only when nothing precedes the comment,
-   and output never starts with whitespace, so an indented first comment would otherwise parse differently in the
-   output. The whole file is parsed in one pass. The compiler itself parses the body of a function or lambda only
-   when something reads it, and a file with a syntax error is parsed again that way, so the position and message of
-   a syntax error are the compiler's. The compiler's entry point for parsing in one pass is package-private, which
-   is why `core` has one file in the compiler's package `org.jetbrains.kotlin.parsing`.
+1. **Parse** with the Kotlin compiler's lexer and grammar (`kotlin-compiler-embeddable`) into a syntax tree of our
+   own (see [Syntax tree](#syntax-tree)). Indentation before the first token is dropped first, and as much of it from
+   the continuation lines of a block comment that starts the file. The parser attaches a comment that starts the file
+   to the declaration below it only when nothing precedes the comment, and output never starts with whitespace, so an
+   indented first comment would otherwise parse differently in the output.
 2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, pass
    after pass, until every rule has run on the final text without making an edit. Rules see the tree, not
    whitespace, and make no edits on their own output.
@@ -47,6 +44,31 @@ reference for what the formatter does and why. Change it in the same commit as a
    layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
    compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
    out again, and when that prints the same text, its tree is the one compared.
+
+### Syntax tree
+
+The compiler's grammar doesn't build a tree itself. It calls a builder: advance one token, open a node, close it as an
+`if` expression. In the compiler that builder makes a PSI tree, which is written for an IDE: every element exists twice,
+as a tree node and as a PSI object, text is copied, access takes locks, and all of it needs an IntelliJ application
+environment that takes most of a small run to set up. A formatter reads a tree and throws it away, so `core` has its
+own builder and tree in the package `syntax`:
+
+- `SyntaxTreeBuilder` implements the compiler's builder interface, so the grammar that decides how a file parses is
+  JetBrains' own, unmodified, and mostly picks up new syntax by upgrading the compiler. Two things are our code and need
+  checking on an upgrade: joining `?` and `.` into one operator, as `SemanticWhitespaceAwarePsiBuilderImpl` does, and
+  placing comments and whitespace, for which the grammar still supplies the rules.
+- `SyntaxNode` is a node and an element in one: a type, two offsets into the source and links to its neighbours. Its
+  subclasses have the compiler's names, such as `KtCallExpression`, and the accessors the formatter uses. A finished
+  tree never changes. A KDoc is a single comment token.
+- The compiler's entry point for parsing a whole file in one pass is package-private, which is why `core` has one file
+  in the compiler's package `org.jetbrains.kotlin.parsing`.
+- A file with a syntax error is parsed again by the compiler's PSI parser (`CompilerParser`), so the position and
+  message of a syntax error are the compiler's. So is a file nested so deeply that parsing it in one pass overflows the
+  stack, because the PSI parser takes function and lambda bodies one at a time. That parser is only set up when such a
+  file turns up.
+
+`SyntaxTreeTest` keeps the tree honest: for every fixture and a list of unusual snippets it compares the structure, the
+offsets and every accessor with the compiler's PSI.
 
 ### Safety checks
 
@@ -2629,10 +2651,12 @@ the CLI applies the config file. The plugin resolves no versions: a `version` it
   Gradle downloads it. Gradle's own download plugin offers only GraalVM Community Edition, whose executable needs about
   a fifth more processor time, so a resolver in `settings.gradle.kts` gives Gradle the address on Oracle's download
   site. The executable takes the same arguments and gives the same output, messages and exit status, starts in about 20
-  ms instead of 0.6 s, and checks a codebase about three times as fast. No JVM option applies to it. Its stack frames
-  are smaller, so the 16 MiB stack holds about three times as many levels of nesting: a file nested that deeply formats
-  with the executable and fails with a stack overflow on the JVM. The Gradle plugin always runs the formatter on the
-  JVM.
+  ms instead of 0.6 s, and checks a codebase about three times as fast. With `-Ppgo` the task first builds an
+  instrumented executable, formats this repository's sources and fixtures with it, and optimizes with the recorded
+  profile, which takes twice as long to build and saves a third of the processor time of a run. The profile is recorded
+  anew each time, never committed. No JVM option applies to it. Its stack frames are smaller, so the 16 MiB stack holds
+  about three times as many levels of nesting: a file nested that deeply formats with the executable and fails with a
+  stack overflow on the JVM. The Gradle plugin always runs the formatter on the JVM.
 
 ### IntelliJ plugin
 
@@ -2673,15 +2697,15 @@ The plugin in `intellij-plugin` adds no formatting of its own: it runs the comma
 - **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories,
   with the default options and again with `maxLineLength = 60`, and fails on any error, structure change or
   non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
-  layout decisions that don't survive a second pass. Files are formatted in parallel, one formatter per thread, and
-  reported in path order.
+  layout decisions that don't survive a second pass. Files are formatted in parallel, and reported in path
+  order.
 - **Internal errors**: the CLI tests that need a file to fail format 100,000 nested parentheses on workers with a
   1 MiB stack instead of the 16 MiB one. How much stack a level of nesting takes depends on what the JVM has compiled
   so far, from over 500 bytes down to under 300, so on 16 MiB such a file sometimes formats. On 1 MiB it would need
   to fit a level in 10 bytes, less than one stack frame.
 - **Native executable**: `./gradlew :cli:nativeImageTest` builds the executable and runs it on every fixture input and
-  on a file of rarely used syntax. What it prints, returns and writes must equal what the CLI does on the JVM. The
-  parser creates syntax elements by reflection, which an executable can only do for the classes listed in its metadata:
-  `nativeImage` lists every syntax element class of the compiler, and `cli/src/main/resources/META-INF/native-image`
-  lists what setting up the parser needs. Run the test after upgrading `kotlin-compiler-embeddable`. A missing entry
-  fails the file or the start, never changes output.
+  on a file of rarely used syntax, each also with a syntax error added. What it prints, returns and writes must equal
+  what the CLI does on the JVM. The PSI parser that reads files with syntax errors creates its elements by reflection,
+  which an executable can only do for the classes listed in its metadata: `nativeImage` lists every syntax element class
+  of the compiler, and `cli/src/main/resources/META-INF/native-image` lists what setting up the parser needs. Run the
+  test after upgrading `kotlin-compiler-embeddable`. A missing entry fails the file or the start, never changes output.

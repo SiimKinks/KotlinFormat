@@ -3,24 +3,26 @@ package com.siimkinks.kotlinformat.rewrite.rules
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.wordSeparator
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtAnnotatedExpression
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtLabeledExpression
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtLoopExpression
+import com.siimkinks.kotlinformat.syntax.KtPropertyAccessor
+import com.siimkinks.kotlinformat.syntax.KtWhenEntry
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.child
+import com.siimkinks.kotlinformat.syntax.nextLeaf
+import com.siimkinks.kotlinformat.syntax.parentOfType
+import com.siimkinks.kotlinformat.syntax.prevLeaf
+import com.siimkinks.kotlinformat.syntax.prevSiblings
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.com.intellij.psi.TokenType
-import org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.TreeUtil
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotatedExpression
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtLabeledExpression
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtLoopExpression
-import org.jetbrains.kotlin.psi.KtPropertyAccessor
-import org.jetbrains.kotlin.psi.KtWhenEntry
 
 /**
  * Removes semicolons that only end a statement, declaration or `when` entry. A semicolon followed by more code on the
@@ -50,12 +52,12 @@ internal object RedundantSemicolonsRule : Rule {
 
   override fun edits(file: KtFile): List<TextEdit> {
     val text = file.text
-    val semicolons = mutableListOf<ASTNode>()
-    visit(file.node) {
+    val semicolons = mutableListOf<SyntaxNode>()
+    visit(file) {
       if (isRemovable(it)) semicolons += it
     }
     val removable = semicolons
-      .map(ASTNode::getStartOffset)
+      .map(SyntaxNode::startOffset)
       .toSet()
     return semicolons.mapNotNull { semicolon ->
       val offset = semicolon.startOffset
@@ -68,7 +70,7 @@ internal object RedundantSemicolonsRule : Rule {
           start = offset,
           end = offset + 1,
           replacement = when {
-            semicolon.treeParent.elementType == KtNodeTypes.THEN -> wordSeparator(
+            semicolon.parent?.elementType == KtNodeTypes.THEN -> wordSeparator(
               text = text,
               index = offset + 1
             )
@@ -87,60 +89,55 @@ internal object RedundantSemicolonsRule : Rule {
     }
   }
 
-  private fun isRemovable(semicolon: ASTNode): Boolean {
-    val parent = semicolon.treeParent
+  private fun isRemovable(semicolon: SyntaxNode): Boolean {
+    val parent = checkNotNull(semicolon.parent)
     if (semicolon.endsEmptyBody()) return false
     val next = generateSequence(
-      TreeUtil.nextLeaf(semicolon),
-      TreeUtil::nextLeaf
+      semicolon.nextLeaf(),
+      SyntaxNode::nextLeaf
     )
-    .firstOrNull(ASTNode::isCode)
+    .firstOrNull(SyntaxNode::isCode)
     return when {
       parent.isEnumBody() && semicolon.endsEnumEntries() -> next?.closes(parent) == true
       parent.elementType == KtNodeTypes.THEN -> true
-      parent.elementType == KtNodeTypes.PROPERTY_ACCESSOR -> next?.startsAccessorOf(parent.treeParent) == true
-      parent.elementType == KtNodeTypes.ENUM_ENTRY -> next?.closes(parent.treeParent) == true
+      parent.elementType == KtNodeTypes.PROPERTY_ACCESSOR -> next?.startsAccessorOf(checkNotNull(parent.parent)) == true
+      parent.elementType == KtNodeTypes.ENUM_ENTRY -> next?.closes(checkNotNull(parent.parent)) == true
       parent.elementType == KtNodeTypes.WHEN -> next?.startsLambda() != true
-      parent.elementType in removableParents || parent.psi is KtFile -> next?.elementType !in continuingTokens &&
+      parent.elementType in removableParents || parent is KtFile -> next?.elementType !in continuingTokens &&
           next?.startsLambda() != true
       else -> false
     }
   }
 
-  private fun ASTNode.isEnumBody() = (treeParent?.psi as? KtClass)?.isEnum() == true
+  private fun SyntaxNode.isEnumBody() = (parent as? KtClass)?.isEnum == true
 
-  private fun ASTNode.endsEnumEntries(): Boolean =
-      treeParent.findChildByType(KtNodeTypes.ENUM_ENTRY) == null &&
-      generateSequence(treePrev, ASTNode::getTreePrev)
-        .none { it.psi is KtDeclaration || it.elementType == KtTokens.SEMICOLON }
+  private fun SyntaxNode.endsEnumEntries(): Boolean =
+      parent?.findChildByType(KtNodeTypes.ENUM_ENTRY) == null &&
+      prevSiblings()
+        .none { it is KtDeclaration || it.elementType == KtTokens.SEMICOLON }
 
-  private fun ASTNode.startsLambda() = generateSequence(
-    psi,
-    PsiElement::getParent
+  private fun SyntaxNode.startsLambda() = generateSequence(
+    this,
+    SyntaxNode::parent
   )
   .takeWhile { it.textRange.startOffset == startOffset && it !is KtWhenEntry }
-  .any(PsiElement::isLambda)
+  .any(SyntaxNode::isLambda)
 
-  private fun ASTNode.closes(body: ASTNode) = elementType == KtTokens.RBRACE && treeParent == body
+  private fun SyntaxNode.closes(body: SyntaxNode) = elementType == KtTokens.RBRACE && parent == body
 
-  private fun ASTNode.startsAccessorOf(
-    property: ASTNode
+  private fun SyntaxNode.startsAccessorOf(
+    property: SyntaxNode
   ): Boolean {
-    val accessor = PsiTreeUtil
-      .getParentOfType(psi, KtPropertyAccessor::class.java)
-      ?: return false
-    return accessor.node.treeParent == property &&
+    val accessor = parentOfType<KtPropertyAccessor>() ?: return false
+    return accessor.parent == property &&
         accessor.textRange.startOffset == startOffset
   }
 
-  private fun ASTNode.endsEmptyBody(): Boolean {
-    val previous = generateSequence(
-      TreeUtil.prevLeaf(this),
-      TreeUtil::prevLeaf
-    )
-    .firstOrNull(ASTNode::isCode)
-    ?: return false
-    return when (val owner = previous.treeParent.psi) {
+  private fun SyntaxNode.endsEmptyBody(): Boolean {
+    val previous = generateSequence(prevLeaf(), SyntaxNode::prevLeaf)
+      .firstOrNull(SyntaxNode::isCode)
+      ?: return false
+    return when (val owner = previous.parent) {
       is KtLoopExpression -> previous.elementType == KtTokens.RPAR && owner.body == null
       is KtIfExpression -> when (previous.elementType) {
         KtTokens.RPAR -> owner.then == null
@@ -151,10 +148,10 @@ internal object RedundantSemicolonsRule : Rule {
     }
   }
 
-  private fun endsLine(semicolon: ASTNode): Boolean {
+  private fun endsLine(semicolon: SyntaxNode): Boolean {
     val next = generateSequence(
-      TreeUtil.nextLeaf(semicolon),
-      TreeUtil::nextLeaf
+      semicolon.nextLeaf(),
+      SyntaxNode::nextLeaf
     )
     .firstOrNull {
       it.elementType != KtTokens.BLOCK_COMMENT &&
@@ -167,28 +164,26 @@ internal object RedundantSemicolonsRule : Rule {
   }
 
   private fun visit(
-    node: ASTNode,
-    onSemicolon: (ASTNode) -> Unit
+    node: SyntaxNode,
+    onSemicolon: (SyntaxNode) -> Unit
   ) {
     if (node.elementType == KtTokens.SEMICOLON) onSemicolon(node)
-    var child = node.firstChildNode
+    var child = node.firstChild
     while (child != null) {
       visit(child, onSemicolon)
-      child = child.treeNext
+      child = child.nextSibling
     }
   }
 }
 
-private fun PsiElement.isLambda(): Boolean = when (this) {
+private fun SyntaxNode.isLambda(): Boolean = when (this) {
   is KtLambdaExpression -> true
   is KtLabeledExpression -> baseExpression?.isLambda() == true
   is KtAnnotatedExpression -> baseExpression?.isLambda() == true
   else -> false
 }
 
-private fun ASTNode.isCode() =
-    elementType != TokenType.WHITE_SPACE &&
-    PsiTreeUtil.getParentOfType(psi, PsiComment::class.java, false) == null
+private fun SyntaxNode.isCode() = elementType != TokenType.WHITE_SPACE && this !is Comment
 
 private fun String.lineAround(offset: Int): IntRange {
   val start = lastIndexOf('\n', startIndex = offset - 1) + 1

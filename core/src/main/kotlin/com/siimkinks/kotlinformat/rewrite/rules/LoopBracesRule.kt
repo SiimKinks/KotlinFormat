@@ -1,17 +1,17 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtLoopExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.children
+import com.siimkinks.kotlinformat.syntax.nextLeaf
 import org.jetbrains.kotlin.KtNodeTypes
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.impl.source.tree.TreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtLoopExpression
 
 internal object LoopBracesRule : Rule {
   override val id = "loopBraces"
@@ -23,16 +23,16 @@ internal object LoopBracesRule : Rule {
 
   private fun KtLoopExpression.needsBraces(): Boolean {
     val body = body ?: return false
-    val container = node
+    val container = this
       .findChildByType(KtNodeTypes.BODY)
       ?: return false
     return body !is KtBlockExpression &&
-        (node.getChildren(null) + container.getChildren(null)).none { it.psi is PsiComment }
+        (children() + container.children()).none { it is Comment }
   }
 
   private fun KtLoopExpression.isInsideLoopNeedingBraces(): Boolean = generateSequence(
     parent,
-    PsiElement::getParent
+    SyntaxNode::parent
   )
   .filterIsInstance<KtLoopExpression>()
   .any { it.needsBraces() }
@@ -63,17 +63,13 @@ internal object LoopBracesRule : Rule {
     )
   }
 
-  private fun PsiElement.trailingLineComment(): PsiElement? {
-    val next = TreeUtil
-      .nextLeaf(node)
-      ?: return null
-    val candidate = when (next.psi) {
-      is PsiWhiteSpace if '\n' in next.text -> return null
-      is PsiWhiteSpace -> TreeUtil.nextLeaf(next)
+  private fun SyntaxNode.trailingLineComment(): SyntaxNode? {
+    val next = nextLeaf() ?: return null
+    val candidate = when (next) {
+      is WhiteSpace if '\n' in next.text -> return null
+      is WhiteSpace -> next.nextLeaf()
       else -> next
     }
-    return candidate
-      ?.takeIf { it.elementType == KtTokens.EOL_COMMENT }
-      ?.psi
+    return candidate?.takeIf { it.elementType == KtTokens.EOL_COMMENT }
   }
 }

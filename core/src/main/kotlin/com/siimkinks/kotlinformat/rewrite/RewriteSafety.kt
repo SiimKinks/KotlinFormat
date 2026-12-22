@@ -1,66 +1,60 @@
 package com.siimkinks.kotlinformat.rewrite
 
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.parse.leaves
-import org.jetbrains.kotlin.com.intellij.lang.ASTNode
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtArrayAccessExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpressionWithTypeRHS
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtClassOrObject
+import com.siimkinks.kotlinformat.syntax.KtCollectionLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtConstantExpression
+import com.siimkinks.kotlinformat.syntax.KtContainerNodeForControlStructureBody
+import com.siimkinks.kotlinformat.syntax.KtDoubleColonExpression
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtIfExpression
+import com.siimkinks.kotlinformat.syntax.KtIsExpression
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtNamedDeclaration
+import com.siimkinks.kotlinformat.syntax.KtObjectLiteralExpression
+import com.siimkinks.kotlinformat.syntax.KtParenthesizedExpression
+import com.siimkinks.kotlinformat.syntax.KtPostfixExpression
+import com.siimkinks.kotlinformat.syntax.KtPrefixExpression
+import com.siimkinks.kotlinformat.syntax.KtQualifiedExpression
+import com.siimkinks.kotlinformat.syntax.KtSimpleNameExpression
+import com.siimkinks.kotlinformat.syntax.KtStringTemplateExpression
+import com.siimkinks.kotlinformat.syntax.KtSuperExpression
+import com.siimkinks.kotlinformat.syntax.KtThisExpression
+import com.siimkinks.kotlinformat.syntax.KtTryExpression
+import com.siimkinks.kotlinformat.syntax.KtTypeAlias
+import com.siimkinks.kotlinformat.syntax.KtTypeParameter
+import com.siimkinks.kotlinformat.syntax.KtTypeReference
+import com.siimkinks.kotlinformat.syntax.KtWhenExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.firstChild
+import com.siimkinks.kotlinformat.syntax.nextLeaf
+import com.siimkinks.kotlinformat.syntax.prevLeaf
 import org.jetbrains.kotlin.com.intellij.psi.tree.TokenSet
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtArrayAccessExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBinaryExpressionWithTypeRHS
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtClassOrObject
-import org.jetbrains.kotlin.psi.KtCollectionLiteralExpression
-import org.jetbrains.kotlin.psi.KtConstantExpression
-import org.jetbrains.kotlin.psi.KtContainerNodeForControlStructureBody
-import org.jetbrains.kotlin.psi.KtDoubleColonExpression
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtIfExpression
-import org.jetbrains.kotlin.psi.KtIsExpression
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtNamedDeclaration
-import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
-import org.jetbrains.kotlin.psi.KtParenthesizedExpression
-import org.jetbrains.kotlin.psi.KtPostfixExpression
-import org.jetbrains.kotlin.psi.KtPrefixExpression
-import org.jetbrains.kotlin.psi.KtQualifiedExpression
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtStringTemplateExpression
-import org.jetbrains.kotlin.psi.KtSuperExpression
-import org.jetbrains.kotlin.psi.KtThisExpression
-import org.jetbrains.kotlin.psi.KtTryExpression
-import org.jetbrains.kotlin.psi.KtTypeAlias
-import org.jetbrains.kotlin.psi.KtTypeParameter
-import org.jetbrains.kotlin.psi.KtTypeReference
-import org.jetbrains.kotlin.psi.KtWhenExpression
 
-internal fun PsiElement.codeLeafBefore(): PsiElement? = generateSequence(PsiTreeUtil.prevLeaf(this)) {
-  PsiTreeUtil.prevLeaf(it)
-}
-.firstOrNull { it.isCode() && !it.isBranchBrace() }
+internal fun SyntaxNode.codeLeafBefore(): SyntaxNode? = generateSequence(prevLeaf()) { it.prevLeaf() }
+  .firstOrNull { it.isCode() && !it.isBranchBrace() }
 
-internal fun PsiElement.codeLeafAfter(): PsiElement? = generateSequence(PsiTreeUtil.nextLeaf(this)) {
-  PsiTreeUtil.nextLeaf(it)
-}
-.firstOrNull { it.isCode() && !it.isBranchBrace() }
+internal fun SyntaxNode.codeLeafAfter(): SyntaxNode? = generateSequence(nextLeaf()) { it.nextLeaf() }
+  .firstOrNull { it.isCode() && !it.isBranchBrace() }
 
-private fun PsiElement.isCode() = this !is PsiWhiteSpace &&
-    textLength > 0 &&
-    PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
+private fun SyntaxNode.isCode() = this !is WhiteSpace && textLength > 0 && this !is Comment
 
-private fun PsiElement.isBranchBrace() =
-    (node.elementType == KtTokens.LBRACE || node.elementType == KtTokens.RBRACE) &&
+private fun SyntaxNode.isBranchBrace() =
+    (elementType == KtTokens.LBRACE || elementType == KtTokens.RBRACE) &&
     (parent as? KtBlockExpression)?.isSingleStatementBranch() == true
 
 internal fun KtBlockExpression.isSingleStatementBranch(): Boolean =
     parent is KtContainerNodeForControlStructureBody &&
-    parent.parent is KtIfExpression &&
+    parent?.parent is KtIfExpression &&
     statements.size == 1
 
 private val braces = TokenSet.create(KtTokens.LBRACE, KtTokens.RBRACE)
@@ -72,9 +66,9 @@ internal val allBrackets = TokenSet.orSet(
   TokenSet.create(KtTokens.RPAR, KtTokens.RBRACKET, KtTokens.RBRACE)
 )
 
-internal fun ASTNode.unnestedLeaves(
+internal fun SyntaxNode.unnestedLeaves(
   brackets: TokenSet = braces
-): List<ASTNode> {
+): List<SyntaxNode> {
   var depth = 0
   return leavesOutsideStrings()
     .filter { leaf ->
@@ -86,10 +80,10 @@ internal fun ASTNode.unnestedLeaves(
     .toList()
 }
 
-internal fun ASTNode.lineBreaksToSpaces(
+internal fun SyntaxNode.lineBreaksToSpaces(
   brackets: TokenSet = braces
 ): List<TextEdit> = unnestedLeaves(brackets)
-  .filter { it.psi is PsiWhiteSpace && '\n' in it.text }
+  .filter { it is WhiteSpace && '\n' in it.text }
   .map {
     TextEdit(
       start = it.startOffset,
@@ -98,29 +92,26 @@ internal fun ASTNode.lineBreaksToSpaces(
     )
   }
 
-private fun ASTNode.leavesOutsideStrings(): Sequence<ASTNode> = when {
-  psi is KtStringTemplateExpression -> emptySequence()
-  firstChildNode == null || psi is PsiComment -> sequenceOf(this)
-  else -> generateSequence(firstChildNode) { it.treeNext }
+private fun SyntaxNode.leavesOutsideStrings(): Sequence<SyntaxNode> = when {
+  this is KtStringTemplateExpression -> emptySequence()
+  firstChild == null || this is Comment -> sequenceOf(this)
+  else -> generateSequence(firstChild) { it.nextSibling }
     .flatMap { it.leavesOutsideStrings() }
 }
 
 internal fun KtTypeReference.clashesWithArrow(): Boolean =
     text.endsWith(")") ||
-    node
+    this
       .leaves()
       .any { it.elementType == KtTokens.ARROW }
 
-internal fun KtExpression.hasAngleBrackets(): Boolean = node
+internal fun KtExpression.hasAngleBrackets(): Boolean = this
   .leaves()
   .any { it.elementType == KtTokens.LT || it.elementType == KtTokens.GT }
 
-internal fun PsiElement?.isListSeparator(): Boolean = this
-      ?.node
-      ?.elementType == KtTokens.COMMA ||
-    this
-      ?.node
-      ?.elementType == KtTokens.ARROW
+internal fun SyntaxNode?.isListSeparator(): Boolean =
+    this?.elementType == KtTokens.COMMA ||
+    this?.elementType == KtTokens.ARROW
 
 internal fun wordSeparator(
   text: String,
@@ -169,9 +160,6 @@ internal fun KtFile.shadows(
             it is KtTypeParameter
           )
     }
-  val imports = importDirectives.any {
-    it.importedName?.asString() == name &&
-        it.importedFqName?.asString() != fqName
-  }
+  val imports = importDirectives.any { it.importedName == name && it.importedFqName != fqName }
   return declares || imports
 }

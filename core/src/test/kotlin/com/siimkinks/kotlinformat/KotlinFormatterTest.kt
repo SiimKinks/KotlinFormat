@@ -1,7 +1,6 @@
 package com.siimkinks.kotlinformat
 
 import com.google.common.truth.Truth.assertThat
-import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
@@ -234,10 +233,10 @@ class KotlinFormatterTest {
 
   @Test
   fun `disabled rules do not run`() {
-    KotlinFormatter(FormatConfig(disabledRules = setOf("sortImports"))).use { unsorted ->
-      assertThat(unsorted.format("import b.B\nimport a.A\n\nval x = A(B)\n"))
-        .isEqualTo("import b.B\nimport a.A\n\nval x = A(B)\n")
-    }
+    val unsorted = KotlinFormatter(FormatConfig(disabledRules = setOf("sortImports")))
+
+    assertThat(unsorted.format("import b.B\nimport a.A\n\nval x = A(B)\n"))
+      .isEqualTo("import b.B\nimport a.A\n\nval x = A(B)\n")
   }
 
   @Test
@@ -255,7 +254,7 @@ class KotlinFormatterTest {
           disabledRules = setOf(rule)
         )
       )
-      .use { it.format(source) }
+      .format(source)
     }
 
     assertThat(formatted)
@@ -299,7 +298,7 @@ class KotlinFormatterTest {
     val source = "class A {\n  private val max: Int get(): Int = 10\n}\n"
     val formatted = listOf(emptySet(), setOf("redundantAccessorType")).map { disabledRules ->
       KotlinFormatter(FormatConfig(disabledRules = disabledRules))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted)
@@ -323,7 +322,7 @@ class KotlinFormatterTest {
       |""".trimMargin()
     val formatted = TypeInference.entries.associateWith { level ->
       KotlinFormatter(FormatConfig(typeInference = level))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted).isEqualTo(
@@ -365,7 +364,7 @@ class KotlinFormatterTest {
     )
     .associateWith { level ->
       KotlinFormatter(FormatConfig(typeInference = level))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted).isEqualTo(
@@ -397,7 +396,7 @@ class KotlinFormatterTest {
     val source = "class A {\n  val retries: Int = 3\n}\n"
     val formatted = listOf(true, false).map { explicitApi ->
       KotlinFormatter(FormatConfig(explicitApi = explicitApi))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted)
@@ -438,7 +437,7 @@ class KotlinFormatterTest {
         "fun named() = Point(x = 1, y = 2,)\n"
     val formatted = listOf(false, true).map { enabled ->
       KotlinFormatter(FormatConfig(trailingCommas = enabled))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted)
@@ -456,7 +455,7 @@ class KotlinFormatterTest {
     val source = "enum class A { B, C }\nenum class D { E, F, ; fun g() = E }\n"
     val formatted = listOf(false, true).map { enabled ->
       KotlinFormatter(FormatConfig(trailingCommas = enabled))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted)
@@ -472,7 +471,7 @@ class KotlinFormatterTest {
     val source = "val digits = (0..9).toList()\nval tail = n + 1 ..< n + k\n"
     val formatted = listOf(true, false).map { spaced ->
       KotlinFormatter(FormatConfig(spaceAroundRanges = spaced))
-        .use { it.format(source) }
+        .format(source)
     }
 
     assertThat(formatted)
@@ -492,22 +491,30 @@ class KotlinFormatterTest {
   }
 
   @Test
-  fun `closing a formatter twice leaves the other formatters working`() {
-    val closed = KotlinFormatter()
-    closed.close()
-    closed.close()
+  fun `threads share a formatter`() {
+    val sources = List(200) { index ->
+      when {
+        index % 10 == 0 -> "val a$index = (\n"
+        else -> "val  a$index:Int = $index;"
+      }
+    }
 
-    assertThat(formatter.format("val  a = 1\n"))
-      .isEqualTo("val a = 1\n")
+    fun outcome(source: String) = try {
+      formatter.format(source)
+    } catch (e: FormatException.SyntaxError) {
+      e.message
+    }
+
+    assertThat(
+      sources
+        .parallelStream()
+        .map(::outcome)
+        .toList()
+    )
+    .isEqualTo(sources.map(::outcome))
   }
 
   companion object {
     private val formatter = KotlinFormatter()
-
-    @JvmStatic
-    @AfterAll
-    fun tearDown() {
-      formatter.close()
-    }
   }
 }

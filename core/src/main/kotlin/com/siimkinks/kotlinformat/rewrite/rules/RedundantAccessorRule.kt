@@ -1,28 +1,29 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtAnnotationEntry
+import com.siimkinks.kotlinformat.syntax.KtBinaryExpression
+import com.siimkinks.kotlinformat.syntax.KtBlockExpression
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtClassBody
+import com.siimkinks.kotlinformat.syntax.KtExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtModifierList
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.KtPropertyAccessor
+import com.siimkinks.kotlinformat.syntax.KtReturnExpression
+import com.siimkinks.kotlinformat.syntax.KtScript
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.lastLeaf
+import com.siimkinks.kotlinformat.syntax.nextLeaf
+import com.siimkinks.kotlinformat.syntax.prevLeaf
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
-import org.jetbrains.kotlin.com.intellij.psi.util.PsiTreeUtil
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtAnnotationEntry
-import org.jetbrains.kotlin.psi.KtBinaryExpression
-import org.jetbrains.kotlin.psi.KtBlockExpression
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtClassBody
-import org.jetbrains.kotlin.psi.KtExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtModifierList
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
-import org.jetbrains.kotlin.psi.KtProperty
-import org.jetbrains.kotlin.psi.KtPropertyAccessor
-import org.jetbrains.kotlin.psi.KtReturnExpression
-import org.jetbrains.kotlin.psi.KtScript
 
 /**
  * Removes accessors that restate the default, `get() = field` and `set(value) { field = value }`. An accessor with
@@ -121,7 +122,7 @@ internal object RedundantAccessorRule : Rule {
           assignment.left.isField() &&
           name != null &&
           name != "field" &&
-          assigned?.getReferencedName() == name
+          assigned?.referencedName == name
     }
   }
 
@@ -148,7 +149,7 @@ internal object RedundantAccessorRule : Rule {
       property.isLocal && property.parent?.parent !is KtScript -> "local property"
       property.fieldDeclaration != null -> "explicit backing field"
       property.hasModifier(KtTokens.CONST_KEYWORD) -> "const property"
-      property.annotationEntries.any { it.shortName?.asString() == "JvmField" } -> "@JvmField property"
+      property.annotationEntries.any { it.shortName == "JvmField" } -> "@JvmField property"
       accessor.isSetter && !property.isVar -> "setter of a val"
       else -> null
     }
@@ -163,7 +164,7 @@ internal object RedundantAccessorRule : Rule {
       propertyModifiers.any(property::hasModifier) -> "lateinit, abstract, expect, external or inline property"
       owner != null &&
           (
-            owner.isInterface() ||
+            owner.isInterface ||
             owner.hasModifier(KtTokens.EXPECT_KEYWORD) ||
             owner.hasModifier(KtTokens.EXTERNAL_KEYWORD)
           ) -> "interface, expect or external class"
@@ -201,7 +202,6 @@ internal object RedundantAccessorRule : Rule {
     )
     return when {
       property
-        .node
         .comments()
         .any {
           checked.intersects(it.textRange)
@@ -213,7 +213,7 @@ internal object RedundantAccessorRule : Rule {
 
   private fun KtPropertyAccessor.returnedExpression(): KtExpression? = when (val body = bodyExpression) {
     is KtBlockExpression -> (body.statements.singleOrNull() as? KtReturnExpression)
-      ?.takeIf { it.getTargetLabel() == null }
+      ?.takeIf { it.targetLabel == null }
       ?.returnedExpression
     else -> body
   }
@@ -224,8 +224,8 @@ internal object RedundantAccessorRule : Rule {
     val open = hasModifier(KtTokens.OPEN_KEYWORD) ||
         (hasModifier(KtTokens.OVERRIDE_KEYWORD) && !hasModifier(KtTokens.FINAL_KEYWORD))
     val subclassable = owner != null &&
-        !owner.isInterface() &&
-        !owner.isEnum() &&
+        !owner.isInterface &&
+        !owner.isEnum &&
         listOf(
           KtTokens.OPEN_KEYWORD,
           KtTokens.ABSTRACT_KEYWORD,
@@ -235,34 +235,24 @@ internal object RedundantAccessorRule : Rule {
     return open && subclassable
   }
 
-  private fun PsiElement.codeBefore(): PsiElement = generateSequence(PsiTreeUtil.prevLeaf(this)) {
-    PsiTreeUtil.prevLeaf(it)
-  }
-  .first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
+  private fun SyntaxNode.codeBefore(): SyntaxNode = generateSequence(prevLeaf()) { it.prevLeaf() }
+    .first { it.isCode() && it.elementType != KtTokens.SEMICOLON }
 
-  private fun PsiElement.lastCode(): PsiElement = generateSequence(PsiTreeUtil.lastChild(this)) {
-    PsiTreeUtil.prevLeaf(it)
-  }
-  .first { it.isCode() && it.node.elementType != KtTokens.SEMICOLON }
+  private fun SyntaxNode.lastCode(): SyntaxNode = generateSequence(lastLeaf()) { it.prevLeaf() }
+    .first { it.isCode() && it.elementType != KtTokens.SEMICOLON }
 
   private fun KtProperty.joinsNext(): Boolean {
-    val following = generateSequence(PsiTreeUtil.nextLeaf(this)) {
-      PsiTreeUtil.nextLeaf(it)
-    }
-    .filter(PsiElement::isCode)
-    .dropWhile { it.node.elementType == KtTokens.SEMICOLON }
+    val following = generateSequence(nextLeaf()) { it.nextLeaf() }
+      .filter(SyntaxNode::isCode)
+      .dropWhile { it.elementType == KtTokens.SEMICOLON }
     val next = following
       .firstOrNull()
       ?: return false
     val afterModifiers = following.firstOrNull {
-      PsiTreeUtil.getParentOfType(
-        it,
-        false,
-        KtModifierList::class.java,
-        KtAnnotationEntry::class.java
-      ) == null
+      generateSequence(it, SyntaxNode::parent)
+        .none { parent -> parent is KtModifierList || parent is KtAnnotationEntry }
     }
-    return next.node.elementType in joiningTokens ||
+    return next.elementType in joiningTokens ||
         afterModifiers?.text == "get" ||
         afterModifiers?.text == "set"
   }
@@ -273,6 +263,4 @@ internal fun KtPropertyAccessor.isBodyless() =
     parameterList == null &&
     typeReference == null
 
-private fun PsiElement.isCode() = this !is PsiWhiteSpace &&
-    textLength > 0 &&
-    PsiTreeUtil.getParentOfType(this, PsiComment::class.java, false) == null
+private fun SyntaxNode.isCode() = this !is WhiteSpace && textLength > 0 && this !is Comment

@@ -3,8 +3,9 @@ package com.siimkinks.kotlinformat.rewrite
 import com.google.common.truth.Truth.assertThat
 import com.siimkinks.kotlinformat.parse.KotlinParser
 import com.siimkinks.kotlinformat.rewrite.rules.RedundantSemicolonsRule
-import org.jetbrains.kotlin.psi.KtProperty
-import org.junit.jupiter.api.AfterAll
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtProperty
+import com.siimkinks.kotlinformat.syntax.children
 import org.junit.jupiter.api.Test
 
 class RedundantSemicolonsRuleTest {
@@ -66,9 +67,11 @@ class RedundantSemicolonsRuleTest {
       sources.mapValues { (_, source) ->
         val rewritten = rewrite(source)
         rewritten to (
-          parser
+          KotlinParser
             .parse(rewritten)
-            .declarations
+            .children()
+            .filterIsInstance<KtDeclaration>()
+            .toList()
             .first() as KtProperty
         )
         .accessors
@@ -261,20 +264,10 @@ class RedundantSemicolonsRuleTest {
     isScript: Boolean = false
   ) = source.applyEdits(
     RedundantSemicolonsRule.edits(
-      parser.parse(
+      KotlinParser.parse(
         source = source,
         isScript = isScript
       )
     )
   )
-
-  companion object {
-    private val parser = KotlinParser()
-
-    @JvmStatic
-    @AfterAll
-    fun tearDown() {
-      parser.close()
-    }
-  }
 }

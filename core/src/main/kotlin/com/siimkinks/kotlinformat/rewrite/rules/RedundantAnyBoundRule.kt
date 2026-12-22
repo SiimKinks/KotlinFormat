@@ -1,29 +1,29 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
 import com.siimkinks.kotlinformat.rewrite.codeLeafAfter
 import com.siimkinks.kotlinformat.rewrite.codeLeafBefore
 import com.siimkinks.kotlinformat.rewrite.shadows
+import com.siimkinks.kotlinformat.syntax.Comment
+import com.siimkinks.kotlinformat.syntax.KtClass
+import com.siimkinks.kotlinformat.syntax.KtDeclaration
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtScriptInitializer
+import com.siimkinks.kotlinformat.syntax.KtSecondaryConstructor
+import com.siimkinks.kotlinformat.syntax.KtSimpleNameExpression
+import com.siimkinks.kotlinformat.syntax.KtTypeConstraint
+import com.siimkinks.kotlinformat.syntax.KtTypeConstraintList
+import com.siimkinks.kotlinformat.syntax.KtTypeParameter
+import com.siimkinks.kotlinformat.syntax.KtTypeParameterListOwner
+import com.siimkinks.kotlinformat.syntax.KtTypeReference
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
+import com.siimkinks.kotlinformat.syntax.WhiteSpace
+import com.siimkinks.kotlinformat.syntax.firstChild
+import com.siimkinks.kotlinformat.syntax.nextSiblings
 import org.jetbrains.kotlin.com.intellij.openapi.util.TextRange
-import org.jetbrains.kotlin.com.intellij.psi.PsiComment
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
-import org.jetbrains.kotlin.com.intellij.psi.PsiWhiteSpace
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtClass
-import org.jetbrains.kotlin.psi.KtDeclaration
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtScriptInitializer
-import org.jetbrains.kotlin.psi.KtSecondaryConstructor
-import org.jetbrains.kotlin.psi.KtSimpleNameExpression
-import org.jetbrains.kotlin.psi.KtTypeConstraint
-import org.jetbrains.kotlin.psi.KtTypeConstraintList
-import org.jetbrains.kotlin.psi.KtTypeParameter
-import org.jetbrains.kotlin.psi.KtTypeParameterListOwner
-import org.jetbrains.kotlin.psi.KtTypeReference
-import org.jetbrains.kotlin.psi.psiUtil.siblings
 
 internal object RedundantAnyBoundRule : Rule {
   override val id = "redundantAnyBound"
@@ -65,20 +65,20 @@ internal object RedundantAnyBoundRule : Rule {
     val redundant = owner.typeParameters.filter { parameter ->
       val bounds = listOfNotNull(parameter.extendsBound) +
           constraints
-            .filter { it.subjectTypeParameterName?.getReferencedName() == parameter.name }
+            .filter { it.subjectTypeParameterName?.referencedName == parameter.name }
             .map { it.boundTypeReference }
       bounds
         .singleOrNull()
         ?.let(isNullableAny) == true
     }
     val names = redundant
-      .map(KtTypeParameter::getName)
+      .map(KtTypeParameter::name)
       .toSet()
     val inline = redundant.mapNotNull(::inlineEdit)
     val list = owner.typeConstraintList ?: return inline
     val removed = constraints.filter {
       it.firstChild is KtSimpleNameExpression &&
-          it.subjectTypeParameterName?.getReferencedName() in names
+          it.subjectTypeParameterName?.referencedName in names
     }
     return inline +
         constraintEdits(
@@ -137,13 +137,11 @@ internal object RedundantAnyBoundRule : Rule {
   private fun clauseRemoval(
     list: KtTypeConstraintList
   ): TextEdit? {
-    val owner = list.parent
+    val owner = checkNotNull(list.parent)
     val keyword = owner
-      .node
       .findChildByType(KtTokens.WHERE_KEYWORD)
       ?: return null
     val previous = keyword
-      .psi
       .codeLeafBefore()
       ?: return null
     val next = list
@@ -167,25 +165,23 @@ internal object RedundantAnyBoundRule : Rule {
   }
 
   private fun KtClass.absorbsFollower(): Boolean {
-    val next = siblings(withItself = false)
-      .firstOrNull { it !is PsiWhiteSpace && it !is PsiComment }
+    val next = nextSiblings()
+      .firstOrNull { it !is WhiteSpace && it !is Comment }
     return when (next) {
       null -> codeLeafAfter() != null
       is KtSecondaryConstructor,
       is KtScriptInitializer -> true
       is KtDeclaration -> false
-      else -> next.node.elementType != KtTokens.RBRACE
+      else -> next.elementType != KtTokens.RBRACE
     }
   }
 
   private fun removal(
-    scope: PsiElement,
+    scope: SyntaxNode,
     range: TextRange,
     replacement: String = ""
   ): TextEdit? {
-    val hasComments = scope
-      .parent
-      .node
+    val hasComments = checkNotNull(scope.parent)
       .comments()
       .any {
         range.intersectsStrict(it.textRange)

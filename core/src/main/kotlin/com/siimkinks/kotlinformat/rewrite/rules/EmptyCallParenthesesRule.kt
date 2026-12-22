@@ -1,16 +1,15 @@
 package com.siimkinks.kotlinformat.rewrite.rules
 
 import com.siimkinks.kotlinformat.parse.comments
-import com.siimkinks.kotlinformat.parse.elementsOfType
 import com.siimkinks.kotlinformat.rewrite.Rule
 import com.siimkinks.kotlinformat.rewrite.TextEdit
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import com.siimkinks.kotlinformat.syntax.KtCallExpression
+import com.siimkinks.kotlinformat.syntax.KtFile
+import com.siimkinks.kotlinformat.syntax.KtLambdaExpression
+import com.siimkinks.kotlinformat.syntax.KtNameReferenceExpression
+import com.siimkinks.kotlinformat.syntax.SyntaxNode
 import org.jetbrains.kotlin.lexer.KtKeywordToken
 import org.jetbrains.kotlin.lexer.KtTokens
-import org.jetbrains.kotlin.psi.KtCallExpression
-import org.jetbrains.kotlin.psi.KtFile
-import org.jetbrains.kotlin.psi.KtLambdaExpression
-import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 
 internal object EmptyCallParenthesesRule : Rule {
   override val id = "emptyCallParentheses"
@@ -34,14 +33,13 @@ internal object EmptyCallParenthesesRule : Rule {
     if (arguments.arguments.isNotEmpty() || callee.text in keywords) {
       return null
     }
-    if (lambda.getArgumentExpression() !is KtLambdaExpression) {
+    if (lambda.argumentExpression !is KtLambdaExpression) {
       return null
     }
-    val hasComments = generateSequence<PsiElement>(arguments) { it.nextSibling }
+    val hasComments = generateSequence<SyntaxNode>(arguments) { it.nextSibling }
       .takeWhile { it != lambda }
       .any {
-        it.node
-          .comments()
+        it.comments()
           .isNotEmpty()
       }
     if (hasComments) return null
