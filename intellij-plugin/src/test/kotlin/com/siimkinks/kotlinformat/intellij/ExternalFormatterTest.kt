@@ -14,7 +14,6 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
-import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.setPosixFilePermissions
 import kotlin.io.path.writeText
 
@@ -67,12 +66,11 @@ class ExternalFormatterTest : BasePlatformTestCase() {
     val file = Path("/project/src/Main.kt")
     val bundled = FormatterCommand
       .bundled(
-        java = Path(System.getProperty("java.home"), "bin", "java"),
-        classpath = PathManager
-          .getPluginsDir()
-          .resolve("kotlinformat/formatter")
-          .listDirectoryEntries("*.jar")
-          .sorted(),
+        executable = bundledExecutable(
+          PathManager
+            .getPluginsDir()
+            .resolve("kotlinformat")
+        ),
         file = file
       )
       .commandLine

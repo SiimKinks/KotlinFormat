@@ -16,23 +16,14 @@ val formatter = configurations.create("formatter") {
   attributes {
     attribute(
       Usage.USAGE_ATTRIBUTE,
-      objects.named(Usage.JAVA_RUNTIME)
-    )
-    attribute(
-      Category.CATEGORY_ATTRIBUTE,
-      objects.named(Category.LIBRARY)
-    )
-    attribute(
-      LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
-      objects.named(LibraryElements.JAR)
+      objects.named("kotlinformat-binaries")
     )
   }
 }
 
 dependencies {
-  formatter(project(":cli"))
+  formatter(project(":rust"))
 
-  testImplementation(project(":core"))
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testImplementation(libs.truth)
@@ -48,25 +39,12 @@ gradlePlugin {
   }
 }
 
+tasks.processResources {
+  from(formatter) {
+    into("com/siimkinks/kotlinformat/gradle/bin")
+  }
+}
+
 tasks.test {
-  providers
-    .gradleProperty("kotlinformat.testExecutable")
-    .orNull
-    ?.let { path ->
-      val executable = rootProject.file(path)
-      inputs.file(executable)
-      systemProperty(
-        "kotlinformat.testExecutable",
-        executable.absolutePath
-      )
-    }
-  val classpath = formatter.incoming.files
-  inputs
-    .files(classpath)
-    .withNormalizer(ClasspathNormalizer::class)
-  jvmArgumentProviders.add(
-    CommandLineArgumentProvider {
-      listOf("-Dkotlinformat.classpath=${classpath.asPath}")
-    }
-  )
+  systemProperty("kotlinformat.version", version)
 }

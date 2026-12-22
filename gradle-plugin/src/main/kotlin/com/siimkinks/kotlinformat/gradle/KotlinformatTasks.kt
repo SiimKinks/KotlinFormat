@@ -7,7 +7,6 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.CacheableTask
-import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Destroys
 import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.InputFile
@@ -34,11 +33,8 @@ public interface FormatterTask {
   /** The `.kotlinformat` files that can apply to the sources. */
   public val configFiles: ConfigurableFileCollection
 
-  /** An executable to run instead of resolving the command-line jar. */
+  /** A `kotlinformat` command to run instead of the formatter that the plugin bundles. */
   public val executable: RegularFileProperty
-
-  /** The formatter's command-line jar and its dependencies. */
-  public val formatterClasspath: ConfigurableFileCollection
 
   /** The directory to format. */
   public val directory: DirectoryProperty
@@ -63,9 +59,6 @@ public abstract class KotlinformatTask : DefaultTask(), FormatterTask {
   abstract override val executable: RegularFileProperty
 
   @get:Internal
-  abstract override val formatterClasspath: ConfigurableFileCollection
-
-  @get:Internal
   abstract override val directory: DirectoryProperty
 
   @get:Internal
@@ -76,7 +69,10 @@ public abstract class KotlinformatTask : DefaultTask(), FormatterTask {
 
   @TaskAction
   public fun format() {
-    val result = execOperations.runFormatter(this)
+    val result = execOperations.runFormatter(
+      task = this,
+      temporaryDirectory = temporaryDir
+    )
     if (result.exitCode != 0) throw result.failure()
     result.messages.forEach(logger::warn)
   }
@@ -100,9 +96,6 @@ public abstract class KotlinformatCheckTask : DefaultTask(), FormatterTask {
   @get:PathSensitive(PathSensitivity.NONE)
   abstract override val executable: RegularFileProperty
 
-  @get:Classpath
-  abstract override val formatterClasspath: ConfigurableFileCollection
-
   @get:Internal
   abstract override val directory: DirectoryProperty
 
@@ -122,7 +115,11 @@ public abstract class KotlinformatCheckTask : DefaultTask(), FormatterTask {
 
   @TaskAction
   public fun check() {
-    val result = execOperations.runFormatter(this, "--check")
+    val result = execOperations.runFormatter(
+      task = this,
+      temporaryDirectory = temporaryDir,
+      "--check"
+    )
     val files = result
       .out
       .lines()
@@ -157,47 +154,30 @@ public abstract class KotlinformatCheckTask : DefaultTask(), FormatterTask {
 
 private fun ExecOperations.runFormatter(
   task: FormatterTask,
+  temporaryDirectory: File,
   vararg options: String
 ): FormatterResult {
+  val executable = task.executable.asFile.orNull ?: unpackBundledFormatter(temporaryDirectory)
   val out = ByteArrayOutputStream()
   val err = ByteArrayOutputStream()
-  val arguments = listOf(
-    "--cache-dir",
-    task.cacheDirectory
+  val result = exec { spec ->
+    spec.executable(executable)
+    spec.workingDir = task
+      .directory
       .get()
       .asFile
-      .path,
-    *options,
-    "."
-  )
-  val directory = task
-    .directory
-    .get()
-    .asFile
-  val result = when (val executable = task.executable.asFile.orNull) {
-    null -> javaexec { spec ->
-      spec.classpath(task.formatterClasspath)
-      spec.mainClass.set("com.siimkinks.kotlinformat.cli.MainKt")
-      spec.jvmArgs(
-        "-XX:TieredStopAtLevel=1",
-        "-Dfile.encoding=UTF-8",
-        "-Dstdout.encoding=UTF-8",
-        "-Dstderr.encoding=UTF-8"
-      )
-      spec.workingDir = directory
-      spec.args(arguments)
-      spec.standardOutput = out
-      spec.errorOutput = err
-      spec.isIgnoreExitValue = true
-    }
-    else -> exec { spec ->
-      spec.executable(executable)
-      spec.workingDir = directory
-      spec.args(arguments)
-      spec.standardOutput = out
-      spec.errorOutput = err
-      spec.isIgnoreExitValue = true
-    }
+    spec.args(
+      "--cache-dir",
+      task.cacheDirectory
+        .get()
+        .asFile
+        .path,
+      *options,
+      "."
+    )
+    spec.standardOutput = out
+    spec.errorOutput = err
+    spec.isIgnoreExitValue = true
   }
   return FormatterResult(
     exitCode = result.exitValue,

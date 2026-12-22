@@ -22,17 +22,49 @@ env:
 
 jobs:
   rust:
-    name: Rust (${{ matrix.os }})
+    name: Rust (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+        include:
+          # Linked with musl, the Linux executables run on every distribution, whatever its C library.
+          - platform: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - platform: macos-x64
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            executable: kotlinformat.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      # Without this, the executable needs the Visual C++ runtime to be installed.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      EXECUTABLE: ${{ matrix.executable || 'kotlinformat' }}
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
+      - run: rustup toolchain install --profile minimal --target "$CARGO_BUILD_TARGET" "$RUSTUP_TOOLCHAIN"
       - run: cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
+      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
+      - name: Collect the executable
+        run: |
+          mkdir -p "binaries/${{ matrix.platform }}"
+          cp "rust/target/$CARGO_BUILD_TARGET/release/$EXECUTABLE" "binaries/${{ matrix.platform }}/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kotlinformat-${{ matrix.platform }}
+          path: binaries
+          if-no-files-found: error
 
   rust-lint:
     name: Rust format and lints
@@ -76,10 +108,16 @@ jobs:
 
   gradle:
     name: Kotlin formatter and Gradle plugin
+    needs: rust
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kotlinformat-*
+          path: binaries
+          merge-multiple: true
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -87,16 +125,45 @@ jobs:
             21
             25
           cache: gradle
-      - run: rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
-      - run: cargo build --release --locked --manifest-path rust/Cargo.toml
-      - run: ./gradlew build -Pkotlinformat.testExecutable=rust/target/release/kotlinformat
+      - run: ./gradlew build -Pkotlinformat.binaries=binaries
+
+  gradle-plugin:
+    name: Gradle plugin (${{ matrix.os }})
+    needs: rust
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kotlinformat-*
+          path: binaries
+          merge-multiple: true
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+          cache: gradle
+      - run: ./gradlew :gradle-plugin:test -Pkotlinformat.binaries=binaries
 
   intellij-plugin:
     name: IntelliJ plugin
+    needs: rust
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kotlinformat-*
+          path: binaries
+          merge-multiple: true
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -104,4 +171,4 @@ jobs:
             21
             25
           cache: gradle
-      - run: ./gradlew -p intellij-plugin test buildPlugin
+      - run: ./gradlew -p intellij-plugin test buildPlugin -Pkotlinformat.binaries=binaries

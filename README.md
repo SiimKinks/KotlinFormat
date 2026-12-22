@@ -90,11 +90,11 @@ in the chain and condition on its own line.
 
 ## Requirements
 
-- Building the Rust command requires a current stable Rust toolchain with Cargo. Running it needs no JDK.
-- The JVM command requires JDK 21 or newer.
+- Building the command and the plugins requires a current stable Rust toolchain with Cargo. Running them needs no Rust.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
 - IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
-- Building the GraalVM executable: Oracle GraalVM for JDK 25, which Gradle downloads when it doesn't find one.
+- The older JVM command requires JDK 21 or newer, and building it as a GraalVM executable requires Oracle GraalVM for
+  JDK 25, which Gradle downloads when it doesn't find one.
 
 ## Quick start
 
@@ -139,10 +139,10 @@ The quick start builds a standalone Rust formatter for the host system. It inclu
 Use `--check` to review the files it would change. The Rust and JVM commands share the same configuration and
 fixture suite. They can report different syntax diagnostics.
 
-The Gradle and IntelliJ plugins still default to the JVM command. To use the Rust build with the Gradle plugin,
-pass `-Pkotlinformat.executable=/absolute/path/to/kotlinformat` or set `kotlinformat.executable` in your local
-Gradle properties. The plugin then skips resolution of the formatter jars. For IntelliJ IDEA and Android Studio,
-set **Executable** to the same file.
+The Gradle and IntelliJ plugins bundle this executable. Built from source, they bundle it for the computer that builds
+them. Continuous integration builds them with the executables for every supported platform: macOS and Linux on x64 and
+ARM64, and Windows on x64. To use a plugin on another platform, build the command there and set
+`kotlinformat.executable` in the Gradle properties or **Executable** in the IDE's settings to its absolute path.
 
 ### JVM and GraalVM commands
 
@@ -172,8 +172,7 @@ repository:
   -PpublishUsername=<user> -PpublishPassword=<password>
 ```
 
-Make that repository available for plugins and dependencies in `settings.gradle.kts`, limited to this project's
-group:
+Make that repository available for plugins in `settings.gradle.kts`, limited to this project's group:
 
 ```kotlin
 pluginManagement {
@@ -182,15 +181,6 @@ pluginManagement {
       content { includeGroup("com.siimkinks.kotlinformat") }
     }
     gradlePluginPortal()
-  }
-}
-
-dependencyResolutionManagement {
-  repositories {
-    mavenLocal {
-      content { includeGroup("com.siimkinks.kotlinformat") }
-    }
-    mavenCentral()
   }
 }
 ```
@@ -209,9 +199,13 @@ plugins {
 | `kotlinformatCheck` | Fails if any of those files is not formatted, and lists them. `check` depends on it, so `./gradlew check` enforces formatting in CI. |
 
 Both tasks skip hidden and `build` directories, and the files that a `.kotlinformat` file excludes. They run the
-formatter version that the root `.kotlinformat` file requires, or else the version of the plugin, in a separate
-process. That version must be in the repository above. `kotlinformatCheck` is incremental: it runs again only when a
-Kotlin file, a `.kotlinformat` file or the formatter changes, and then checks only the files that changed.
+formatter that the plugin bundles, in a separate process, so the plugin's version decides which formatter runs. When
+`.kotlinformat` requires another `version`, the tasks fail: change both together. `kotlinformatCheck` is incremental: it
+runs again only when a Kotlin file, a `.kotlinformat` file or the formatter changes, and then checks only the files that
+changed.
+
+The Gradle property `kotlinformat.executable` makes both tasks run another `kotlinformat` command, for example
+`./gradlew kotlinformatCheck -Pkotlinformat.executable=/absolute/path/to/kotlinformat`.
 
 ### New Kotlin versions
 
@@ -219,19 +213,6 @@ A project can move to a new Kotlin version before KotlinFormat does. Files witho
 whose syntax the formatter can't read yet is left unchanged with a warning, and neither the command nor the Gradle tasks
 fail because of it. The warning names the Kotlin version the formatter reads. A plain syntax error gets the same
 warning, since the formatter can't tell the two apart, and the compiler reports it anyway.
-
-The Rust parser ships inside the executable. New grammar requires a new executable. For the JVM command,
-Gradle can also supply a newer Kotlin parser without waiting for a release.
-
-```kotlin
-dependencies {
-  kotlinformat("com.siimkinks.kotlinformat:kotlinformat-cli:<version>")
-  kotlinformat("org.jetbrains.kotlin:kotlin-compiler-embeddable:<your Kotlin version>")
-}
-```
-
-Types and expressions the formatter has no layout for keep the way you wrote them. This works as long as the new version
-keeps the compiler interfaces the formatter uses, so remove the second line once a release reads your version.
 
 ### IntelliJ IDEA and Android Studio
 
@@ -251,10 +232,8 @@ options, and leaves other projects to the IDE's own formatter. Settings | Tools 
 | Format on save | Formats those files when the IDE saves them, and saves the result. Off by default. It is also listed as "Format with kotlinformat" under Settings \| Tools \| Actions on Save. A file that doesn't parse is saved as it is. |
 | Executable | A `kotlinformat` command to run instead of the bundled formatter. This setting is per computer. |
 
-The plugin bundles the formatter of its own version and runs it in a separate process on the IDE's Java runtime. A
-project whose `.kotlinformat` requires another `version` reports that when a file is formatted: point Executable at a
-command of that version. The native executable fits there too, and starts in about 20 ms where the bundled formatter
-takes about 0.6 s per file.
+The plugin bundles the formatter of its own version and runs it in a separate process. A project whose `.kotlinformat`
+requires another `version` reports that when a file is formatted: point Executable at a command of that version.
 
 - Use Format on save instead of the IDE's own "Reformat code" action on save for Kotlin files. The IDE applies the
   result of its action after the save, which leaves the file modified.

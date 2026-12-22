@@ -62,9 +62,12 @@ complete output and idempotence separately.
 
 The CLI reports input syntax failures as warnings in file mode and errors on stdin. The parser also refuses
 excessive nesting. Failed rewrites, invalid output and non-equivalent trees remain errors. Only unchanged successful
-inputs enter the Rust cache, keyed by executable contents, options, script mode and source. The option
-`-Pkotlinformat.executable=<path>` selects an external command for both Gradle tasks. The check task tracks its
-contents as an input. Without that property, the plugin resolves the JVM command as before.
+inputs enter the Rust cache, keyed by executable contents, options, script mode and source.
+
+The Gradle and IntelliJ plugins bundle this executable for macOS and Linux on x64 and ARM64 and for Windows on x64, and
+run the one for the computer. The Linux executables are linked statically with musl, so they need no particular C
+library or distribution. Any other platform needs a `kotlinformat` command built there, set as described for each
+plugin.
 
 ### Syntax tree
 
@@ -2631,10 +2634,11 @@ exclude = vendor, **/fixtures/*.input.kt
 
 `ConfigFile` in `core` parses and finds these files. The CLI applies them per file, and to stdin as described below.
 The Gradle plugin runs the CLI on the root project's directory, so it applies them the same way, and keeps the CLI's
-cache in the root project's build directory. It resolves the formatter at the `version` of the file that applies to
-that directory, or at its own version when there is none, so changing `version` is all it takes to move a Gradle
-build to another formatter version. The [IntelliJ plugin](#intellij-plugin) passes each file to the CLI on stdin, so
-the CLI applies the config file. The plugin resolves no versions: a `version` its formatter doesn't match is an error.
+cache in the root project's build directory. It unpacks the executable it bundles into the task's temporary directory and
+runs it there. The property `-Pkotlinformat.executable=<path>` selects another command for both Gradle tasks, and the
+check task tracks its contents as an input. The [IntelliJ plugin](#intellij-plugin) passes each file to the CLI on stdin,
+so the CLI applies the config file. Neither plugin resolves versions: each runs the formatter of its own version, and a
+`version` that formatter doesn't match is an error.
 
 ### Command line
 
@@ -2674,12 +2678,12 @@ the CLI applies the config file. The plugin resolves no versions: a `version` it
   error or a file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1`
   as "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
   plugin reads `1` as "needs formatting" only when files are listed and reports an error otherwise.
-- The launcher script and the Gradle plugin start the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short,
-  and the optimizing compiler costs more than it gains: without it, checking a formatted codebase of 290,000 lines
-  takes 40% less time and one four times that size a third less, and formatting 1.1 million unformatted lines takes
-  about the same. For a first format of a larger codebase, `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the
-  optimizing compiler back on for the script. They select no garbage collector, because the JVM refuses to start
-  when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS` selects another one.
+- The launcher script starts the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short, and the optimizing
+  compiler costs more than it gains: without it, checking a formatted codebase of 290,000 lines takes 40% less time and
+  one four times that size a third less, and formatting 1.1 million unformatted lines takes about the same. For a first
+  format of a larger codebase, `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the optimizing compiler back on for the
+  script. It selects no garbage collector, because the JVM refuses to start when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS`
+  selects another one.
 - `./gradlew :cli:nativeImage` builds the CLI as a native executable with Oracle GraalVM, for one operating system and
   processor architecture per build. The task asks Gradle for that toolchain, so an installed one is used and otherwise
   Gradle downloads it. Gradle's own download plugin offers only GraalVM Community Edition, whose executable needs about
@@ -2690,21 +2694,20 @@ the CLI applies the config file. The plugin resolves no versions: a `version` it
   profile, which takes twice as long to build and saves a third of the processor time of a run. The profile is recorded
   anew each time, never committed. No JVM option applies to it. Its stack frames are smaller, so the 16 MiB stack holds
   about three times as many levels of nesting: a file nested that deeply formats with the executable and fails with a
-  stack overflow on the JVM. The Gradle plugin always runs the formatter on the JVM.
+  stack overflow on the JVM.
 
 ### IntelliJ plugin
 
 The plugin in `intellij-plugin` adds no formatting of its own: it runs the command line on the editor's text with
 `--stdin-name`, so the config file, the version it requires and the files it excludes apply as everywhere else.
 
-- **A separate process.** The formatter parses with the Kotlin compiler, and the IDE has its own Kotlin plugin and
-  standard library. Loading a second compiler into the IDE would tie the plugin to the IDE's Kotlin version, so the
-  formatter runs as a child process, one per file, and no daemon stays behind.
-- **A bundled formatter.** The plugin's zip carries the command line's jars in a `formatter` directory beside
-  `lib`, where the IDE doesn't load them, and runs them with the IDE's own Java runtime. That is why the plugin
-  needs an IDE whose runtime is Java 21. The Executable setting replaces them with any `kotlinformat` command, for
-  another version or the native executable. A launcher script started that way gets the IDE's runtime as
-  `JAVA_HOME` when the environment has none.
+- **A separate process.** The formatter runs as a child process, one per file, and no daemon stays behind. The IDE loads
+  no formatter code, so formatting doesn't depend on the IDE's Kotlin version or Java runtime.
+- **A bundled formatter.** The plugin's zip carries the [Rust executables](#rust-implementation) in a `formatter`
+  directory beside `lib`, one directory per platform, and the plugin runs the one for the computer. It makes the file
+  executable first when unpacking the zip lost that permission. The Executable setting replaces it with any
+  `kotlinformat` command, for another version or another platform. A JVM launcher script started that way gets the IDE's
+  runtime as `JAVA_HOME` when the environment has none.
 - **Which files.** The plugin handles a file when its project's mode says so: automatically, when a `.kotlinformat`
   file applies to the file; always; or never. The automatic mode repeats the lookup of `ConfigFile`, the nearest
   file in the directory or its parents up to the one that holds `.git`, through the IDE's virtual file system, so a

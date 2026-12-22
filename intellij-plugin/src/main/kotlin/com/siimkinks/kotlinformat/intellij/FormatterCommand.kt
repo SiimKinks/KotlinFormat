@@ -2,16 +2,13 @@ package com.siimkinks.kotlinformat.intellij
 
 import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.application.PathManager
-import com.intellij.openapi.util.SystemInfo
 import com.intellij.util.EnvironmentUtil
-import java.io.File
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlin.io.path.Path
 import kotlin.io.path.exists
 import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
-import kotlin.io.path.listDirectoryEntries
 
 internal data class FormatterCommand(
   val commandLine: List<String>,
@@ -19,19 +16,11 @@ internal data class FormatterCommand(
 ) {
   companion object {
     fun bundled(
-      java: Path,
-      classpath: List<Path>,
+      executable: Path,
       file: Path
     ): FormatterCommand = FormatterCommand(
       commandLine = listOf(
-        java.toString(),
-        "-XX:TieredStopAtLevel=1",
-        "-Dfile.encoding=UTF-8",
-        "-Dstdout.encoding=UTF-8",
-        "-Dstderr.encoding=UTF-8",
-        "-cp",
-        classpath.joinToString(File.pathSeparator),
-        "com.siimkinks.kotlinformat.cli.MainKt",
+        executable.toString(),
         "--stdin-name",
         file.toString(),
         "-"
@@ -43,13 +32,11 @@ internal data class FormatterCommand(
       file: Path,
       environment: Map<String, String>,
       javaHome: String
-    ): FormatterCommand = FormatterCommand(
-      commandLine = listOf(
-        executable.toString(),
-        "--stdin-name",
-        file.toString(),
-        "-"
-      ),
+    ): FormatterCommand = bundled(
+      executable = executable,
+      file = file
+    )
+    .copy(
       environment = when {
         environment[JAVA_HOME].isNullOrEmpty() -> mapOf(JAVA_HOME to javaHome)
         else -> emptyMap()
@@ -65,22 +52,17 @@ internal fun formatterCommand(
   executable: String
 ): FormatterCommand = when {
   executable.isBlank() -> FormatterCommand.bundled(
-    java = Path(
-      javaHome(),
-      "bin",
-      when {
-        SystemInfo.isWindows -> "java.exe"
-        else -> "java"
-      }
+    executable = bundledExecutable(
+      pluginDirectory()
+        ?: throw FormatterUnavailableException("Cannot find the kotlinformat plugin, which bundles the formatter")
     ),
-    classpath = bundledClasspath(),
     file = file
   )
   else -> FormatterCommand.external(
     executable = runnableExecutable(executable.trim()),
     file = file,
     environment = EnvironmentUtil.getEnvironmentMap(),
-    javaHome = javaHome()
+    javaHome = System.getProperty("java.home")
   )
 }
 
@@ -88,14 +70,51 @@ internal fun bundledVersion(): String? = (FormatterCommand::class.java.classLoad
   ?.pluginDescriptor
   ?.version
 
-private fun javaHome(): String = System.getProperty("java.home")
+internal fun platform(
+  system: String,
+  architecture: String
+): String {
+  val name = when {
+    system.startsWith("Mac") -> "macos"
+    system.startsWith("Linux") -> "linux"
+    system.startsWith("Windows") -> "windows"
+    else -> system
+  }
+  val processor = when (architecture) {
+    "amd64",
+    "x86_64" -> "x64"
+    "aarch64" -> "arm64"
+    else -> architecture
+  }
+  return "$name-$processor"
+}
 
-private fun bundledClasspath(): List<Path> = when (val plugin = pluginDirectory()) {
-  null -> throw FormatterUnavailableException("Cannot find the kotlinformat plugin, which bundles the formatter")
-  else -> plugin
-    .resolve("formatter")
-    .listDirectoryEntries("*.jar")
-    .sorted()
+internal fun bundledExecutable(
+  plugin: Path,
+  system: String = System.getProperty("os.name"),
+  architecture: String = System.getProperty("os.arch")
+): Path {
+  val platform = platform(
+    system = system,
+    architecture = architecture
+  )
+  val name = when {
+    platform.startsWith("windows") -> "kotlinformat.exe"
+    else -> "kotlinformat"
+  }
+  val executable = plugin.resolve("formatter/$platform/$name")
+  return when {
+    !executable.exists() -> throw FormatterUnavailableException(
+      "The kotlinformat plugin has no formatter for $system on $architecture. Set the path of a kotlinformat command " +
+          "that runs there in Settings | Tools | kotlinformat."
+    )
+    // Neither the plugin's zip nor every IDE's way of unpacking it keeps the permission to run the file.
+    !executable.isExecutable() &&
+        !executable
+          .toFile()
+          .setExecutable(true) -> throw FormatterUnavailableException("Cannot make $executable executable")
+    else -> executable
+  }
 }
 
 private fun pluginDirectory(): Path? = PathManager

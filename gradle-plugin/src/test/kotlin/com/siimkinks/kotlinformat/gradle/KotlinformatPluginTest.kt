@@ -5,7 +5,6 @@ import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedClass
 import org.junit.jupiter.params.provider.ValueSource
@@ -29,7 +28,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     )
     write(
       path = "build.gradle",
-      text = PLUGIN + FORMATTER
+      text = PLUGIN
     )
   }
 
@@ -54,7 +53,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
     val output = runner("kotlinformatCheck")
       .buildAndFail()
-      .output
+      .messages()
 
     assertThat(
       listOf(
@@ -139,7 +138,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
   fun `check joins an existing check task`() {
     write(
       path = "build.gradle",
-      text = "plugins { id 'base' }\n$PLUGIN$FORMATTER"
+      text = "plugins { id 'base' }\n$PLUGIN"
     )
     write(
       path = "A.kt",
@@ -166,8 +165,6 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
         plugins { id("com.siimkinks.kotlinformat") }
 
-        dependencies { "kotlinformat"(files($FORMATTER_FILES)) }
-
         tasks.withType<KotlinformatCheckTask>().configureEach {
           report.set(layout.buildDirectory.file("formatting.txt"))
         }
@@ -187,45 +184,6 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
     assertThat(read("build/formatting.txt"))
       .isEqualTo("A.kt\n")
-  }
-
-  @Test
-  fun `the formatter version is the one the config file requires or else the plugin version`() {
-    write(
-      path = "build.gradle",
-      text = "${PLUGIN}repositories { maven { url = uri('repository') } }\n"
-    )
-    write(
-      path = "A.kt",
-      text = FORMATTED
-    )
-    val configFiles = mapOf(
-      "no config file" to null,
-      "no required version" to "maxLineLength = 100\n",
-      "required version" to "# options\n  version=9.9.9  \nmaxLineLength = 100\n"
-    )
-
-    val requested = configFiles.mapValues { (_, config) ->
-      if (config != null) {
-        write(
-          path = ".kotlinformat",
-          text = config
-        )
-      }
-      runner("kotlinformatCheck")
-        .buildAndFail()
-        .output
-        .substringAfter("Could not find ")
-        .substringBefore(".\n")
-    }
-
-    assertThat(requested).isEqualTo(
-      mapOf(
-        "no config file" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-        "no required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:$pluginVersion",
-        "required version" to "com.siimkinks.kotlinformat:kotlinformat-cli:9.9.9"
-      )
-    )
   }
 
   @Test
@@ -276,7 +234,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
   fun `a build can format and compile the same files`() {
     write(
       path = "build.gradle",
-      text = "$PLUGIN$FORMATTER\ntasks.register('compile', Copy) { from 'src'; into 'build/classes' }\n"
+      text = "${PLUGIN}tasks.register('compile', Copy) { from 'src'; into 'build/classes' }\n"
     )
     write(
       path = "src/A.kt",
@@ -306,59 +264,74 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
       path = "A.kt",
       text = FORMATTED
     )
-    write(
-      path = ".kotlinformat",
-      text = "indent = none\n"
+    val configFiles = mapOf(
+      "invalid option" to "indent = none\n",
+      "another formatter version" to "version = 9.9.9\n"
     )
 
-    val error = runner("kotlinformat")
-      .buildAndFail()
-      .output
-      .substringAfter("Execution failed for task ':kotlinformat'")
-      .substringAfter("\n> ")
-      .substringBefore("\n")
+    val errors = configFiles.mapValues { (_, config) ->
+      write(
+        path = ".kotlinformat",
+        text = config
+      )
+      listOf("kotlinformat", "kotlinformatCheck").map { task ->
+        runner(task)
+          .buildAndFail()
+          .messages()
+          .substringAfter("Execution failed for task ':$task'")
+          .substringAfter("\n> ")
+          .substringBefore("\n")
+          .substringAfterLast('/')
+      }
+    }
 
-    assertThat(error.substringAfterLast('/'))
-      .isEqualTo(".kotlinformat:1: `indent` must be a positive number, not `none`")
+    assertThat(errors).isEqualTo(
+      mapOf(
+        "invalid option" to ".kotlinformat:1: `indent` must be a positive number, not `none`",
+        "another formatter version" to
+            ".kotlinformat: requires kotlinformat 9.9.9, but this is kotlinformat ${System.getProperty("kotlinformat.version")}"
+      )
+      .mapValues {
+        listOf(it.value, it.value)
+      }
+    )
   }
 
   @Test
-  @EnabledIfSystemProperty(
-    named = "kotlinformat.testExecutable",
-    matches = ".+"
-  )
-  fun `an executable can format and check without resolving a jar`() {
-    val executable = "-Pkotlinformat.executable=" + System.getProperty("kotlinformat.testExecutable")
-    val unsupported = "fun example() = ⊛future()\n"
-    write(
-      path = "build.gradle",
-      text = PLUGIN
-    )
+  fun `the bundled formatter runs unless the build names another command`() {
     write(
       path = "A.kt",
-      text = unsupported
+      text = FORMATTED
     )
-    write(
-      path = "B.kt",
-      text = UNFORMATTED
+    val command = unpackBundledFormatter(
+      File(root, "command")
+        .apply(File::mkdir)
     )
-    val check = runner(executable, "kotlinformatCheck")
-      .buildAndFail()
-    val format = runner(executable, "kotlinformat")
-      .build()
-    val verified = runner(executable, "kotlinformatCheck")
-      .build()
-    assertThat(
-      listOf(check, format, verified)
-            .map { result ->
-              result
-                .output
-                .lines()
-                .count { "A.kt:" in it && "warning:" in it }
-            } +
-          listOf(read("A.kt"), read("B.kt"))
+    val unpacked = File(root, "build/tmp/kotlinformatCheck/${command.name}")
+    val executable = "-Pkotlinformat.executable=command/${command.name}"
+    val steps = LinkedHashMap<String, Any>()
+
+    fun check(vararg arguments: String): Map<String, Any> {
+      unpacked.delete()
+      val outcomes = runner("kotlinformatCheck", *arguments)
+        .build()
+        .outcomes()
+      return outcomes + ("unpacked" to unpacked.exists())
+    }
+
+    steps["bundled"] = check()
+    steps["bundled again"] = check()
+    steps["another command"] = check(executable)
+    steps["another command again"] = check(executable)
+
+    assertThat(steps).isEqualTo(
+      mapOf(
+        "bundled" to mapOf(":kotlinformatCheck" to "SUCCESS", "unpacked" to true),
+        "bundled again" to mapOf(":kotlinformatCheck" to "UP_TO_DATE", "unpacked" to false),
+        "another command" to mapOf(":kotlinformatCheck" to "SUCCESS", "unpacked" to false),
+        "another command again" to mapOf(":kotlinformatCheck" to "UP_TO_DATE", "unpacked" to false)
+      )
     )
-    .isEqualTo(listOf(1, 1, 1, unsupported, FORMATTED))
   }
 
   @Test
@@ -382,14 +355,14 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     )
     .map { result ->
       result
-        .output
+        .messages()
         .lines()
         .filter { "A.kt" in it || "not parse" in it || "To fix" in it }
         .map { it.substringBefore(" as Kotlin") }
     }
 
     val expected = listOf(
-      "./A.kt:1:7: warning: Expecting ')'",
+      "./A.kt:1:8: warning: unexpected syntax",
       "1 file does not parse"
     )
     assertThat(warnings).isEqualTo(
@@ -414,9 +387,9 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     val cached = File(root, "build/kotlinformat/cache")
       .list()
       .orEmpty()
-      .map { it.substringAfterLast('.') }
+      .map { it.substringBefore('-') }
     assertThat(cached)
-      .isEqualTo(listOf("cache"))
+      .isEqualTo(listOf("rust"))
   }
 
   @Test
@@ -467,6 +440,10 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
   private fun BuildResult.outcomes(): Map<String, String> = tasks.associate { it.path to it.outcome.name }
 
+  private fun BuildResult.messages(): String = output
+    .replace("\r\n", "\n")
+    .replace('\\', '/')
+
   private fun write(path: String, text: String) {
     val file = File(root, path)
     file.parentFile.mkdirs()
@@ -481,12 +458,5 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     const val FORMATTED = "val range = 0 .. 9\n"
     const val TIGHT_RANGES = "val range = 0..9\n"
     const val PLUGIN = "plugins { id 'com.siimkinks.kotlinformat' }\n"
-
-    val FORMATTER_FILES = System
-      .getProperty("kotlinformat.classpath")
-      .split(File.pathSeparator)
-      .joinToString { "\"${it.replace("\\", "\\\\")}\"" }
-
-    val FORMATTER = "dependencies { kotlinformat files($FORMATTER_FILES) }\n"
   }
 }

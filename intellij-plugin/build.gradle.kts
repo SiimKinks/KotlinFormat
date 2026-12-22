@@ -37,21 +37,13 @@ val formatter = configurations.create("formatter") {
   attributes {
     attribute(
       Usage.USAGE_ATTRIBUTE,
-      objects.named(Usage.JAVA_RUNTIME)
-    )
-    attribute(
-      Category.CATEGORY_ATTRIBUTE,
-      objects.named(Category.LIBRARY)
-    )
-    attribute(
-      LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
-      objects.named(LibraryElements.JAR)
+      objects.named("kotlinformat-binaries")
     )
   }
 }
 
 dependencies {
-  formatter(libs.kotlinformat.cli)
+  formatter(libs.kotlinformat.rust)
 
   intellijPlatform {
     intellijIdeaCommunity(libs.versions.intellij.idea)

@@ -20,7 +20,7 @@ junit-vintage-engine = { module = "org.junit.vintage:junit-vintage-engine" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable", version.ref = "kotlin" }
 # Resolves only through the composite build that includes this repository, as intellij-plugin does.
-kotlinformat-cli = { module = "com.siimkinks.kotlinformat:cli", version.ref = "kotlinformat" }
+kotlinformat-rust = { module = "com.siimkinks.kotlinformat:rust", version.ref = "kotlinformat" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 
 [plugins]

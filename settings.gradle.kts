@@ -25,7 +25,7 @@ dependencyResolutionManagement {
   }
 }
 
-include(":core", ":cli", ":gradle-plugin")
+include(":core", ":cli", ":rust", ":gradle-plugin")
 
 apply<OracleGraalVmDownloads>()
 

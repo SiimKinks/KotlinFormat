@@ -26,7 +26,7 @@ class FormatterRunTest : BasePlatformTestCase() {
     )
 
     assertThat(run.execute())
-      .isEqualTo(FormatterResult.Failed("$file:1:10: Expecting ')'"))
+      .isEqualTo(FormatterResult.Failed("$file:1:11: unexpected syntax"))
   }
 
   fun testTimeoutStopsAFormatterThatDoesNotReadItsInput() {
