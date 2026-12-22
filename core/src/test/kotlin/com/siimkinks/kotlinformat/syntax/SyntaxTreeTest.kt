@@ -53,6 +53,7 @@ class SyntaxTreeTest {
       "fun f() = when (a) { // b\n  c -> d // e\n  // f\n  else -> g }",
       "fun f() { a { // b\n } /* c */ { d -> // e\n f } ; ; g<h>(i) < j }",
       "val a = \"b \$c \${ /* d */ e } \$\$ \"\nval f = \"\"\"g \${h}\"\"\"",
+      "error object A\nfun b(): C /* d */ | A = e // f\n  |.g |. /* h */ i(j) || k",
       "context(a: B) fun c() = object : D by e, F(g) { val `h i` = 1 }"
     )
 

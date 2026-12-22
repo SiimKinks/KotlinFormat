@@ -38,7 +38,8 @@ internal object ModifierOrderRule : Rule {
     "value",
     "infix",
     "operator",
-    "data"
+    "data",
+    "error"
   )
 
   override fun edits(file: KtFile): List<TextEdit> = file

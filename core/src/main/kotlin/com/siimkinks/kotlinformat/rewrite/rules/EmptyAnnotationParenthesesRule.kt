@@ -19,6 +19,7 @@ internal object EmptyAnnotationParenthesesRule : Rule {
     KtTokens.LT,
     KtTokens.DOT,
     KtTokens.SAFE_ACCESS,
+    KtTokens.ERROR_SAFE_ACCESS,
     KtTokens.EXCL
   )
 

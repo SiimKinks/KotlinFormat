@@ -55,8 +55,9 @@ own builder and tree in the package `syntax`:
 
 - `SyntaxTreeBuilder` implements the compiler's builder interface, so the grammar that decides how a file parses is
   JetBrains' own, unmodified, and mostly picks up new syntax by upgrading the compiler. Two things are our code and need
-  checking on an upgrade: joining `?` and `.` into one operator, as `SemanticWhitespaceAwarePsiBuilderImpl` does, and
-  placing comments and whitespace, for which the grammar still supplies the rules.
+  checking on an upgrade: joining `?` and `.`, or `|` and `.`, into one operator, as
+  `SemanticWhitespaceAwarePsiBuilderImpl` does, and placing comments and whitespace, for which the grammar still
+  supplies the rules.
 - `SyntaxNode` is a node and an element in one: a type, two offsets into the source and links to its neighbours. Its
   subclasses have the compiler's names, such as `KtCallExpression`, and the accessors the formatter uses. A finished
   tree never changes. A KDoc is a single comment token.
@@ -351,7 +352,8 @@ than a plain name, such as `${a.b}`, a backticked name or a template with commen
 
 Sorts modifier keywords into the order of the Kotlin coding conventions: `public`, `protected`, `private`, `internal`,
 `expect`, `actual`, `final`, `open`, `abstract`, `sealed`, `const`, `external`, `override`, `lateinit`, `tailrec`,
-`vararg`, `suspend`, `inner`, `enum`, `annotation`, `fun`, `companion`, `inline`, `value`, `infix`, `operator`, `data`.
+`vararg`, `suspend`, `inner`, `enum`, `annotation`, `fun`, `companion`, `inline`, `value`, `infix`, `operator`, `data`,
+`error`.
 
 ```kotlin
 override public fun load()              →    public override fun load()
@@ -1401,9 +1403,9 @@ private val onSelectCancellationUnlockConstructor: OnCancellationConstructor =
 
 ### Types
 
-Types are laid out wherever they appear in declarations and calls: declared and return types, receivers, type
-arguments, type parameters, `where` constraints, function types and type aliases. Spacing is fixed: `Map<K, V>`,
-`<T : Any>`, `where T : Comparable<T>`, `T & Any`, `(Int) -> Unit`, `suspend String.(Int) -> Unit` and
+Types are laid out wherever they appear in declarations and calls: declared and return types, receivers, type arguments,
+type parameters, `where` constraints, function types and type aliases. Spacing is fixed: `Map<K, V>`, `<T : Any>`,
+`where T : Comparable<T>`, `T & Any`, `User | NotFound`, `(Int) -> Unit`, `suspend String.(Int) -> Unit` and
 `(() -> Unit)?`.
 
 Type argument and type parameter lists break like argument lists, one item per line with `>` on its own line, but only
@@ -1542,7 +1544,8 @@ scope.launch(dispatcher, CoroutineStart.LAZY) {
 
 ### Call chains
 
-A chain with two or more calls, or two or more `?.` links, puts every link on its own line, properties included.
+A chain with two or more calls, or two or more `?.` or `|.` links, puts every link on its own line, properties
+included.
 So does a chain with a property after one of its calls, as in `Thread.currentThread().name`, and a chain of three or
 more links with a call among them, as in `from.structure.columns.mapNotNull {` or `kotlinx.coroutines.guide.main()`.
 For these two a call receiver doesn't count as a call, so `File(root, "a").path` stays on one line, and neither holds
@@ -2621,12 +2624,12 @@ the CLI applies the config file. The plugin resolves no versions: a `version` it
   file excludes the path, by `exclude` or `formatScripts = false`, stdin is printed unchanged and the exit status is
   `0`, so an editor or hook can pass every buffer and get the project's choice. Files and stdin are read as UTF-8,
   and output and messages are written as UTF-8 whatever the locale.
-- Files are formatted in parallel, one formatter per worker thread, since a formatter is not thread-safe. Results are
-  reported in path order, so the output, the files written and the exit status are the same as formatting the files
-  one by one. Formatting starts while directories are still being searched, but no file is written before every
-  config file involved has been read, and when several config files can't be used, the one for the first file in
-  path order is reported. Formatting, also of stdin, always runs on worker threads with a fixed 16 MiB stack, so
-  whether a deeply nested file formats doesn't depend on the number of workers or the JVM's default stack size.
+- Files are formatted in parallel. Results are reported in path order, so the output, the files written and the exit
+  status are the same as formatting the files one by one. Formatting starts while directories are still being searched,
+  but no file is written before every config file involved has been read, and when several config files can't be used,
+  the one for the first file in path order is reported. Formatting, also of stdin, always runs on worker threads with a
+  fixed 16 MiB stack, so whether a deeply nested file formats doesn't depend on the number of workers or the JVM's
+  default stack size.
 - Inputs that an earlier run found formatted are not formatted again. The CLI keeps a hash of each input that
   formatted to itself, together with the options and whether it is a script, in one file per formatter build in the
   user's cache directory (`~/Library/Caches/kotlinformat`, `$XDG_CACHE_HOME/kotlinformat` or `~/.cache/kotlinformat`,

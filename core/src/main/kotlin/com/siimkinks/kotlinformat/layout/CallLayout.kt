@@ -465,7 +465,7 @@ internal fun DocBuilder.chain(
     val children = receiver.significantChildren()
     val operatorIndex = children.indexOfFirst {
       it.elementType == KtTokens.DOT ||
-          it.elementType == KtTokens.SAFE_ACCESS
+          it.elementType in KtTokens.ALL_SAFE_ACCESSES
     }
     val supported = operatorIndex >= 1 &&
         operatorIndex == children.size - 2 &&
@@ -502,7 +502,9 @@ internal fun DocBuilder.chain(
     )
     suffix = ""
     selectors.addFirst(selector)
-    if (operator.elementType == KtTokens.SAFE_ACCESS) safeCalls++
+    if (operator.elementType in KtTokens.ALL_SAFE_ACCESSES) {
+      safeCalls++
+    }
     receiver = nested
   }
   val (plainReceiver, receiverArguments, receiverBrace) = head(receiver)
@@ -780,7 +782,7 @@ private fun DocBuilder.chainFirstLine(
     .significantChildren()
     .last {
       it.elementType == KtTokens.DOT ||
-          it.elementType == KtTokens.SAFE_ACCESS
+          it.elementType in KtTokens.ALL_SAFE_ACCESSES
     }
   return Doc.Concat(links.dropLast(1) + text(operator.text) + call + opening)
 }

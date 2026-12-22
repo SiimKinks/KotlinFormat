@@ -197,6 +197,7 @@ internal class SyntaxTreeBuilder(
       KtTokens.COLON -> KtTokens.ELVIS
       else -> type
     }
+    type === KtTokens.OR && rawLookup(next) === KtTokens.DOT -> KtTokens.ERROR_SAFE_ACCESS
     type === KtTokens.EXCL && rawLookup(next) === KtTokens.EXCL -> KtTokens.EXCLEXCL
     else -> type
   }
@@ -234,6 +235,7 @@ internal class SyntaxTreeBuilder(
     return when {
       type === KtTokens.ELVIS -> "?:"
       type === KtTokens.SAFE_ACCESS -> "?."
+      type === KtTokens.ERROR_SAFE_ACCESS -> "|."
       else -> source.substring(tokens.start(current), tokens.start(current + 1))
     }
   }
@@ -402,20 +404,13 @@ internal class SyntaxTreeBuilder(
     }
 
     override fun done(type: IElementType) {
-      complete(
-        type = type,
-        before = null
-      )
-    }
-
-    override fun doneBefore(
-      type: IElementType,
-      before: PsiBuilder.Marker
-    ) {
-      complete(
-        type = type,
-        before = before as Marker
-      )
+      this.type = type
+      val edge = Edge(current)
+      end = edge
+      insertLast(edge)
+      if (type.isLeftBound && tokens.significantFrom(token) >= edge.token) {
+        binder = LeftBound
+      }
     }
 
     override fun collapse(type: IElementType) {
@@ -425,13 +420,6 @@ internal class SyntaxTreeBuilder(
 
     override fun error(message: String) {
       done(TokenType.ERROR_ELEMENT)
-    }
-
-    override fun errorBefore(
-      message: String,
-      before: PsiBuilder.Marker
-    ) {
-      doneBefore(TokenType.ERROR_ELEMENT, before)
     }
 
     override fun setCustomEdgeTokenBinders(
@@ -447,22 +435,6 @@ internal class SyntaxTreeBuilder(
     override fun getStartOffset(): Int = tokens.start(token)
 
     override fun getEndOffset(): Int = tokens.start(end?.token ?: token)
-
-    private fun complete(type: IElementType, before: Marker?) {
-      this.type = type
-      val edge = Edge(before?.token ?: current)
-      end = edge
-      when (before) {
-        null -> insertLast(edge)
-        else -> insertBefore(
-          edge = edge,
-          next = before
-        )
-      }
-      if (type.isLeftBound && tokens.significantFrom(token) >= edge.token) {
-        binder = LeftBound
-      }
-    }
   }
 
   private object LeftBound : WhitespacesAndCommentsBinder {
@@ -501,5 +473,6 @@ internal class SyntaxTreeBuilder(
 
 private fun IElementType?.isJoined() =
     this === KtTokens.SAFE_ACCESS ||
+    this === KtTokens.ERROR_SAFE_ACCESS ||
     this === KtTokens.ELVIS ||
     this === KtTokens.EXCLEXCL

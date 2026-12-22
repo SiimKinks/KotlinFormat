@@ -825,6 +825,7 @@ private fun DocBuilder.typeElement(node: SyntaxNode): Doc {
       child is KtNameReferenceExpression -> atom(child)
       type == KtTokens.ARROW -> text(" -> ")
       type == KtTokens.AND -> text(" & ")
+      type == KtTokens.OR -> text(" | ")
       type in typePunctuation || type == KtTokens.DYNAMIC_KEYWORD -> text(child.text)
       else -> throw Unsupported()
     }

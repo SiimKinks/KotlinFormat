@@ -195,7 +195,7 @@ internal class KtFunctionType(seed: NodeSeed) : KtTypeElement(seed) {
 
 internal class KtFunctionTypeReceiver(seed: NodeSeed) : KtElement(seed)
 
-internal class KtNullableType(seed: NodeSeed) : KtTypeElement(seed) {
+internal class KtNullableType(seed: NodeSeed) : KtTypeElement(seed), KtModifierListOwner {
   val innerType: KtTypeElement? get() = child()
 }
 
@@ -584,6 +584,8 @@ internal open class KtQualifiedExpression(seed: NodeSeed) : KtExpression(seed) {
 internal class KtDotQualifiedExpression(seed: NodeSeed) : KtQualifiedExpression(seed)
 
 internal class KtSafeQualifiedExpression(seed: NodeSeed) : KtQualifiedExpression(seed)
+
+internal class KtErrorSafeQualifiedExpression(seed: NodeSeed) : KtQualifiedExpression(seed)
 
 internal open class KtDoubleColonExpression(seed: NodeSeed) : KtExpression(seed)
 
