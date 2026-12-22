@@ -2637,11 +2637,19 @@ the CLI applies the config file. The plugin resolves no versions: a `version` it
   a run reports and writes exactly what it would without the cache. A file that formatting rewrote is remembered by
   the next run that finds it formatted. `--cache-dir <dir>` puts the cache elsewhere and `--no-cache` turns it off.
   A cache that can't be read or written is ignored.
-- A file the formatter fails on, with a `FormatException` or any other error such as a stack overflow, is reported
-  with its path and left unchanged, and the other files are still formatted. Exit status `0` means success, `1` means
-  that `--check` found files that need formatting and nothing failed, and `2` means a usage or config error or a
-  file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1` as
-  "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
+- A file that doesn't parse is left unchanged with a warning and doesn't change the exit status. A project can use a
+  Kotlin version newer than the one the formatter reads (`KotlinFormatter.KOTLIN_VERSION`), and new syntax in one file
+  must not fail its build until a new formatter is out. The formatter can't tell new syntax from a mistake, but the
+  compiler reports a mistake anyway. Every such file gets a line with the parser's message, and one more line gives
+  their number and that Kotlin version. The Gradle tasks log these lines as warnings; a check that is up to date doesn't
+  repeat them. Stdin that doesn't parse is still an error with exit status `2`, because an editor or hook has to know
+  that it didn't get formatted text back. A formatter bug still fails the run: `exclude` skips such a file until it is
+  fixed.
+- A file the formatter fails on, with a `FormatException` other than `SyntaxError` or any other error such as a stack
+  overflow, is reported with its path and left unchanged, and the other files are still formatted. Exit status `0` means
+  success, `1` means that `--check` found files that need formatting and nothing failed, and `2` means a usage or config
+  error or a file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1`
+  as "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
   plugin reads `1` as "needs formatting" only when files are listed and reports an error otherwise.
 - The launcher script and the Gradle plugin start the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short,
   and the optimizing compiler costs more than it gains: without it, checking a formatted codebase of 290,000 lines

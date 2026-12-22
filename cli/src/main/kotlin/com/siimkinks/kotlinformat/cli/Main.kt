@@ -46,6 +46,9 @@ Options come from the nearest .kotlinformat file in a file's directory or its pa
 root of the Git repository. Files it excludes are skipped, also when a path names them. Without --stdin-name, stdin is
 formatted as a .kt file with the config file for the current directory. Without a config file, the defaults apply.
 
+Files that don't parse, because of a syntax error or syntax newer than the formatter knows, are left unchanged with a
+warning. Stdin that doesn't parse is an error.
+
 Exit status: 0 on success, 1 when --check finds files that need formatting, 2 on any error."""
 
 internal const val WORKER_STACK_SIZE = 16L * 1024 * 1024
@@ -172,6 +175,10 @@ internal class Cli(
         out.print(outcome.output)
         0
       }
+      is Outcome.Unparseable -> {
+        err.println("${name ?: "<stdin>"}:${outcome.line}:${outcome.column}: ${outcome.description}")
+        2
+      }
       is Outcome.Failed -> {
         err.println("${name ?: "<stdin>"}:${outcome.message}")
         2
@@ -198,6 +205,7 @@ internal class Cli(
       return 2
     }
     var unformatted = 0
+    var unparseable = 0
     var failed = 0
     Workers(
       count = Runtime
@@ -225,6 +233,10 @@ internal class Cli(
             else -> done
           }
           when (result) {
+            is Outcome.Unparseable -> {
+              err.println("${file.path}:${result.line}:${result.column}: warning: ${result.description}")
+              unparseable++
+            }
             is Outcome.Failed -> {
               err.println("${file.path}:${result.message}")
               failed++
@@ -241,6 +253,13 @@ internal class Cli(
       }
     }
     cache?.save()
+    if (unparseable > 0) {
+      val count = when (unparseable) {
+        1 -> "1 file does not parse as Kotlin ${KotlinFormatter.KOTLIN_VERSION} and was"
+        else -> "$unparseable files do not parse as Kotlin ${KotlinFormatter.KOTLIN_VERSION} and were"
+      }
+      err.println("$count left unchanged. If newer syntax is the reason, a newer kotlinformat may read it.")
+    }
     if (check && unformatted > 0) {
       val count = when (unformatted) {
         1 -> "1 file needs"
@@ -411,6 +430,12 @@ private sealed interface Outcome {
     val unwritten: Boolean = false
   ) : Outcome
 
+  class Unparseable(
+    val line: Int,
+    val column: Int,
+    val description: String
+  ) : Outcome
+
   class Failed(val message: String) : Outcome
 
   data object Unchanged : Outcome
@@ -562,6 +587,12 @@ private class Formatters {
     Outcome.Formatted(
       output = output,
       changed = output != source
+    )
+  } catch (e: FormatException.SyntaxError) {
+    Outcome.Unparseable(
+      line = e.line,
+      column = e.column,
+      description = e.description
     )
   } catch (e: FormatException) {
     Outcome.Failed(e.message.orEmpty())

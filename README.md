@@ -123,9 +123,9 @@ applies, and a file it excludes is printed unchanged. Errors then name that path
 
 | Exit code | Meaning |
 |---|---|
-| `0` | Success |
+| `0` | Success, also when files that don't parse were skipped with a warning |
 | `1` | `--check` found files that need formatting |
-| `2` | Usage, config or syntax error, or a file the formatter failed on. That file is reported and left unchanged, and the other files are still formatted. |
+| `2` | Usage or config error, stdin that doesn't parse, or a file the formatter failed on. That file is reported and left unchanged, and the other files are still formatted. |
 
 Files that an earlier run found formatted are skipped: the command remembers their hashes in your cache directory
 (`~/Library/Caches/kotlinformat`, `~/.cache/kotlinformat` or `%LOCALAPPDATA%\kotlinformat`). `--cache-dir <dir>` puts
@@ -198,6 +198,25 @@ Both tasks skip hidden and `build` directories, and the files that a `.kotlinfor
 formatter version that the root `.kotlinformat` file requires, or else the version of the plugin, in a separate
 process. That version must be in the repository above. `kotlinformatCheck` is incremental: it runs again only when a
 Kotlin file, a `.kotlinformat` file or the formatter changes, and then checks only the files that changed.
+
+### New Kotlin versions
+
+A project can move to a new Kotlin version before KotlinFormat does. Files without new syntax format as before. A file
+whose syntax the formatter can't read yet is left unchanged with a warning, and neither the command nor the Gradle tasks
+fail because of it. The warning names the Kotlin version the formatter reads. A plain syntax error gets the same
+warning, since the formatter can't tell the two apart, and the compiler reports it anyway.
+
+With Gradle you can also give the formatter a newer Kotlin parser without waiting for a release:
+
+```kotlin
+dependencies {
+  kotlinformat("com.siimkinks.kotlinformat:kotlinformat-cli:<version>")
+  kotlinformat("org.jetbrains.kotlin:kotlin-compiler-embeddable:<your Kotlin version>")
+}
+```
+
+Types and expressions the formatter has no layout for keep the way you wrote them. This works as long as the new version
+keeps the compiler interfaces the formatter uses, so remove the second line once a release reads your version.
 
 ### IntelliJ IDEA and Android Studio
 

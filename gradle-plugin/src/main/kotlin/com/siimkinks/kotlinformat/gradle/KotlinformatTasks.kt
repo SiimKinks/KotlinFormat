@@ -70,6 +70,7 @@ public abstract class KotlinformatTask : DefaultTask(), FormatterTask {
   public fun format() {
     val result = execOperations.runFormatter(this)
     if (result.exitCode != 0) throw result.failure()
+    result.messages.forEach(logger::warn)
   }
 }
 
@@ -125,6 +126,12 @@ public abstract class KotlinformatCheckTask : DefaultTask(), FormatterTask {
       .get()
       .asFile
       .writeText(files.joinToString("") { "$it\n" })
+    val warnings = when (result.exitCode) {
+      0 -> result.messages
+      // The last message counts the unformatted files and names the command that formats them.
+      else -> result.messages.dropLast(1)
+    }
+    warnings.forEach(logger::warn)
     if (result.exitCode == 0) return
     files.forEach(logger::error)
     val count = when (files.size) {
@@ -179,6 +186,10 @@ internal class FormatterResult(
   val out: String,
   private val err: String
 ) {
+  val messages = err
+    .lines()
+    .filter(String::isNotEmpty)
+
   fun failure(): GradleException = GradleException(
     err.trim()
       .ifEmpty { "kotlinformat exited with code $exitCode" }

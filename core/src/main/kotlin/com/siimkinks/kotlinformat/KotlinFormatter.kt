@@ -11,6 +11,7 @@ import com.siimkinks.kotlinformat.rewrite.RuleEngine
 import com.siimkinks.kotlinformat.rewrite.defaultRules
 import com.siimkinks.kotlinformat.syntax.KDoc
 import com.siimkinks.kotlinformat.syntax.KtFile
+import org.jetbrains.kotlin.config.KotlinCompilerVersion
 
 /**
  * Formats Kotlin source in two stages: configurable rewrite rules that change code without changing its meaning, then a
@@ -119,6 +120,9 @@ public class KotlinFormatter(private val config: FormatConfig = FormatConfig()) 
     public val VERSION: String = checkNotNull(KotlinFormatter::class.java.getResource("version.txt"))
       .readText()
       .trim()
+
+    /** The Kotlin version whose syntax the formatter reads. Newer syntax is a [FormatException.SyntaxError]. */
+    public val KOTLIN_VERSION: String = KotlinCompilerVersion.VERSION
   }
 }
 

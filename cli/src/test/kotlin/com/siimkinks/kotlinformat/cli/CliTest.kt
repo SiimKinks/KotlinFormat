@@ -332,26 +332,49 @@ class CliTest {
   }
 
   @Test
-  fun `syntax errors are reported per file and the other files are still formatted`() {
-    val broken = write(
-      path = "A.kt",
-      text = "fun f( {\n}\n"
-    )
+  fun `files that do not parse are left unchanged with a warning and the other files are still formatted`() {
+    val broken = listOf("A.kt", "C.kt").map {
+      write(
+        path = it,
+        text = "fun f( {\n}\n"
+      )
+    }
     val file = write(
       path = "B.kt",
       text = UNFORMATTED
     )
+    val warnings = broken.joinToString("") { "$it:1:7: warning: Expecting ')'\n" } +
+        "2 files do not parse as Kotlin ${KotlinFormatter.KOTLIN_VERSION} and were left unchanged. " +
+        "If newer syntax is the reason, a newer kotlinformat may read it.\n"
 
-    val result = run(root.path)
+    val results = listOf(
+      run("--check", root.path),
+      run(root.path),
+      run("--check", root.path)
+    )
 
-    assertThat(
-      Triple(
-        result.exitCode,
-        result.err.substringBefore(": "),
-        file.readText()
+    assertThat(results + broken.map(File::readText) + file.readText()).isEqualTo(
+      listOf(
+        Result(
+          exitCode = 1,
+          out = "$file\n",
+          err = "${warnings}1 file needs formatting. To fix, run: kotlinformat ${root.path}\n"
+        ),
+        Result(
+          exitCode = 0,
+          out = "",
+          err = warnings
+        ),
+        Result(
+          exitCode = 0,
+          out = "",
+          err = warnings
+        ),
+        "fun f( {\n}\n",
+        "fun f( {\n}\n",
+        FORMATTED
       )
     )
-    .isEqualTo(Triple(2, "${broken.path}:1:7", FORMATTED))
   }
 
   @Test
@@ -426,13 +449,15 @@ class CliTest {
 
     assertThat(result).isEqualTo(
       Result(
-        exitCode = 2,
+        exitCode = 1,
         out = files
           .filterIndexed { index, _ -> index % 3 == 1 }
           .joinToString("") { "${it.path}\n" },
         err = files
-          .filterIndexed { index, _ -> index % 3 == 0 }
-          .joinToString("") { "${it.path}:1:7: Expecting ')'\n" } +
+              .filterIndexed { index, _ -> index % 3 == 0 }
+              .joinToString("") { "${it.path}:1:7: warning: Expecting ')'\n" } +
+            "8 files do not parse as Kotlin ${KotlinFormatter.KOTLIN_VERSION} and were left unchanged. " +
+            "If newer syntax is the reason, a newer kotlinformat may read it.\n" +
             "8 files need formatting. To fix, run: kotlinformat ${root.path}\n"
       )
     )

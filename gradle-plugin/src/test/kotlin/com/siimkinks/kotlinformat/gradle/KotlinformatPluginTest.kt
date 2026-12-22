@@ -301,32 +301,62 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
 
   @Test
   fun `errors from the formatter fail the task`() {
-    val cases = mapOf(
-      "syntax error" to ("A.kt" to "fun f( {\n}\n"),
-      "invalid config file" to (".kotlinformat" to "indent = none\n")
+    write(
+      path = "A.kt",
+      text = FORMATTED
+    )
+    write(
+      path = ".kotlinformat",
+      text = "indent = none\n"
     )
 
-    val errors = cases.mapValues { (_, file) ->
-      write(
-        path = "A.kt",
-        text = FORMATTED
-      )
-      write(
-        path = file.first,
-        text = file.second
-      )
+    val error = runner("kotlinformat")
+      .buildAndFail()
+      .output
+      .substringAfter("Execution failed for task ':kotlinformat'")
+      .substringAfter("\n> ")
+      .substringBefore("\n")
+
+    assertThat(error.substringAfterLast('/'))
+      .isEqualTo(".kotlinformat:1: `indent` must be a positive number, not `none`")
+  }
+
+  @Test
+  fun `files that do not parse are warnings`() {
+    write(
+      path = "A.kt",
+      text = "fun f( {\n}\n"
+    )
+    write(
+      path = "B.kt",
+      text = UNFORMATTED
+    )
+
+    val warnings = listOf(
+      runner("kotlinformatCheck")
+        .buildAndFail(),
       runner("kotlinformat")
-        .buildAndFail()
+        .build(),
+      runner("kotlinformatCheck")
+        .build()
+    )
+    .map { result ->
+      result
         .output
-        .substringAfter("Execution failed for task ':kotlinformat'")
-        .substringAfter("\n> ")
-        .substringBefore("\n")
+        .lines()
+        .filter { "A.kt" in it || "not parse" in it || "To fix" in it }
+        .map { it.substringBefore(" as Kotlin") }
     }
 
-    assertThat(errors.mapValues { (_, error) -> error.substringAfterLast('/') }).isEqualTo(
-      mapOf(
-        "syntax error" to "A.kt:1:7: Expecting ')'",
-        "invalid config file" to ".kotlinformat:1: `indent` must be a positive number, not `none`"
+    val expected = listOf(
+      "./A.kt:1:7: warning: Expecting ')'",
+      "1 file does not parse"
+    )
+    assertThat(warnings).isEqualTo(
+      listOf(
+        expected + "> 1 file needs formatting. To fix, run: ./gradlew :kotlinformat",
+        expected,
+        expected
       )
     )
   }

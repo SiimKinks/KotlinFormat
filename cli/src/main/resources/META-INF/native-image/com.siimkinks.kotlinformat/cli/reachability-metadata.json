@@ -169,6 +169,9 @@
   ],
   "resources": [
     {
+      "glob": "META-INF/compiler.version"
+    },
+    {
       "glob": "com/siimkinks/kotlinformat/version.txt"
     }
   ]
