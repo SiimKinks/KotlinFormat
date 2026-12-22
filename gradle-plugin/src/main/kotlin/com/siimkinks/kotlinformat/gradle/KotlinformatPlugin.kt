@@ -34,10 +34,27 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
       tree.exclude("**/build/**")
     }
 
+    fun configure(task: FormatterTask) {
+      task.directory.set(directory)
+      task.cacheDirectory.set(
+        project
+          .layout
+          .buildDirectory
+          .dir("kotlinformat/cache")
+      )
+      task.sources.from(sources)
+      task.configFiles.from(configFiles)
+      if (configFile != null) task.configFiles.from(configFile)
+      task.formatterClasspath.from(formatter)
+    }
+
     val tasks = project.tasks
     val format = tasks.register("kotlinformat", KotlinformatTask::class.java) { task ->
       task.group = "formatting"
       task.description = "Formats every Kotlin file under the project directory."
+      configure(task)
+      task.dependsOn(formatter)
+      task.onlyIf("there are Kotlin files") { !(it as KotlinformatTask).sources.isEmpty }
     }
     val check = tasks.register("kotlinformatCheck", KotlinformatCheckTask::class.java) { task ->
       task.group = "verification"
@@ -49,23 +66,9 @@ public abstract class KotlinformatPlugin : Plugin<Project> {
           .buildDirectory
           .file("reports/kotlinformat/check.txt")
       )
+      configure(task)
       task.mustRunAfter(format)
     }
-    tasks
-      .withType(AbstractKotlinformatTask::class.java)
-      .configureEach { task ->
-        task.directory.set(directory)
-        task.cacheDirectory.set(
-          project
-            .layout
-            .buildDirectory
-            .dir("kotlinformat/cache")
-        )
-        task.sources.from(sources)
-        task.configFiles.from(configFiles)
-        if (configFile != null) task.configFiles.from(configFile)
-        task.formatterClasspath.from(formatter)
-      }
     tasks.named(LifecycleBasePlugin.CHECK_TASK_NAME) { it.dependsOn(check) }
   }
 }

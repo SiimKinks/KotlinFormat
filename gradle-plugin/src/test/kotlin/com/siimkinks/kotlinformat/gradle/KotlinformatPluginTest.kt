@@ -228,6 +228,78 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
   }
 
   @Test
+  fun `check records its result for the content that formatting wrote in the same build`() {
+    // Gradle reads this file before any task runs. Without file system watching, only the plugin tells Gradle that
+    // it changed.
+    val script = "build.gradle.kts"
+    write(
+      path = script,
+      text = UNFORMATTED
+    )
+    val steps = LinkedHashMap<String, Any>()
+
+    steps["format and check"] = runner(
+      "kotlinformat",
+      "kotlinformatCheck",
+      "--no-watch-fs"
+    )
+    .build()
+    .outcomes()
+    steps["unchanged"] = runner("kotlinformatCheck", "--no-watch-fs")
+      .build()
+      .outcomes()
+    write(
+      path = script,
+      text = UNFORMATTED
+    )
+    steps["as before formatting"] = runner(
+      "kotlinformatCheck",
+      "--no-watch-fs"
+    )
+    .buildAndFail()
+    .outcomes()
+
+    assertThat(steps).isEqualTo(
+      mapOf(
+        "format and check" to mapOf(
+          ":kotlinformat" to "SUCCESS",
+          ":kotlinformatCheck" to "SUCCESS"
+        ),
+        "unchanged" to mapOf(":kotlinformatCheck" to "UP_TO_DATE"),
+        "as before formatting" to mapOf(":kotlinformatCheck" to "FAILED")
+      )
+    )
+  }
+
+  @Test
+  fun `a build can format and compile the same files`() {
+    write(
+      path = "build.gradle",
+      text = "$PLUGIN$FORMATTER\ntasks.register('compile', Copy) { from 'src'; into 'build/classes' }\n"
+    )
+    write(
+      path = "src/A.kt",
+      text = UNFORMATTED
+    )
+
+    val outcomes = runner(
+      "kotlinformat",
+      "compile",
+      "kotlinformatCheck"
+    )
+    .build()
+    .outcomes()
+
+    assertThat(outcomes).isEqualTo(
+      mapOf(
+        ":kotlinformat" to "SUCCESS",
+        ":compile" to "SUCCESS",
+        ":kotlinformatCheck" to "SUCCESS"
+      )
+    )
+  }
+
+  @Test
   fun `errors from the formatter fail the task`() {
     val cases = mapOf(
       "syntax error" to ("A.kt" to "fun f( {\n}\n"),
@@ -298,7 +370,7 @@ class KotlinformatPluginTest(private val gradleVersion: String) {
     assertThat(steps).isEqualTo(
       mapOf(
         "no sources" to mapOf(
-          ":kotlinformat" to "NO_SOURCE",
+          ":kotlinformat" to "SKIPPED",
           ":kotlinformatCheck" to "NO_SOURCE"
         ),
         "configuration cache" to true,
