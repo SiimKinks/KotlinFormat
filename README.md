@@ -15,8 +15,7 @@ KotlinFormat is a heavily opinionated Kotlin formatter. It pairs SwiftFormat-sty
 ktfmt-style deterministic layout: code that differs only in whitespace always formats to the same output.
 
 > [!NOTE]
-> KotlinFormat has no releases yet. Output can still change between versions, so pin the version you format with
-> (see [Configuration](#configuration)).
+> Output can still change between versions, so pin the version you format with (see [Configuration](#configuration)).
 
 ## Example
 
@@ -91,19 +90,33 @@ in the chain and condition on its own line.
 
 ## Requirements
 
-- Building the command and the plugins requires a current stable Rust toolchain with Cargo. Running them needs no Rust.
+- The command needs nothing installed. It runs on macOS and Linux on x64 and ARM64, and on Windows on x64.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
 - IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
 
 ## Quick start
 
-```sh
-git clone https://github.com/SiimKinks/kotlinformat.git
-cd kotlinformat
-cargo build --manifest-path rust/Cargo.toml --release --locked
-export PATH="$PWD/rust/target/release:$PATH"
+Each [release](https://github.com/SiimKinks/KotlinFormat/releases) has an archive with the command for every platform:
+`macos-arm64` (Apple silicon), `macos-x64`, `linux-arm64`, `linux-x64` and `windows-x64`.
 
-kotlinformat --check path/to/project/
+```sh
+version=<latest version>
+platform=macos-arm64
+curl -fL "https://github.com/SiimKinks/KotlinFormat/releases/download/v$version/kotlinformat-$version-$platform.tar.gz" |
+  tar xz kotlinformat
+
+./kotlinformat --check path/to/project/
+```
+
+Move `kotlinformat` to a directory on your `PATH` to run it from anywhere. On a Mac, download it with `curl` as above:
+macOS blocks the command when a browser downloaded it, because it isn't signed with an Apple developer account.
+
+To build it from source instead, use a current stable Rust toolchain:
+
+```sh
+git clone https://github.com/SiimKinks/KotlinFormat.git
+cd KotlinFormat
+cargo build --manifest-path rust/Cargo.toml --release --locked    # rust/target/release/kotlinformat
 ```
 
 ## Usage
@@ -134,14 +147,18 @@ the cache elsewhere, and `--no-cache` turns it off. The cache never changes what
 
 ### Gradle plugin
 
-KotlinFormat is not published to a public repository. Publish it from source to Maven local or to your own
-repository:
+The plugin is not in a public repository. Publish it to your own, for example Artifactory. Check out the tag of a
+release, download that release's `kotlinformat-<version>-all-platforms.zip` and unzip it, and pass the directory with
+its contents:
 
 ```sh
-./gradlew publishToMavenLocal
-./gradlew publish -PpublishUrl=https://maven.example.com/releases \
-  -PpublishUsername=<user> -PpublishPassword=<password>
+./gradlew publish -Pkotlinformat.binaries=<directory> \
+  -PpublishUrl=https://maven.example.com/releases -PpublishUsername=<user> -PpublishPassword=<password>
 ```
+
+The plugin bundles the command, and those are the executables for every supported platform. Without
+`-Pkotlinformat.binaries` the build compiles the command with Cargo, and the plugin runs only on the platform that built
+it. That is enough for `./gradlew publishToMavenLocal` on your own computer.
 
 Make that repository available for plugins in `settings.gradle.kts`, limited to this project's group:
 
@@ -178,10 +195,8 @@ changed.
 The Gradle property `kotlinformat.executable` makes both tasks run another `kotlinformat` command, for example
 `./gradlew kotlinformatCheck -Pkotlinformat.executable=/absolute/path/to/kotlinformat`.
 
-The plugins bundle the command. Built from source, they bundle it for the computer that builds them. Continuous
-integration builds them for every supported platform: macOS and Linux on x64 and ARM64, and Windows on x64. To use a
-plugin on another platform, build the command there and set `kotlinformat.executable` in the Gradle properties, or
-**Executable** in the IDE's settings, to its absolute path.
+On a platform without a bundled executable, build the command from source and set `kotlinformat.executable` in the Gradle
+properties to its absolute path.
 
 ### New Kotlin versions
 
@@ -192,12 +207,10 @@ warning, since the formatter can't tell the two apart, and the compiler reports 
 
 ### IntelliJ IDEA and Android Studio
 
-The plugin makes the IDE's Reformat Code format Kotlin files with KotlinFormat. Build it and install the zip with
-Settings | Plugins | ⚙ | Install Plugin from Disk:
-
-```sh
-./gradlew -p intellij-plugin buildPlugin    # intellij-plugin/build/distributions/kotlinformat-<version>.zip
-```
+The plugin makes the IDE's Reformat Code format Kotlin files with KotlinFormat. Download
+`kotlinformat-intellij-<version>.zip` from the [releases](https://github.com/SiimKinks/KotlinFormat/releases) and
+install it with Settings | Plugins | ⚙ | Install Plugin from Disk. `./gradlew -p intellij-plugin buildPlugin` builds it
+from source for the platform it runs on, in `intellij-plugin/build/distributions`.
 
 Out of the box it formats every `.kt` and `.kts` file that a `.kotlinformat` file applies to, with that file's
 options, and leaves other projects to the IDE's own formatter. Settings | Tools | kotlinformat changes that:

@@ -67,6 +67,28 @@ separate from that training set.
 
 It pins the Rust version in `RUSTUP_TOOLCHAIN`. `verifyPlugin` doesn't run in CI.
 
+## Releasing
+
+Change the version from `<version>-SNAPSHOT` to `<version>` and push it to `main`. When every CI job has passed, CI
+
+1. tags that commit `v<version>` and creates a GitHub release with the files below, which CI built and tested in the same
+   run
+2. commits the next version, `1.0.1-SNAPSHOT` after `1.0.0`, to `main`, so pull before you continue
+
+A version with a suffix, such as `1.0.0-rc.1`, becomes a prerelease and is followed by `1.0.0-SNAPSHOT`. A version that
+already has a tag is never released again. When a job fails, for example because GitHub had no machine for it, re-run the
+failed jobs and the release continues.
+
+| File | Contents |
+|---|---|
+| `kotlinformat-<version>-<platform>.tar.gz`, `.zip` for Windows | The command for one platform |
+| `kotlinformat-<version>-all-platforms.zip` | The commands for all platforms, for `-Pkotlinformat.binaries` |
+| `kotlinformat-intellij-<version>.zip` | The IDE plugin |
+| `SHA256SUMS` | Checksums of the files above |
+
+Every CI run builds these files and keeps them as its `release` artifact, so a run on a snapshot version shows what a
+release would contain.
+
 ## Testing
 
 - `cargo test` formats each fixture, which must give its expected file, stay unchanged when formatted again, and format

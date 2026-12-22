@@ -183,3 +183,81 @@ jobs:
             25
           cache: gradle
       - run: ./gradlew -p intellij-plugin test buildPlugin -Pkotlinformat.binaries=binaries
+      - uses: actions/upload-artifact@v7
+        with:
+          name: intellij-plugin
+          path: intellij-plugin/build/distributions/*.zip
+          if-no-files-found: error
+
+  # Every run builds the files of a release, so that a release only has to publish them.
+  package:
+    name: Release files
+    needs: [rust, intellij-plugin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unreleased: ${{ steps.version.outputs.unreleased }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)
+          tag=$(git ls-remote --tags origin "refs/tags/v$version")
+          if [[ "$version" != *-SNAPSHOT && -z "$tag" ]]; then unreleased=true; else unreleased=false; fi
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "unreleased=$unreleased" >>"$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kotlinformat-*
+          path: binaries
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: intellij-plugin
+          path: plugin
+      - name: Collect the files
+        run: |
+          .github/scripts/package.sh "$VERSION" binaries plugin/*.zip release
+          test "$(binaries/linux-x64/kotlinformat --version)" = "kotlinformat $VERSION"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: release
+          if-no-files-found: error
+
+  release:
+    name: Release
+    needs: [package, rust-lint, real-code, gradle, gradle-plugin]
+    if: github.ref == 'refs/heads/main' && needs.package.outputs.unreleased == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then exit; fi
+          options=()
+          if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes "${options[@]}"
+      - name: Start the next snapshot version
+        run: |
+          git pull --ff-only origin main
+          if ! grep -qx "version = \"$VERSION\"" rust/Cargo.toml; then exit; fi
+          next=$(.github/scripts/next-version.sh "$VERSION")
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am "Start $next"
+          git push origin HEAD:main
