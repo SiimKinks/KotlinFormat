@@ -343,7 +343,10 @@ impl<'a> T<'a> {
     fn containing_class(self, n: N) -> Option<N> {
         let p = self.parent(n)?;
         match self.kind(p) {
-            K::CLASS_BODY => self.parent(p).filter(|&c| is_class_or_object(self.kind(c))),
+            K::CLASS_BODY => self.parent(p).and_then(|c| match self.kind(c) {
+                K::COMPANION_BLOCK => self.containing_class(c),
+                k => is_class_or_object(k).then_some(c),
+            }),
             k if is_class_or_object(k) => Some(p),
             K::VALUE_PARAMETER_LIST => self
                 .parent(p)
@@ -471,6 +474,12 @@ fn is_lambda(t: T, n: N) -> bool {
 fn before_lambda(t: T, n: N) -> bool {
     t.code_after(n).is_some_and(|x| starts_lambda(t, x, false))
 }
+fn before_companion_block(t: T, n: N) -> bool {
+    t.code_after(n).is_some_and(|x| {
+        t.kind(x) == K::COMPANION_KEYWORD
+            && t.parent(x).and_then(|m| t.pk(m)) == Some(K::COMPANION_BLOCK)
+    })
+}
 
 fn semicolons(t: T, out: &mut Out) {
     let semis: Vec<N> =
@@ -539,6 +548,14 @@ fn removable_semicolon(t: T, s: N) -> bool {
             .any(|x| is_decl(t.kind(x)) || t.kind(x) == K::SEMICOLON)
     {
         return closes(p);
+    }
+    let bodyless = || {
+        std::iter::successors(t.prev(s), |&x| t.prev(x))
+            .find(|&x| !t.trivia(x))
+            .is_some_and(|d| is_class_or_object(t.kind(d)) && !t.has(d, K::CLASS_BODY))
+    };
+    if before_companion_block(t, s) && bodyless() {
+        return false;
     }
     match pk {
         K::THEN => true,
@@ -892,6 +909,7 @@ fn empty_class_body(t: T, out: &mut Out) {
             t.kind(o) == K::COMPANION_BLOCK
                 || t.kind(o) == K::OBJECT_DECLARATION && t.pk(o) == Some(K::OBJECT_LITERAL)
         }) || before_lambda(t, b)
+            || before_companion_block(t, b)
             || !t
                 .kids(b)
                 .all(|c| matches!(t.kind(c), K::WHITE_SPACE | K::LBRACE | K::RBRACE))
@@ -1235,7 +1253,7 @@ fn empty_primary_constructor(t: T, out: &mut Out) {
         let next = std::iter::successors(t.next(k), |&x| t.next(x)).find(|&x| !t.trivia(x));
         let absorbs = ends_header
             && match next.map(|n| t.kind(n)) {
-                Some(K::SECONDARY_CONSTRUCTOR) => true,
+                Some(K::SECONDARY_CONSTRUCTOR | K::COMPANION_BLOCK) => true,
                 Some(n) if is_decl(n) && n != K::SCRIPT_INITIALIZER => false,
                 _ => t.leaves_after(k).find(|&x| !t.trivia(x)).is_some_and(|l| {
                     let s = t.text(l);
@@ -2237,7 +2255,9 @@ fn any_bound(t: T, out: &mut Out) {
                         .find(|&x| !t.trivia(x));
                     if match n.map(|n| t.kind(n)) {
                         None => t.code_after(owner).is_some(),
-                        Some(K::SECONDARY_CONSTRUCTOR | K::SCRIPT_INITIALIZER) => true,
+                        Some(
+                            K::SECONDARY_CONSTRUCTOR | K::SCRIPT_INITIALIZER | K::COMPANION_BLOCK,
+                        ) => true,
                         Some(k) if is_decl(k) => false,
                         Some(k) => k != K::RBRACE,
                     } {

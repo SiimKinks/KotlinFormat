@@ -124,6 +124,7 @@ pub fn is_decl(k: K) -> bool {
             | K::DESTRUCTURING_DECLARATION
             | K::DESTRUCTURING_DECLARATION_ENTRY
             | K::OBJECT_DECLARATION
+            | K::COMPANION_BLOCK
             | K::TYPEALIAS
             | K::ENUM_ENTRY
             | K::CLASS_INITIALIZER

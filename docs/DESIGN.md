@@ -108,7 +108,8 @@ init { load(); start() }    →    init {
 Semicolons are kept after an empty body (see below), and before a line starting with `{`, `(`, `[`, `++` or `--`, where
 removing them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block
 into a trailing lambda. A labeled or annotated lambda, `l@{ … }` or `@A { … }`, keeps the semicolon before it for the
-same reason.
+same reason. So does a companion block after a class or object without a body, as in `class Empty; companion { … }`:
+Kotlin would read its `companion` as part of the header.
 
 Kotlin's parser makes a semicolon directly before `else` part of the `if` it follows, also when that `else` starts a
 `when` branch, as in `a -> if (b) x(); else -> y()`. It only ends the branch, so it goes too: `if (a) x(); else y()`
@@ -291,8 +292,9 @@ object Empty {}    →    object Empty
 ```
 
 Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`. So do companion blocks,
-`companion {}`, whose `companion` would otherwise become a modifier of the next declaration, and a declaration followed
-by a statement that starts with a lambda, which would otherwise become its body.
+`companion {}`, whose `companion` would otherwise become a modifier of the next declaration, a declaration followed by a
+statement that starts with a lambda, which would otherwise become its body, and a declaration followed by a companion
+block, whose `companion` would otherwise become part of its header.
 
 ### `sortImports`
 
@@ -436,8 +438,9 @@ A class with a secondary constructor keeps it: the secondary constructor may del
 primary constructor the class has no default one. So do an `expect` class and a class inside one, which get no implicit
 constructor, and `data`, `value` and `inline` classes and interfaces, where an empty `()` is an error the formatter
 doesn't hide. A comment inside the `()` or directly before it leaves it alone, so no comment is lost. The `()` also
-stays when it ends the class header and what follows would be read as part of the header: a secondary constructor of
-the enclosing class, or a statement starting with `(`, `constructor`, a modifier keyword or an annotation.
+stays when it ends the class header and what follows would be read as part of the header: a secondary constructor or a
+companion block of the enclosing class, or a statement starting with `(`, `constructor`, a modifier keyword or an
+annotation.
 
 ```kotlin
 class Outer {
@@ -722,7 +725,8 @@ The rule also leaves alone:
 - Files that declare a class, object, type alias or type parameter named `Any`, or import another `Any`, where `Any?`
   may not mean `kotlin.Any?`. `kotlin.Any?` still goes there, unless the file shadows `kotlin` the same way.
 - A `where` clause that ends a class without a body when what follows would join the class without it: a secondary
-  constructor on the next line, which would become the class's primary constructor, or a script statement.
+  constructor on the next line, which would become the class's primary constructor, a companion block, or a script
+  statement.
 
 ### `emptyAnnotationParentheses`
 
@@ -824,6 +828,7 @@ Every layout decision aims for code that is easy to read, and is judged by two p
 - Declarations are separated by a blank line unless both are properties, destructuring declarations or type aliases.
   Otherwise, a blank line is kept only where the input had one. A comment directly above a declaration stays attached
   to it, so the blank line goes above the comment.
+- A companion block, `companion { … }`, is laid out like a companion object.
 - A body with statements always spans lines. An empty body is `{}`.
 
 ```kotlin

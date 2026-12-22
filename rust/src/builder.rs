@@ -248,6 +248,7 @@ impl<'a> B<'a> {
             K::CLASS
             | K::ENUM_ENTRY
             | K::OBJECT_DECLARATION
+            | K::COMPANION_BLOCK
             | K::FUN
             | K::PROPERTY
             | K::CLASS_INITIALIZER

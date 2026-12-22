@@ -1165,6 +1165,7 @@ impl Parser<'_> {
                 self.bump();
                 self.done(a, MODIFIER_LIST);
                 self.class_body(false)?;
+                self.trivia();
                 self.close(a, COMPANION_BLOCK, true, true);
                 continue;
             }

@@ -59,7 +59,10 @@ class Accessors {
 
   val shared: List<Int>
     field: MutableList<Int>
-  companion { fun create() = Accessors() }
+
+  companion {
+    fun create() = Accessors()
+  }
 }
 
 enum class Words {
