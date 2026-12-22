@@ -383,8 +383,7 @@ fn explicit_api_mode_keeps_every_public_modifier() {
         ("redundant-public-script.input.kts", true),
     ]
     .map(|(name, script)| {
-        let source =
-            std::fs::read_to_string(format!("../core/src/test/resources/fixtures/{name}")).unwrap();
+        let source = std::fs::read_to_string(format!("tests/fixtures/{name}")).unwrap();
         let output = format(&source, script, &Config::default(), &mut Bump::new()).unwrap();
         [source, output].map(|text| {
             text.split(|c: char| !c.is_alphanumeric() && c != '_')

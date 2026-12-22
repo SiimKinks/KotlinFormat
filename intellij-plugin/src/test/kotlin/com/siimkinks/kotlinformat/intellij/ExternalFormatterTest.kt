@@ -8,7 +8,6 @@ import com.intellij.openapi.util.SystemInfo
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.fixtures.TempDirTestFixture
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl
-import com.intellij.util.EnvironmentUtil
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
@@ -39,7 +38,7 @@ class ExternalFormatterTest : BasePlatformTestCase() {
       """
         |#!/bin/sh
         |cat > /dev/null
-        |printf 'arguments: %s\njava home: %s\n' "$*" "${'$'}JAVA_HOME"
+        |printf 'arguments: %s\n' "$*"
       """.trimMargin()
     )
     .toString()
@@ -53,32 +52,17 @@ class ExternalFormatterTest : BasePlatformTestCase() {
 
     myFixture.performEditorAction(IdeActions.ACTION_EDITOR_REFORMAT)
 
-    val javaHome = EnvironmentUtil
-      .getValue("JAVA_HOME")
-      ?.ifEmpty { null }
-      ?: System.getProperty("java.home")
     assertThat(myFixture.editor.document.text)
-      .isEqualTo("arguments: --stdin-name $file -\njava home: $javaHome\n")
+      .isEqualTo("arguments: --stdin-name $file -\n")
   }
 
   fun testSettingChoosesTheBundledFormatterOrTheExecutable() {
     val executable = script("#!/bin/sh\n")
     val file = Path("/project/src/Main.kt")
-    val bundled = FormatterCommand
-      .bundled(
-        executable = bundledExecutable(
-          PathManager
-            .getPluginsDir()
-            .resolve("kotlinformat")
-        ),
-        file = file
-      )
-      .commandLine
-    val external = listOf(
-      executable.toString(),
-      "--stdin-name",
-      "/project/src/Main.kt",
-      "-"
+    val bundled = bundledExecutable(
+      PathManager
+        .getPluginsDir()
+        .resolve("kotlinformat")
     )
 
     assertThat(
@@ -93,16 +77,18 @@ class ExternalFormatterTest : BasePlatformTestCase() {
           file = file,
           executable = it.value
         )
-        .commandLine
       }
     )
     .isEqualTo(
       mapOf(
         "empty" to bundled,
         "blank" to bundled,
-        "a path" to external,
-        "a path with spaces around it" to external
+        "a path" to executable,
+        "a path with spaces around it" to executable
       )
+      .mapValues {
+        listOf(it.value.toString(), "--stdin-name", file.toString(), "-")
+      }
     )
   }
 

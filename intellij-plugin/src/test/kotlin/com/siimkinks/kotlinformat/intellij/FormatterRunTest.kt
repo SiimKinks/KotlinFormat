@@ -79,15 +79,13 @@ class FormatterRunTest : BasePlatformTestCase() {
       .isEqualTo(FormatterResult.Cancelled)
   }
 
-  private fun sleeper(started: Path) = FormatterCommand(
-    commandLine = listOf(
-      Path(System.getProperty("java.home"), "bin", "java")
-        .toString(),
-      "-cp",
-      System.getProperty("java.class.path"),
-      Sleeper::class.java.name,
-      started.toString()
-    )
+  private fun sleeper(started: Path) = listOf(
+    Path(System.getProperty("java.home"), "bin", "java")
+      .toString(),
+    "-cp",
+    System.getProperty("java.class.path"),
+    Sleeper::class.java.name,
+    started.toString()
   )
 }
 

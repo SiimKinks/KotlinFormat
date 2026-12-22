@@ -78,7 +78,7 @@ fn whitespace_in_the_input_does_not_change_the_output() {
     );
 }
 fn fixtures() -> Vec<(String, bool, Config, String, String)> {
-    let root = Path::new("../core/src/test/resources/fixtures");
+    let root = Path::new("tests/fixtures");
     let mut fixtures = vec![];
     for entry in fs::read_dir(root).unwrap() {
         let file = entry.unwrap().file_name().into_string().unwrap();

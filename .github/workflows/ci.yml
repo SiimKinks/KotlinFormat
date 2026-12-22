@@ -101,13 +101,13 @@ jobs:
         run: rust/target/release/examples/corpus corpus
       - name: Compare syntax trees with the Kotlin compiler's
         run: |
-          for sources in "$PWD/core/src/test/resources/fixtures" "$PWD/corpus"; do
-            ./gradlew -q :core:compilerTrees -Pcorpus="$sources" |
+          for sources in "$PWD/rust/tests/fixtures" "$PWD/corpus"; do
+            ./gradlew -q :compiler-trees:run --args="$sources" |
               rust/target/release/examples/compare_trees "$sources"
           done
 
   gradle:
-    name: Kotlin formatter and Gradle plugin
+    name: Gradle build
     needs: rust
     runs-on: ubuntu-latest
     timeout-minutes: 30

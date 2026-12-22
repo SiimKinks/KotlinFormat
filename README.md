@@ -84,7 +84,8 @@ in the chain and condition on its own line.
 - **It checks its own output.** Every run re-parses the output and checks that layout changed nothing but whitespace,
   and that no rewrite rule broke the code or touched a comment. A failed check is reported as a formatter bug and the
   file is left unchanged.
-- **It is fast.** The native executable starts in about 20 ms and caches the files it has already found formatted.
+- **It is fast.** It is a native executable that starts in a few milliseconds and remembers the files it has already
+  found formatted.
 - **It replaces your formatter.** It is not compatible with ktlint or ktfmt output, and it has no comment that turns
   formatting off for part of a file.
 
@@ -93,8 +94,6 @@ in the chain and condition on its own line.
 - Building the command and the plugins requires a current stable Rust toolchain with Cargo. Running them needs no Rust.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
 - IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
-- The older JVM command requires JDK 21 or newer, and building it as a GraalVM executable requires Oracle GraalVM for
-  JDK 25, which Gradle downloads when it doesn't find one.
 
 ## Quick start
 
@@ -132,34 +131,6 @@ applies, and a file it excludes is printed unchanged. Errors then name that path
 Files that an earlier run found formatted are skipped: the command remembers their hashes in your cache directory
 (`~/Library/Caches/kotlinformat`, `~/.cache/kotlinformat` or `%LOCALAPPDATA%\kotlinformat`). `--cache-dir <dir>` puts
 the cache elsewhere, and `--no-cache` turns it off. The cache never changes what a run reports or writes.
-
-### Rust executable
-
-The quick start builds a standalone Rust formatter for the host system. It includes an independent Kotlin parser.
-Use `--check` to review the files it would change. The Rust and JVM commands share the same configuration and
-fixture suite. They can report different syntax diagnostics.
-
-The Gradle and IntelliJ plugins bundle this executable. Built from source, they bundle it for the computer that builds
-them. Continuous integration builds them with the executables for every supported platform: macOS and Linux on x64 and
-ARM64, and Windows on x64. To use a plugin on another platform, build the command there and set
-`kotlinformat.executable` in the Gradle properties or **Executable** in the IDE's settings to its absolute path.
-
-### JVM and GraalVM commands
-
-Build the JVM reference command with `./gradlew :cli:installDist`. It lives at
-`cli/build/install/kotlinformat/bin/kotlinformat`. The JVM command also builds as a native executable. It starts in about 20 ms instead of 0.6 s and checks a codebase about
-three times as fast, with the same output:
-
-```sh
-./gradlew :cli:nativeImage -Ppgo
-cli/build/native/kotlinformat --check src/
-```
-
-The build uses [Oracle GraalVM](https://www.graalvm.org/downloads/) for JDK 25. Gradle uses an installed one when it
-finds it and otherwise downloads it once, about 350 MB, into its own JDK directory. The executable runs only on the
-operating system and processor architecture it was built on. `-Ppgo` first builds an executable that records which
-code runs and then optimizes with that recording. It doubles the build time and takes a third off the processor time of
-every run, so leave it out only for a quick build.
 
 ### Gradle plugin
 
@@ -206,6 +177,11 @@ changed.
 
 The Gradle property `kotlinformat.executable` makes both tasks run another `kotlinformat` command, for example
 `./gradlew kotlinformatCheck -Pkotlinformat.executable=/absolute/path/to/kotlinformat`.
+
+The plugins bundle the command. Built from source, they bundle it for the computer that builds them. Continuous
+integration builds them for every supported platform: macOS and Linux on x64 and ARM64, and Windows on x64. To use a
+plugin on another platform, build the command there and set `kotlinformat.executable` in the Gradle properties, or
+**Executable** in the IDE's settings, to its absolute path.
 
 ### New Kotlin versions
 
@@ -277,7 +253,7 @@ A file is formatted with the nearest `.kotlinformat` in its directory or its par
 
 ## How it works
 
-1. **Parse** with the Kotlin compiler's own lexer and grammar, so every construct parses exactly as the compiler sees it.
+1. **Parse** with a lexer and grammar of its own, whose syntax trees are compared with the Kotlin compiler's in CI.
 2. **Rewrite** with small, independently configurable rules that turn the syntax tree into text edits. Rules run in a
    fixed order, and whole passes repeat until no rule makes an edit.
 3. **Lay out** by turning the tree into a Wadler/Oppen-style document of text, groups, indents and possible line

@@ -2,7 +2,6 @@ package com.siimkinks.kotlinformat.intellij
 
 import com.intellij.ide.plugins.cl.PluginAwareClassLoader
 import com.intellij.openapi.application.PathManager
-import com.intellij.util.EnvironmentUtil
 import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import kotlin.io.path.Path
@@ -10,63 +9,23 @@ import kotlin.io.path.exists
 import kotlin.io.path.isExecutable
 import kotlin.io.path.isRegularFile
 
-internal data class FormatterCommand(
-  val commandLine: List<String>,
-  val environment: Map<String, String> = emptyMap()
-) {
-  companion object {
-    fun bundled(
-      executable: Path,
-      file: Path
-    ): FormatterCommand = FormatterCommand(
-      commandLine = listOf(
-        executable.toString(),
-        "--stdin-name",
-        file.toString(),
-        "-"
-      )
-    )
-
-    fun external(
-      executable: Path,
-      file: Path,
-      environment: Map<String, String>,
-      javaHome: String
-    ): FormatterCommand = bundled(
-      executable = executable,
-      file = file
-    )
-    .copy(
-      environment = when {
-        environment[JAVA_HOME].isNullOrEmpty() -> mapOf(JAVA_HOME to javaHome)
-        else -> emptyMap()
-      }
-    )
-  }
-}
-
 internal class FormatterUnavailableException(message: String) : Exception(message)
 
 internal fun formatterCommand(
   file: Path,
   executable: String
-): FormatterCommand = when {
-  executable.isBlank() -> FormatterCommand.bundled(
-    executable = bundledExecutable(
+): List<String> {
+  val command = when {
+    executable.isBlank() -> bundledExecutable(
       pluginDirectory()
         ?: throw FormatterUnavailableException("Cannot find the kotlinformat plugin, which bundles the formatter")
-    ),
-    file = file
-  )
-  else -> FormatterCommand.external(
-    executable = runnableExecutable(executable.trim()),
-    file = file,
-    environment = EnvironmentUtil.getEnvironmentMap(),
-    javaHome = System.getProperty("java.home")
-  )
+    )
+    else -> runnableExecutable(executable.trim())
+  }
+  return listOf(command.toString(), "--stdin-name", file.toString(), "-")
 }
 
-internal fun bundledVersion(): String? = (FormatterCommand::class.java.classLoader as? PluginAwareClassLoader)
+internal fun bundledVersion(): String? = (ProjectSettings::class.java.classLoader as? PluginAwareClassLoader)
   ?.pluginDescriptor
   ?.version
 
@@ -118,7 +77,7 @@ internal fun bundledExecutable(
 }
 
 private fun pluginDirectory(): Path? = PathManager
-  .getJarForClass(FormatterCommand::class.java)
+  .getJarForClass(ProjectSettings::class.java)
   ?.parent
   ?.parent
 
@@ -150,5 +109,3 @@ private fun unavailable(path: String, problem: String): Nothing =
       "The kotlinformat executable $path $problem. Change it in Settings | Tools | kotlinformat, or clear it to use the " +
           "bundled formatter."
     )
-
-private const val JAVA_HOME = "JAVA_HOME"

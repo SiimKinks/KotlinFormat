@@ -1,3 +1,5 @@
+import java.io.ByteArrayOutputStream
+
 plugins { base }
 
 val platforms = listOf(
@@ -105,4 +107,63 @@ artifacts {
   add(binariesElements.name, binaries.map { it.destinationDir }) {
     builtBy(binaries)
   }
+}
+
+// The repository is formatted by the formatter built from these sources, so a layout change and the sources it
+// reformats land together.
+val formatter = layout.buildDirectory.file("binaries/$hostPlatform/${executable(hostPlatform)}")
+
+fun Exec.runsFormatter(vararg options: String) {
+  dependsOn(binaries)
+  workingDir = rootProject.projectDir
+  commandLine(
+    formatter.get().asFile.path,
+    "--no-cache",
+    *options,
+    "."
+  )
+}
+
+val format = tasks.register<Exec>("format") {
+  group = "formatting"
+  description = "Formats every Kotlin file in the repository with the formatter built from these sources."
+  runsFormatter()
+}
+
+val formatCheck = tasks.register<Exec>("formatCheck") {
+  group = "verification"
+  description = "Fails if a Kotlin file in the repository is not formatted."
+  runsFormatter("--check")
+  inputs.file(formatter).withPathSensitivity(PathSensitivity.NONE)
+  inputs
+    .files(
+      fileTree(rootProject.projectDir) {
+        include("**/*.kt", "**/*.kts", "**/.kotlinformat")
+        exclude("**/build/**", "**/.*/**/*")
+      }
+    )
+    .withPathSensitivity(PathSensitivity.RELATIVE)
+  outputs.upToDateWhen { true }
+  mustRunAfter(format)
+  isIgnoreExitValue = true
+  doFirst {
+    (this as Exec).errorOutput = ByteArrayOutputStream()
+  }
+  doLast {
+    this as Exec
+    when (val exitCode = executionResult.get().exitValue) {
+      0 -> Unit
+      1 -> throw GradleException("The files listed above are not formatted. To fix, run: ./gradlew format")
+      else -> throw GradleException(
+        errorOutput
+          .toString()
+          .trim()
+          .ifEmpty { "kotlinformat exited with code $exitCode" }
+      )
+    }
+  }
+}
+
+tasks.check {
+  dependsOn(formatCheck)
 }

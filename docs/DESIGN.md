@@ -5,9 +5,9 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 ## Output contract
 
-- Output depends only on the parsed code, `FormatConfig` and the formatter version. Code that differs only in
-  whitespace formats to the same output. The only parts of the input layout that survive are blank lines (capped at
-  one) and comment placement, which has one exception: see [Comments](#comments). The indentation of a block
+- Output depends only on the parsed code, the [options](#configuration) and the formatter version. Code that differs
+  only in whitespace formats to the same output. The only parts of the input layout that survive are blank lines (capped
+  at one) and comment placement, which has one exception: see [Comments](#comments). The indentation of a block
   comment's continuation lines relative to the line the comment starts on counts as comment content, not whitespace.
 - There are no hidden inputs: no locale-sensitive string operations, no hash-ordered iteration, no dependence on file
   order or threads. Output uses `\n` line endings and ends with a single newline. A UTF-8 byte order mark at the
@@ -26,11 +26,11 @@ reference for what the formatter does and why. Change it in the same commit as a
 
 ## Pipeline
 
-1. **Parse** with the Kotlin compiler's lexer and grammar (`kotlin-compiler-embeddable`) into a syntax tree of our
-   own (see [Syntax tree](#syntax-tree)). Indentation before the first token is dropped first, and as much of it from
-   the continuation lines of a block comment that starts the file. The parser attaches a comment that starts the file
-   to the declaration below it only when nothing precedes the comment, and output never starts with whitespace, so an
-   indented first comment would otherwise parse differently in the output.
+1. **Parse** with our own lexer and grammar of Kotlin 2.5.0 into a syntax tree (see [Syntax tree](#syntax-tree)).
+   Indentation before the first token is dropped first, and as much of it from the continuation lines of a block comment
+   that starts the file. The parser attaches a comment that starts the file to the declaration below it only when
+   nothing precedes the comment, and output never starts with whitespace, so an indented first comment would otherwise
+   parse differently in the output.
 2. **Rewrite** with the rules below. Each rule turns the tree into text edits. Rules run in a fixed order, pass
    after pass, until every rule has run on the final text without making an edit. Rules see the tree, not
    whitespace, and make no edits on their own output.
@@ -45,82 +45,53 @@ reference for what the formatter does and why. Change it in the same commit as a
    compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
    out again, and when that prints the same text, its tree is the one compared.
 
-### Rust implementation
-
-The standalone command in `rust/` follows this pipeline. Its lexer preserves UTF-8 byte ranges, including comments
-and whitespace. Its recursive descent parser records the start and end of each grammatical construct, then builds
-a flat tree in preorder. Each node stores its parent, subtree end and sibling information. An index links nodes of the same kind
-in source order so rules can visit only the kinds they need. The parser checks that
-the token ranges cover the input in order. Script mode adds a script body. The layout builder and printer allocate
-documents in a per-worker arena, reset on each layout pass.
-
-The Rust grammar targets Kotlin 2.5.0 and has no compiler or ktrs runtime dependency. A compiler upgrade requires
-checking the lexer, grammar and tree accessors. `rust/examples/compare_trees.rs` compares every node's kind and
-source range with the compiler's tree, comments included. It leaves out string contents, empty nodes and the trailing
-comments of parameters, which the Rust tree keeps next to the parameter. The fixture and corpus checks compare
-complete output and idempotence separately.
-
-The CLI reports input syntax failures as warnings in file mode and errors on stdin. The parser also refuses
-excessive nesting. Failed rewrites, invalid output and non-equivalent trees remain errors. Only unchanged successful
-inputs enter the Rust cache, keyed by executable contents, options, script mode and source.
-
-The Gradle and IntelliJ plugins bundle this executable for macOS and Linux on x64 and ARM64 and for Windows on x64, and
-run the one for the computer. The Linux executables are linked statically with musl, so they need no particular C
-library or distribution. Any other platform needs a `kotlinformat` command built there, set as described for each
-plugin.
-
 ### Syntax tree
 
-The compiler's grammar doesn't build a tree itself. It calls a builder: advance one token, open a node, close it as an
-`if` expression. In the compiler that builder makes a PSI tree, which is written for an IDE: every element exists twice,
-as a tree node and as a PSI object, text is copied, access takes locks, and all of it needs an IntelliJ application
-environment that takes most of a small run to set up. A formatter reads a tree and throws it away, so `core` has its
-own builder and tree in the package `syntax`:
+The formatter is a standalone Rust program in `rust/`. It has a lexer and a parser of its own and doesn't depend on the
+Kotlin compiler, so it starts in milliseconds and needs no JVM.
 
-- `SyntaxTreeBuilder` implements the compiler's builder interface, so the grammar that decides how a file parses is
-  JetBrains' own, unmodified, and mostly picks up new syntax by upgrading the compiler. Two things are our code and need
-  checking on an upgrade: joining `?` and `.`, or `|` and `.`, into one operator, as
-  `SemanticWhitespaceAwarePsiBuilderImpl` does, and placing comments and whitespace, for which the grammar still
-  supplies the rules.
-- `SyntaxNode` is a node and an element in one: a type, two offsets into the source and links to its neighbours. Its
-  subclasses have the compiler's names, such as `KtCallExpression`, and the accessors the formatter uses. A finished
-  tree never changes. A KDoc is a single comment token.
-- The compiler's entry point for parsing a whole file in one pass is package-private, which is why `core` has one file
-  in the compiler's package `org.jetbrains.kotlin.parsing`.
-- A file with a syntax error is parsed again by the compiler's PSI parser (`CompilerParser`), so the position and
-  message of a syntax error are the compiler's. So is a file nested so deeply that parsing it in one pass overflows the
-  stack, because the PSI parser takes function and lambda bodies one at a time. That parser is only set up when such a
-  file turns up.
+- The lexer keeps every token's UTF-8 byte range, comments and whitespace included. The recursive descent parser records
+  where each construct starts and ends, and then builds a flat tree in preorder. It checks that the tokens cover the
+  input in order. A script has a script body as an extra level.
+- Nodes have the kinds of the compiler's tree, such as `CALL_EXPRESSION`, and comments attach to the same nodes as
+  there. Each node stores its parent, the end of its subtree and its siblings, and an index links the nodes of one kind
+  in source order, so a rule visits only the kinds it needs. A finished tree never changes. A KDoc is a single comment
+  token.
+- The layout document lives in an arena per worker, which each layout pass resets.
+- A syntax error gives a position but no reason, because the compiler reports the same mistake with a better message.
+  Code with more than 192 open brackets inside each other counts as a syntax error, which keeps the recursion within the
+  stack.
 
-`SyntaxTreeTest` keeps the tree honest: for every fixture and a list of unusual snippets it compares the structure, the
-offsets and every accessor with the compiler's PSI.
+New Kotlin syntax needs a change to the lexer, the grammar or the tree. `rust/examples/compare_trees.rs` compares every
+node's kind and source range, comments included, with the tree of the compiler's own parser, which the Gradle project
+`compiler-trees` prints. It leaves out string contents, empty nodes and the trailing comments of parameters, which our
+tree keeps next to the parameter. To move to a new Kotlin version, upgrade `kotlin` in `gradle/libs.versions.toml`, run
+the comparison on the fixtures and on real code, and change the version the parse warning names.
 
 ### Safety checks
 
-- A layout change that alters the tree fails formatting with `NonEquivalentOutput` instead of writing the file. The tree
-  comparison catches line breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a single-statement
-  `{ … }` `if` branch as equal to the bare statement, and a chain of infix calls in parentheses as equal to the bare
-  chain, so the braces and parentheses layout adds are the only token changes it accepts. A `//` comment next to an
-  annotation may also move, but its text must stay the same. A raw string that is the receiver of `.trimIndent()` or
-  `.trimMargin()` is compared by the value that call returns.
-- Output that doesn't parse fails formatting with `InvalidOutput`. Its message says that the formatter produced invalid
-  output for the file, which is left unchanged, and gives the position in the formatted output. Only `SyntaxError`
-  means that the input doesn't parse, and only its position refers to the input.
+- A layout change that alters the tree fails formatting instead of writing the file. The tree comparison catches line
+  breaks that change meaning, such as `a +\n b` becoming `a\n+ b`. It treats a single-statement `{ … }` `if` branch as
+  equal to the bare statement, and a chain of infix calls in parentheses as equal to the bare chain, so the braces and
+  parentheses layout adds are the only token changes it accepts. A `//` comment next to an annotation may also move, but
+  its text must stay the same. A raw string that is the receiver of `.trimIndent()` or `.trimMargin()` is compared by
+  the value that call returns.
+- Output that doesn't parse fails formatting. The position in the message refers to the formatted output.
 - A rule that produces unparseable code, removes or changes a comment, or still makes edits in the last of 10 passes
-  fails formatting with `RuleFailure`. Like `InvalidOutput`, it is an internal formatter error that leaves the file
-  unchanged. Its message names the rule and gives the position in the input of the failing edit, mapped back through
-  the edits of earlier rules.
+  fails formatting. The message names the rule.
+- Each of these is an internal formatter error: its message says so and that the file is left unchanged. Only a syntax
+  error means that the input doesn't parse, and only its position refers to the input.
 
 ### Unsupported nodes
 
 Nodes without a layout yet are copied through: their original text, re-indented relative to the line they start on.
 Multi-line string literals are kept exactly, except the raw strings described in [Strings](#strings). Each is recorded
-as a fallback, and `corpusTest` ranks them, which shows what to lay out next. Fallbacks are temporary and must never be
-relied on for canonical output.
+as a fallback, and the `corpus` example ranks them, which shows what to lay out next. Fallbacks are temporary and must
+never be relied on for canonical output.
 
 ## Rewrite rules
 
-Rules run in this order. Each can be disabled through `FormatConfig.disabledRules` by its id.
+Rules run in this order. Each can be disabled through the option `disabledRules` by its id.
 
 ### `redundantSemicolons`
 
@@ -134,10 +105,10 @@ init { load(); start() }    →    init {
                                  }
 ```
 
-Semicolons are kept after an empty body (see below), and before a line starting with
-`{`, `(`, `[`, `++` or `--`, where removing them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block into a
-trailing lambda. A labeled or annotated lambda, `l@{ … }` or `@A { … }`, keeps the semicolon before it for the same
-reason.
+Semicolons are kept after an empty body (see below), and before a line starting with `{`, `(`, `[`, `++` or `--`, where
+removing them could join two statements. For example, `make();` followed by `{ kept() }` would otherwise turn the block
+into a trailing lambda. A labeled or annotated lambda, `l@{ … }` or `@A { … }`, keeps the semicolon before it for the
+same reason.
 
 Kotlin's parser makes a semicolon directly before `else` part of the `if` it follows, also when that `else` starts a
 `when` branch, as in `a -> if (b) x(); else -> y()`. It only ends the branch, so it goes too: `if (a) x(); else y()`
@@ -224,7 +195,7 @@ private val max: Int                 →    private val max get() = 10
 ```
 
 The expression is a function's expression body, a property initializer, or the expression-body getter of a `val`
-without an initializer. The formatter has no type information, so `FormatConfig.typeInference` sets which
+without an initializer. The formatter has no type information, so `typeInference` sets which
 expressions it trusts. Each level includes the ones before it:
 
 - `LITERALS`: a literal of exactly the declared type: `Int`, `Long`, `Double`, `Float`, `Boolean`, `Char` or
@@ -236,7 +207,7 @@ expressions it trusts. Each level includes the ones before it:
 - `EXPRESSIONS`: also other calls, chains and references assigned to a `val` or returned from a function, as in
   `private val names: List<String> = users.map(User::name)`. A declared supertype is replaced by the inferred type.
 
-With `FormatConfig.explicitApi` (default), only `private`, `internal` and local declarations change, because explicit
+With `explicitApi` (default), only `private`, `internal` and local declarations change, because explicit
 API mode requires public and protected declarations to state their types. Turn it off for code that doesn't use
 explicit API mode.
 
@@ -795,7 +766,7 @@ public var count: Int = 0                            →    var count = 0
   public set
 ```
 
-It runs only when `FormatConfig.explicitApi` is off. Explicit API mode requires every public declaration to say
+It runs only when `explicitApi` is off. Explicit API mode requires every public declaration to say
 `public`, so with it on, which is the default, the rule doesn't run. Without explicit API mode
 [`redundantType`](#redundanttype) also removes the types of public declarations, as in `count` above.
 
@@ -1230,7 +1201,7 @@ context(
 fun long() {}
 ```
 
-Trailing commas follow `FormatConfig.trailingCommas`, the same way in every list the formatter lays out: with it, a
+Trailing commas follow `trailingCommas`, the same way in every list the formatter lays out: with it, a
 broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
 reason. Lists that are still copied through keep the input's comma until they get a layout.
@@ -1519,7 +1490,7 @@ val adapter: EntityDefaultIdentityAdapter<TestEntity> = object :
 ### Argument lists
 
 A call stays on one line when it fits. Otherwise every argument goes on its own line, with `)` on its own line. With
-`FormatConfig.namedArgumentsOnSeparateLines` (on by default), a call with more than one named argument always breaks.
+`namedArgumentsOnSeparateLines` (on by default), a call with more than one named argument always breaks.
 So does a call with a named argument whose value is a call with a named argument of its own, as in
 `copy(config = FormatConfig(maxLineLength = 100))`. When that value is the outer call's only argument, the inner call
 breaks too, so the two read as one nested structure. Next to other arguments the inner call keeps its line:
@@ -1878,7 +1849,7 @@ breaks after every operator of the same precedence, and the operands that follow
 first operand that spans lines is indented one extra level, so its links or block body sit deeper than the operands that
 follow. Mixed precedences break at the outer operator first: `rowHeight * index` stays together inside a broken `+`.
 Ranges are written with a space on each side, `0 .. 9` and `0 ..< count`, which keeps arithmetic operands readable as
-operands (`n + 1 .. n + k`), and never break. `FormatConfig.spaceAroundRanges` writes them tight instead (`0..9`), the
+operands (`n + 1 .. n + k`), and never break. `spaceAroundRanges` writes them tight instead (`0..9`), the
 spelling of the Kotlin coding conventions. An inline `/* … */` comment in a range stays where it is: `21 /* tasks */ ..
 20 + cores`.
 
@@ -2243,8 +2214,9 @@ A `try` with a comment between its sections, such as between `}` and `catch`, ha
 
 A loop body is always a block, because [`loopBraces`](#loopbraces) has given every body braces, and a loop repeats work
 that should start its own line. A body that is still bare, with the rule disabled or a comment before it, is copied
-through, and so is a labeled or annotated block. The same goes for an `if` with such a block as a branch. An empty body stays `{}`, and a `while` with no body at all stays `while (busy());`. A label is followed by
-one space: `retry@ while (true) {`.
+through, and so is a labeled or annotated block. The same goes for an `if` with such a block as a branch. An empty body
+stays `{}`, and a `while` with no body at all stays `while (busy());`. A label is followed by one space:
+`retry@ while (true) {`.
 
 A `for` header or `while` condition that doesn't fit breaks like an `if` condition: inside its parentheses, unless it is
 a single call, which stays hugged to the parentheses and breaks its arguments. `do`-`while` keeps `} while (…)` on the
@@ -2520,10 +2492,10 @@ after a statement.
 ## Roadmap
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
-  `corpusTest` ranks what remains. The corpus has none left, so new ones come from code it doesn't cover yet.
-- **Split long strings.** Not decided yet: a string past the line limit could split at a space into
-  `"…" +` and `"…"`, as authors do by hand. It would make layout change tokens and need a matching safety check, it can't
-  be undone when the code later moves, and it makes messages harder to find by searching.
+  the `corpus` example ranks what remains. The corpus has none left, so new ones come from code it doesn't cover yet.
+- **Split long strings.** Not decided yet: a string past the line limit could split at a space into `"…" +` and `"…"`,
+  as authors do by hand. It would make layout change tokens and need a matching safety check, it can't be undone when
+  the code later moves, and it makes messages harder to find by searching.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types belong in a separate, opt-in command, `fix` below,
   built on the K2 Kotlin Analysis API: removing any type that equals the inferred one, expanding `*` imports into
@@ -2580,11 +2552,11 @@ after a statement.
     plugins such as serialization and Compose. The standalone Analysis API isn't stable yet, and the analyzer's Kotlin
     version is the newest one a project can use.
   - **Non-goals.** Scripts (`.kts`), generated sources and, at first, non-JVM targets.
-  - **Testing.** `corpusTest` takes bare directories. A semantic corpus needs projects that build.
+  - **Testing.** The `corpus` example takes bare directories. A semantic corpus needs projects that build.
 
 ## Configuration
 
-| `FormatConfig` option | Default | Effect |
+| Option | Default | Effect |
 |---|---|---|
 | `maxLineLength` | 120 | Line width the layout fits within |
 | `indent` | 2 | Indentation of bodies, argument and parameter lists, and chains |
@@ -2632,13 +2604,13 @@ exclude = vendor, **/fixtures/*.input.kt
 - An unknown option, an invalid value, an unknown rule id or an option set twice is an error, reported with the
   file and line. No file is written or listed until every config file involved is valid.
 
-`ConfigFile` in `core` parses and finds these files. The CLI applies them per file, and to stdin as described below.
-The Gradle plugin runs the CLI on the root project's directory, so it applies them the same way, and keeps the CLI's
-cache in the root project's build directory. It unpacks the executable it bundles into the task's temporary directory and
-runs it there. The property `-Pkotlinformat.executable=<path>` selects another command for both Gradle tasks, and the
-check task tracks its contents as an input. The [IntelliJ plugin](#intellij-plugin) passes each file to the CLI on stdin,
-so the CLI applies the config file. Neither plugin resolves versions: each runs the formatter of its own version, and a
-`version` that formatter doesn't match is an error.
+The CLI finds and applies these files per file, and to stdin as described below. The Gradle plugin runs the CLI on the
+root project's directory, so it applies them the same way, and keeps the CLI's cache in the root project's build
+directory. It unpacks the executable it bundles into the task's temporary directory and runs it there. The property
+`-Pkotlinformat.executable=<path>` selects another command for both Gradle tasks, and the check task tracks its contents
+as an input. The [IntelliJ plugin](#intellij-plugin) passes each file to the CLI on stdin, so the CLI applies the config
+file. Neither plugin resolves versions: each runs the formatter of its own version, and a `version` that formatter
+doesn't match is an error.
 
 ### Command line
 
@@ -2652,11 +2624,10 @@ so the CLI applies the config file. Neither plugin resolves versions: each runs 
   `0`, so an editor or hook can pass every buffer and get the project's choice. Files and stdin are read as UTF-8,
   and output and messages are written as UTF-8 whatever the locale.
 - Files are formatted in parallel. Results are reported in path order, so the output, the files written and the exit
-  status are the same as formatting the files one by one. Formatting starts while directories are still being searched,
-  but no file is written before every config file involved has been read, and when several config files can't be used,
-  the one for the first file in path order is reported. Formatting, also of stdin, always runs on worker threads with a
-  fixed 16 MiB stack, so whether a deeply nested file formats doesn't depend on the number of workers or the JVM's
-  default stack size.
+  status are the same as formatting the files one by one. All directories are searched and every config file involved is
+  read before any file is formatted, and when several config files can't be used, the one for the first file in path
+  order is reported. Formatting, also of stdin, always runs on threads with a fixed 16 MiB stack, so whether a deeply
+  nested file formats doesn't depend on the computer or the number of workers.
 - Inputs that an earlier run found formatted are not formatted again. The CLI keeps a hash of each input that
   formatted to itself, together with the options and whether it is a script, in one file per formatter build in the
   user's cache directory (`~/Library/Caches/kotlinformat`, `$XDG_CACHE_HOME/kotlinformat` or `~/.cache/kotlinformat`,
@@ -2665,36 +2636,25 @@ so the CLI applies the config file. Neither plugin resolves versions: each runs 
   the next run that finds it formatted. `--cache-dir <dir>` puts the cache elsewhere and `--no-cache` turns it off.
   A cache that can't be read or written is ignored.
 - A file that doesn't parse is left unchanged with a warning and doesn't change the exit status. A project can use a
-  Kotlin version newer than the one the formatter reads (`KotlinFormatter.KOTLIN_VERSION`), and new syntax in one file
+  Kotlin version newer than the one the formatter reads, and new syntax in one file
   must not fail its build until a new formatter is out. The formatter can't tell new syntax from a mistake, but the
-  compiler reports a mistake anyway. Every such file gets a line with the parser's message, and one more line gives
+  compiler reports a mistake anyway. Every such file gets a line with the position, and one more line gives
   their number and that Kotlin version. The Gradle tasks log these lines as warnings; a check that is up to date doesn't
   repeat them. Stdin that doesn't parse is still an error with exit status `2`, because an editor or hook has to know
   that it didn't get formatted text back. A formatter bug still fails the run: `exclude` skips such a file until it is
   fixed.
-- A file the formatter fails on, with a `FormatException` other than `SyntaxError` or any other error such as a stack
-  overflow, is reported with its path and left unchanged, and the other files are still formatted. Exit status `0` means
-  success, `1` means that `--check` found files that need formatting and nothing failed, and `2` means a usage or config
-  error or a file that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1`
-  as "needs formatting" can't mistake a crash for it. A JVM that fails to start exits with `1` itself, so the Gradle
-  plugin reads `1` as "needs formatting" only when files are listed and reports an error otherwise.
-- The launcher script starts the JVM with `-XX:TieredStopAtLevel=1`. A formatter run is short, and the optimizing
-  compiler costs more than it gains: without it, checking a formatted codebase of 290,000 lines takes 40% less time and
-  one four times that size a third less, and formatting 1.1 million unformatted lines takes about the same. For a first
-  format of a larger codebase, `KOTLINFORMAT_OPTS=-XX:TieredStopAtLevel=4` turns the optimizing compiler back on for the
-  script. It selects no garbage collector, because the JVM refuses to start when `JAVA_OPTS` or `JAVA_TOOL_OPTIONS`
-  selects another one.
-- `./gradlew :cli:nativeImage` builds the CLI as a native executable with Oracle GraalVM, for one operating system and
-  processor architecture per build. The task asks Gradle for that toolchain, so an installed one is used and otherwise
-  Gradle downloads it. Gradle's own download plugin offers only GraalVM Community Edition, whose executable needs about
-  a fifth more processor time, so a resolver in `settings.gradle.kts` gives Gradle the address on Oracle's download
-  site. The executable takes the same arguments and gives the same output, messages and exit status, starts in about 20
-  ms instead of 0.6 s, and checks a codebase about three times as fast. With `-Ppgo` the task first builds an
-  instrumented executable, formats this repository's sources and fixtures with it, and optimizes with the recorded
-  profile, which takes twice as long to build and saves a third of the processor time of a run. The profile is recorded
-  anew each time, never committed. No JVM option applies to it. Its stack frames are smaller, so the 16 MiB stack holds
-  about three times as many levels of nesting: a file nested that deeply formats with the executable and fails with a
-  stack overflow on the JVM.
+- A file the formatter fails on, with an internal formatter error or because it can't be read or written, is reported
+  with its path and left unchanged, and the other files are still formatted. Exit status `0` means success, `1` means
+  that `--check` found files that need formatting and nothing failed, and `2` means a usage or config error or a file
+  that failed. An error outside any one file also exits with `2`, never `1`, so a build that reads `1` as "needs
+  formatting" can't mistake a crash for it. The Gradle plugin reads `1` that way only when files are listed and reports
+  an error otherwise.
+
+### Bundled executables
+
+The Gradle and IntelliJ plugins bundle the command for macOS and Linux on x64 and ARM64 and for Windows on x64, and run
+the one for the computer. The Linux executables are linked statically with musl, so they need no particular C library or
+distribution. Any other platform needs a `kotlinformat` command built there, set as described for each plugin.
 
 ### IntelliJ plugin
 
@@ -2703,19 +2663,18 @@ The plugin in `intellij-plugin` adds no formatting of its own: it runs the comma
 
 - **A separate process.** The formatter runs as a child process, one per file, and no daemon stays behind. The IDE loads
   no formatter code, so formatting doesn't depend on the IDE's Kotlin version or Java runtime.
-- **A bundled formatter.** The plugin's zip carries the [Rust executables](#rust-implementation) in a `formatter`
+- **A bundled formatter.** The plugin's zip carries the [bundled executables](#bundled-executables) in a `formatter`
   directory beside `lib`, one directory per platform, and the plugin runs the one for the computer. It makes the file
   executable first when unpacking the zip lost that permission. The Executable setting replaces it with any
-  `kotlinformat` command, for another version or another platform. A JVM launcher script started that way gets the IDE's
-  runtime as `JAVA_HOME` when the environment has none.
-- **Which files.** The plugin handles a file when its project's mode says so: automatically, when a `.kotlinformat`
-  file applies to the file; always; or never. The automatic mode repeats the lookup of `ConfigFile`, the nearest
-  file in the directory or its parents up to the one that holds `.git`, through the IDE's virtual file system, so a
-  config file created outside the IDE counts once the IDE has refreshed that directory. Neither mode handles a file
-  that the config file excludes, by `exclude` or `formatScripts = false`. The plugin reads those two options itself,
-  and reads them leniently: an option it can't make sense of leaves the file to the formatter, which reports the
-  error. Every other file stays with the IDE's formatter: installing the plugin changes nothing in a project that
-  hasn't adopted the formatter, and Reformat Code formats an excluded file in the IDE's own style.
+  `kotlinformat` command, for another version or another platform.
+- **Which files.** The plugin handles a file when its project's mode says so: automatically, when a `.kotlinformat` file
+  applies to the file; always; or never. The automatic mode repeats the lookup of the command line, the nearest file in
+  the directory or its parents up to the one that holds `.git`, through the IDE's virtual file system, so a config file
+  created outside the IDE counts once the IDE has refreshed that directory. Neither mode handles a file that the config
+  file excludes, by `exclude` or `formatScripts = false`. The plugin reads those two options itself, and reads them
+  leniently: an option it can't make sense of leaves the file to the formatter, which reports the error. Every other
+  file stays with the IDE's formatter: installing the plugin changes nothing in a project that hasn't adopted the
+  formatter, and Reformat Code formats an excluded file in the IDE's own style.
 - **Reformat Code** goes through the IDE's formatting service for whole documents. The IDE keeps formatting
   selections, changed lines and the code its refactorings touch with its own code style, because the formatter
   only formats whole files. An error, such as a syntax error or a version the config file doesn't allow, is shown
@@ -2727,22 +2686,14 @@ The plugin in `intellij-plugin` adds no formatting of its own: it runs the comma
 
 ## Testing
 
-- **Fixtures** in `core/src/test/resources/fixtures`: each `<name>.input.kt` must format to `<name>.expected.kt`, the
+- **Fixtures** in `rust/tests/fixtures`: each `<name>.input.kt` must format to `<name>.expected.kt`, the
   expected file must be unchanged by formatting, and it must still format to itself after its whitespace is randomly
   perturbed outside fallbacks and the indentation of lines that start block comments keeping their shape. A
   `<name>.kotlinformat` file next to a fixture sets its options, in the format of a [config file](#config-file).
-- **Corpus**: `./gradlew corpusTest -Pcorpus=<dir>[:<dir>...]` formats every Kotlin file under the given directories,
-  with the default options and again with `maxLineLength = 60`, and fails on any error, structure change or
-  non-idempotent output. The narrow pass breaks far more lines than real code does at the default width, so it finds
-  layout decisions that don't survive a second pass. Files are formatted in parallel, and reported in path
-  order.
-- **Internal errors**: the CLI tests that need a file to fail format 100,000 nested parentheses on workers with a
-  1 MiB stack instead of the 16 MiB one. How much stack a level of nesting takes depends on what the JVM has compiled
-  so far, from over 500 bytes down to under 300, so on 16 MiB such a file sometimes formats. On 1 MiB it would need
-  to fit a level in 10 bytes, less than one stack frame.
-- **Native executable**: `./gradlew :cli:nativeImageTest` builds the executable and runs it on every fixture input and
-  on a file of rarely used syntax, each also with a syntax error added. What it prints, returns and writes must equal
-  what the CLI does on the JVM. The PSI parser that reads files with syntax errors creates its elements by reflection,
-  which an executable can only do for the classes listed in its metadata: `nativeImage` lists every syntax element class
-  of the compiler, and `cli/src/main/resources/META-INF/native-image` lists what setting up the parser needs. Run the
-  test after upgrading `kotlin-compiler-embeddable`. A missing entry fails the file or the start, never changes output.
+- **Corpus**: the `corpus` example, `cargo run --release --locked --manifest-path rust/Cargo.toml --example corpus --
+  <dir>...`, formats every Kotlin file under the given directories, with the default options and again with
+  `maxLineLength = 60`, and fails on any error, structure change or non-idempotent output. The narrow pass breaks far
+  more lines than real code does at the default width, so it finds layout decisions that don't survive a second pass.
+- **Syntax trees**: the `compare_trees` example compares our trees with the compiler's, see [Syntax tree](#syntax-tree).
+  `rust/tests/fixtures/trees` holds code whose tree is easy to get wrong. CI runs it on the fixtures and on
+  kotlinx.coroutines.

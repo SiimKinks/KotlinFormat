@@ -46,5 +46,61 @@ tasks.processResources {
 }
 
 tasks.test {
+  useJUnitPlatform()
   systemProperty("kotlinformat.version", version)
 }
+
+java {
+  withSourcesJar()
+}
+
+publishing {
+  repositories {
+    val publishUrl = providers.gradleProperty("publishUrl").orNull
+    if (publishUrl != null) {
+      maven {
+        name = "custom"
+        url = uri(publishUrl)
+        val publishUsername = providers
+          .gradleProperty("publishUsername")
+          .orNull
+        if (publishUsername != null) {
+          credentials {
+            username = publishUsername
+            password = providers.gradleProperty("publishPassword").orNull
+          }
+        }
+      }
+    }
+  }
+  publications
+    .withType<MavenPublication>()
+    .matching { it.name == "pluginMaven" }
+    .configureEach {
+      artifactId = pomProperty("POM_ARTIFACT_ID")
+      pom {
+        name = pomProperty("POM_NAME")
+        description = pomProperty("POM_DESCRIPTION")
+        url = pomProperty("POM_URL")
+        licenses {
+          license {
+            name = pomProperty("POM_LICENSE_NAME")
+            url = pomProperty("POM_LICENSE_URL")
+          }
+        }
+        scm {
+          url = pomProperty("POM_SCM_URL")
+          connection = pomProperty("POM_SCM_CONNECTION")
+          developerConnection = pomProperty("POM_SCM_DEV_CONNECTION")
+        }
+        developers {
+          developer {
+            id = pomProperty("POM_DEVELOPER_ID")
+            name = pomProperty("POM_DEVELOPER_NAME")
+          }
+        }
+      }
+    }
+}
+
+fun pomProperty(name: String) = property(name).toString()

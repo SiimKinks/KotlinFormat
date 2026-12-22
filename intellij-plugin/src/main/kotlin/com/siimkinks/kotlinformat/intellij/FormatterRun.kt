@@ -10,7 +10,7 @@ import java.io.IOException
 import java.time.Duration
 
 internal class FormatterRun(
-  private val command: () -> FormatterCommand,
+  private val command: () -> List<String>,
   private val input: String,
   private val timeout: Duration
 ) {
@@ -22,18 +22,14 @@ internal class FormatterRun(
 
   fun execute(): FormatterResult {
     val handler = try {
-      val formatter = command()
       CapturingProcessHandler(
-        GeneralCommandLine(formatter.commandLine)
-          .withEnvironment(formatter.environment)
+        GeneralCommandLine(command())
           .withCharset(Charsets.UTF_8)
       )
     } catch (e: FormatterUnavailableException) {
       return FormatterResult.Failed(e.message.orEmpty())
     } catch (e: ExecutionException) {
       return FormatterResult.Failed(e.message ?: e.toString())
-    } catch (e: IOException) {
-      return FormatterResult.Failed("Cannot find the formatter: ${e.message ?: e}")
     }
     this.handler = handler
     if (cancelled) handler.destroyProcess()

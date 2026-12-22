@@ -15,7 +15,7 @@ train() {
 }
 train ..
 mkdir "$profile/fixtures"
-cp ../core/src/test/resources/fixtures/*.kt ../core/src/test/resources/fixtures/*.kts "$profile/fixtures/"
+cp tests/fixtures/*.kt tests/fixtures/*.kts "$profile/fixtures/"
 train "$profile/fixtures"
 "$llvm" merge -o "$profile/merged.profdata" "$profile"/*.profraw
 RUSTFLAGS="-Cprofile-use=$profile/merged.profdata" cargo build --locked --release --bin kotlinformat --target-dir target/pgo
