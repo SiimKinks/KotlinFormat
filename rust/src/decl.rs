@@ -718,8 +718,14 @@ impl<'a> Layout<'a> {
     pub fn parameters(&mut self, n: N) -> DocRef<'a> {
         let t = self.syntax;
         let params = || t.of(n, K::VALUE_PARAMETER);
-        let force = params().nth(1).is_some() && params().any(|p| self.declares_something(p));
         let id = self.param_group(n);
+        let sealed_types = t.sealed_types_of(n);
+        self.sealed_cases
+            .extend(sealed_types.iter().map(|&s| (s, id)));
+        let force = params().nth(1).is_some() && params().any(|p| self.declares_something(p))
+            || sealed_types
+                .iter()
+                .any(|s| self.broken_sealed_types.contains(s));
         let (docs, prefix) = self.declared_parameters(n);
         let mut docs = docs.into_iter();
         self.comma_list(

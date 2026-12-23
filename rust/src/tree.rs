@@ -503,6 +503,34 @@ impl<'a> Syntax<'a> {
     pub fn has_params(self, list: N) -> bool {
         self.has(list, K::VALUE_PARAMETER)
     }
+    pub fn sealed_types_of(self, params: N) -> Vec<N> {
+        self.parent(params)
+            .filter(|&c| self.kind(c) == K::PRIMARY_CONSTRUCTOR)
+            .and_then(|c| self.parent(c))
+            .and_then(|class| self.find(class, K::SUPER_TYPE_LIST))
+            .into_iter()
+            .flat_map(|list| self.kids(list))
+            .filter_map(|entry| {
+                let callee = self.find(entry, K::CONSTRUCTOR_CALLEE).unwrap_or(entry);
+                let ty = self.find(callee, K::TYPE_REFERENCE)?;
+                self.declared_class(self.find(ty, K::USER_TYPE)?)
+            })
+            .filter(|&class| self.has_modifier(class, K::SEALED_KEYWORD))
+            .collect()
+    }
+    fn declared_class(self, ty: N) -> Option<N> {
+        let name = self.ref_name(self.find(ty, K::REFERENCE_EXPRESSION)?);
+        let class_in = |scope: N| {
+            self.kids(scope).find(|&c| {
+                matches!(self.kind(c), K::CLASS | K::OBJECT_DECLARATION)
+                    && self.name(c) == Some(name)
+            })
+        };
+        match self.find(ty, K::USER_TYPE) {
+            Some(outer) => class_in(self.find(self.declared_class(outer)?, K::CLASS_BODY)?),
+            None => self.ancestors(ty).find_map(class_in),
+        }
+    }
     pub fn name(self, n: N) -> Option<&'a str> {
         self.find(n, K::IDENTIFIER).map(|i| unquote(self.text(i)))
     }

@@ -39,7 +39,8 @@ reference for what the formatter does and why. Change it in the same commit as a
    only known once it is printed, and braces change other layout decisions, such as whether a chain breaks or a property
    gets blank lines around it. So when printing adds braces, or parentheses around a chain of infix calls, the output is
    laid out again, until a pass adds none. The same happens when printing moves a KDoc that followed code on its line to
-   a line of its own, because only a KDoc that starts its line is laid out.
+   a line of its own, because only a KDoc that starts its line is laid out. It also happens when the parameters of only
+   some cases of a sealed type break, so that [all of them](#parameter-lists) do.
 4. **Check** by re-parsing the output and comparing its tree with the rewritten input, ignoring whitespace. When
    layout returns the rewritten text unchanged, as it does for code that is already formatted, there is nothing to
    compare and the check is skipped. After a pass that added braces or moved a KDoc, the output was parsed to be laid
@@ -936,6 +937,30 @@ fun retry(
   times: Int,
   block: () -> Unit
 ) {}
+```
+
+The cases of a sealed type read as one list, so they share one shape: as soon as the constructor parameters of one case
+break, for any reason, those of every case do, a single parameter included. A case is a class that names the sealed
+class or interface as a supertype in the same file, nested in it or not. Classes that only sit next to each other don't
+affect each other.
+
+```kotlin
+sealed interface TodoDialog {
+  data class EditItem(
+    val list: TodoList,
+    val item: TodoItem? = null
+  ) : TodoDialog
+
+  data class DeleteList(
+    val list: TodoList
+  ) : TodoDialog
+}
+
+sealed interface Selection {
+  data class Lists(val lists: List<TodoList>) : Selection
+
+  data class Items(val items: List<TodoItem>) : Selection
+}
 ```
 
 Annotations on parameters stay inline while each parameter has at most one and fits on a line with it. Otherwise every

@@ -54,6 +54,8 @@ pub struct Layout<'a> {
     pub fallbacks: Vec<(Range<usize>, K)>,
     pub anchored: Vec<Range<usize>>,
     pub brace_groups: Vec<GroupId>,
+    pub sealed_cases: Vec<(N, GroupId)>,
+    pub broken_sealed_types: NodeSet,
     pub kdoc_after_code: bool,
 }
 impl<'a> std::ops::Deref for Layout<'a> {
@@ -104,6 +106,8 @@ impl<'a> Layout<'a> {
             fallbacks: vec![],
             anchored: vec![],
             brace_groups: vec![],
+            sealed_cases: vec![],
+            broken_sealed_types: NodeSet::default(),
             kdoc_after_code: false,
         }
     }

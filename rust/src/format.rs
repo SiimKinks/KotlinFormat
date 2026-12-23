@@ -169,10 +169,13 @@ pub fn format_with_diagnostics(
     };
     let rewritten = rewrite(&norm, script, cfg)?;
     let mut cur = rewritten.clone();
-    for _ in 0..32 {
+    let mut broken_sealed_types = NodeSet::default();
+    let mut passes = 0;
+    while passes < 32 {
         bump.reset();
         let (text, again, kdoc, fallbacks, anchored) = {
             let mut b = Layout::new(Syntax::new(&cur, script), bump, cfg);
+            b.broken_sealed_types = std::mem::take(&mut broken_sealed_types);
             let doc = b.build();
             let mut p = Printer::new(
                 cfg.max,
@@ -181,9 +184,23 @@ pub fn format_with_diagnostics(
                 cur.text().len() + cur.text().len() / 8 + 64,
             );
             p.print(doc);
+            let (broken, inline): (Vec<_>, Vec<_>) =
+                b.sealed_cases.iter().partition(|&&(_, g)| p.broke(g));
+            let uneven: Vec<N> = broken
+                .into_iter()
+                .map(|(s, _)| s)
+                .filter(|s| inline.iter().any(|(x, _)| x == s))
+                .filter(|s| !b.broken_sealed_types.contains(s))
+                .collect();
+            if !uneven.is_empty() {
+                broken_sealed_types = b.broken_sealed_types;
+                broken_sealed_types.extend(uneven);
+                continue;
+            }
             let again = b.brace_groups.iter().any(|&g| p.broke(g));
             (p.out, again, b.kdoc_after_code, b.fallbacks, b.anchored)
         };
+        passes += 1;
         let formatted = |text| Formatted {
             text,
             rewritten: rewritten.clone(),
