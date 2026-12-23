@@ -53,6 +53,11 @@ class Examples {
       second
     """.trimIndent()
 
+  val trailingSpaces = """
+      first 
+        second
+    """.trimIndent()
+
   val untrimmed = """
       first
     """

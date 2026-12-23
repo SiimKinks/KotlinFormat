@@ -87,6 +87,9 @@ impl<'a> Layout<'a> {
                 }
                 continue;
             }
+            if matches!(l.last(), Some(Part::Text(s)) if s.ends_with(' ')) {
+                return Ok(None);
+            }
             let Part::Text(lead) = l[0] else {
                 return Ok(None);
             };

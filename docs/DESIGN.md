@@ -2376,7 +2376,8 @@ own relative indentation, and the closing `"""` goes back to that line's indenta
 starts at the `|`. This applies only when the call has no arguments, the first and last lines are blank and the
 indentation has no tabs. `.trimIndent()` also needs a string without templates, since a template's value could change
 the common indentation, and no blank line with more indentation than the text. `.trimMargin()` needs a `|` on every line
-that isn't empty. Any other multi-line string is kept exactly as written, because its indentation is part of its value.
+that isn't empty. No line of text may end with spaces, since the printer would drop them. Any other multi-line string is
+kept exactly as written, because its indentation is part of its value.
 
 ```kotlin
 error(
