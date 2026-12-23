@@ -313,16 +313,6 @@ impl<'a> Syntax<'a> {
         self.find(c, K::CLASS_BODY)
             .is_some_and(|b| self.has(b, K::SECONDARY_CONSTRUCTOR))
     }
-    pub(super) fn type_after_colon(self, n: N) -> Option<N> {
-        let mut x = self.find(n, K::COLON);
-        while let Some(y) = x {
-            if self.kind(y) == K::TYPE_REFERENCE {
-                return x;
-            }
-            x = self.next(y)
-        }
-        None
-    }
     pub(super) fn body_expr(self, d: N) -> Option<N> {
         match self.kind(d) {
             K::PRIMARY_CONSTRUCTOR => None,

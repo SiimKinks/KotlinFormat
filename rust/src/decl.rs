@@ -1,4 +1,4 @@
-use crate::{builder::*, doc::*, or_verbatim, tree::*};
+use crate::{builder::*, call::CommaList, doc::*, or_verbatim, tree::*};
 
 struct Header<'a> {
     parts: Parts<'a>,
@@ -147,32 +147,18 @@ impl<'a> Layout<'a> {
         own_line: bool,
         after: &'a [N],
     ) -> LayoutResult<()> {
-        let d = self.docs;
         let t = self.syntax;
-        let cfg = self.cfg;
         let k = t.kind(n);
-        let parent = t.parent(n);
-        let pk = parent.map(|p| t.kind(p));
         let e = t.ends_with_line_comment(n);
         match k {
-            _ if is_comment(k) => {
-                let c = self.comment(n);
-                if t.nl_before(n) && t.follows_equals(n) {
-                    h.line(d.indent(cfg.cont, &[hard(), c]), e)
-                } else if t.nl_before(n) && t.precedes_accessor(n) {
-                    h.line(d.indent(cfg.indent, &[hard(), c]), e)
-                } else {
-                    h.word(c, e)
-                }
-            }
+            _ if is_comment(k) => self.emit_comment(h, n),
             K::MODIFIER_LIST => {
                 let l: &'a [N] = if after.is_empty() {
                     self.list(n)
                 } else {
                     self.collect(t.kids(n).chain(after.iter().copied()))
                 };
-                let m = self.modifier_parts(l, own_line)?;
-                h.parts.push(m);
+                h.parts.push(self.modifier_parts(l, own_line)?);
                 h.space = false;
                 Ok(())
             }
@@ -184,31 +170,21 @@ impl<'a> Layout<'a> {
                     h.word(x, e)
                 }
             }
-            K::VALUE_PARAMETER_LIST => {
-                let x = self.parameters(n);
-                h.attach(x, e)
-            }
+            K::VALUE_PARAMETER_LIST => h.attach(self.parameters(n), e),
             K::INITIALIZER_LIST => {
                 let a = t
                     .find(n, K::SUPER_TYPE_CALL_ENTRY)
                     .and_then(|c| t.arg_list(c))
                     .ok_or(Unsupported)?;
-                let x = self.arguments(a, None, false);
-                h.attach(x, e)
+                h.attach(self.arguments(a, None, false), e)
             }
             K::PRIMARY_CONSTRUCTOR => match t.first(n) {
-                Some(f) if t.kind(f) == K::VALUE_PARAMETER_LIST => {
-                    let x = self.parameters(f);
-                    h.attach(x, e)
-                }
-                _ => {
-                    let x = self.declaration(n, false, None)?;
-                    h.word(x, e)
-                }
+                Some(f) if t.kind(f) == K::VALUE_PARAMETER_LIST => h.attach(self.parameters(f), e),
+                _ => h.word(self.declaration(n, false, None)?, e),
             },
             K::SUPER_TYPE_LIST => {
                 let x = self.super_types(n);
-                if parent.and_then(|p| t.parent_kind(p)) == Some(K::OBJECT_LITERAL) {
+                if t.parent(n).and_then(|p| t.parent_kind(p)) == Some(K::OBJECT_LITERAL) {
                     h.attach(x, e)
                 } else {
                     h.word(x, e)
@@ -222,182 +198,192 @@ impl<'a> Layout<'a> {
                 };
                 h.word(x, e)
             }
-            K::BLOCK => {
-                let x = if pk == Some(K::FUN) {
-                    let params = self.non_empty_params(parent.unwrap());
-                    let m = self.first_line_measured(d.text("{"), params);
-                    let b = self.block(n)?;
-                    d.cat(&[m, b])
-                } else {
-                    self.block(n)?
-                };
-                h.word(x, e)
-            }
-            K::PROPERTY_ACCESSOR | K::BACKING_FIELD => {
-                let inline = k == K::PROPERTY_ACCESSOR && self.is_inline_getter(n);
-                let a = or_verbatim!(self, n, { self.declaration(n, true, None) });
-                if inline {
-                    let id = self.new_group();
-                    let l = d.grouped(Group::new(d.indent(cfg.indent, &[line()])).id(Some(id)));
-                    h.line(
-                        d.cat(&[
-                            l,
-                            d.if_group_broken(id, d.indent(cfg.indent, &[a]), a, None),
-                        ]),
-                        e,
-                    )
-                } else {
-                    h.line(d.indent(cfg.indent, &[hard(), a]), e)
-                }
-            }
-            K::PROPERTY_DELEGATE => {
-                let c = self.sigs(n);
-                let x = if c.len() != 2 || t.kind(c[0]) != K::BY_KEYWORD || !is_expr(t.kind(c[1])) {
-                    self.verbatim(n)
-                } else {
-                    let i = self.initializer(c[1]);
-                    d.cat(&[d.text("by"), i])
-                };
-                h.word(x, e)
-            }
-            K::TYPE_REFERENCE => {
-                if pk == Some(K::TYPEALIAS) {
-                    let function = t.child(n, is_type_element).is_some_and(|f| {
-                        t.kind(f) == K::FUNCTION_TYPE
-                            && t.param_list(f).is_some_and(|l| t.has_params(l))
-                    });
-                    let x = self.type_reference(n);
-                    return if function {
-                        h.word(x, e)
-                    } else {
-                        h.attach(d.group(&[d.indent(cfg.cont, &[line(), x])]), e)
-                    };
-                }
-                let ret = parent
-                    .filter(|&f| {
-                        t.kind(f) == K::FUN
-                            && t.find(f, K::COLON).and_then(|mut c| {
-                                while let Some(s) = t.next(c) {
-                                    if t.kind(s) == K::TYPE_REFERENCE {
-                                        return Some(s);
-                                    }
-                                    c = s
-                                }
-                                None
-                            }) == Some(n)
-                    })
-                    .and_then(|f| self.group_of(t.param_list(f)));
-                let x = self.type_reference(n);
-                h.word(
-                    match ret {
-                        Some(g) => d.if_group_broken(g, x, d.flat(x), None),
-                        None => x,
-                    },
-                    e,
-                )
-            }
+            K::BLOCK => h.word(self.body_block(n)?, e),
+            K::PROPERTY_ACCESSOR | K::BACKING_FIELD => self.emit_accessor(h, n),
+            K::PROPERTY_DELEGATE => h.word(self.delegate(n), e),
+            K::TYPE_REFERENCE => self.emit_type(h, n),
             K::TYPE_CONSTRAINT_LIST => {
-                let x = or_verbatim!(self, n, { self.type_constraints(n) });
-                h.word(x, e)
+                h.word(or_verbatim!(self, n, { self.type_constraints(n) }), e)
             }
-            K::CONSTRUCTOR_DELEGATION_CALL => {
-                let x = or_verbatim!(self, n, {
-                    let mut p = self.vec();
-                    for c in t.sig(n) {
-                        let x = match t.kind(c) {
-                            K::CONSTRUCTOR_DELEGATION_REFERENCE => d.text(t.text(c)),
-                            K::VALUE_ARGUMENT_LIST => self.arguments(c, None, true),
-                            _ => return Err(Unsupported),
-                        };
-                        p.push(x)
-                    }
-                    Ok(d.slice(p.into_bump_slice()))
-                });
-                h.word(x, e)
-            }
+            K::CONSTRUCTOR_DELEGATION_CALL => h.word(self.delegation_call(n), e),
             K::DESTRUCTURING_DECLARATION_ENTRY => Ok(()),
-            _ => {
-                let destructuring = pk == Some(K::DESTRUCTURING_DECLARATION);
-                match k {
-                    K::LPAR if destructuring => {
-                        let x = self.destructuring_entries(parent.unwrap())?;
-                        return h.word(x, e);
-                    }
-                    K::COMMA | K::RPAR if destructuring => return Ok(()),
-                    K::DOT => {
-                        h.same_line()?;
-                        h.parts.push(d.text("."));
-                        h.space = false;
-                        return Ok(());
-                    }
-                    K::LPAR | K::RPAR => return h.attach(d.text(t.text(n)), e),
-                    K::COLON => {
-                        return if t.next_code(n).is_some_and(|c| {
-                            matches!(
-                                t.kind(c),
-                                K::SUPER_TYPE_LIST | K::CONSTRUCTOR_DELEGATION_CALL
-                            )
-                        }) {
-                            h.word(d.text(":"), e)
-                        } else {
-                            h.attach(d.text(":"), e)
-                        };
-                    }
-                    _ => {}
-                }
-                let expr = is_expr(k);
-                if expr
-                    && let Some(p) = previous
-                    && t.is_cmt(p)
-                    && t.follows_equals(n)
-                {
-                    if t.inline_comment(p) {
-                        let x = self.initializer(n);
-                        return h.attach(x, e);
-                    }
-                    let x = self.measured(None, None, |b| b.element(n));
-                    return h.line(d.indent(cfg.cont, &[hard(), x]), e);
-                }
-                if expr && t.is(previous, K::EQ) {
-                    let x = match pk {
-                        Some(K::VALUE_PARAMETER) => {
-                            let x = self.element(n);
-                            return h.word(x, e);
-                        }
-                        Some(K::FUN) => {
-                            let params = self.non_empty_params(parent.unwrap());
-                            self.measured(None, params, |b| b.function_body(n))?
-                        }
-                        _ => self.initializer(n),
-                    };
-                    return h.attach(x, e);
-                }
-                if k == K::WHERE_KEYWORD {
-                    let owner = parent.unwrap();
-                    let params = if pk == Some(K::FUN) {
-                        let l = self.non_empty_params(owner);
-                        self.group_of(l)
-                    } else {
-                        None
-                    };
-                    let sep = match params {
-                        None => line(),
-                        Some(g) => d.if_group_broken(g, line(), line(), Some(space())),
-                    };
-                    let with = self.broken_super_types.get(&owner).copied();
-                    return h.line(
-                        d.grouped(Group {
-                            aligned: Some(cfg.cont + 6),
-                            ..Group::new(d.indent(cfg.cont, &[sep, d.text("where")])).with(with)
-                        }),
-                        e,
-                    );
-                }
-                if k == K::IDENTIFIER || k == K::EQ || is_keyword(k) {
-                    return h.word(d.text(t.text(n)), e);
-                }
-                Err(Unsupported)
+            K::WHERE_KEYWORD => {
+                let x = self.where_keyword(n);
+                h.line(x, e)
             }
+            _ if is_expr(k) => self.emit_expression(h, n, previous),
+            _ => self.emit_token(h, n),
+        }
+    }
+    fn emit_comment(&mut self, h: &mut Header<'a>, n: N) -> LayoutResult<()> {
+        let d = self.docs;
+        let t = self.syntax;
+        let e = t.ends_with_line_comment(n);
+        let c = self.comment(n);
+        if t.nl_before(n) && t.follows_equals(n) {
+            h.line(d.indent(self.cfg.cont, &[hard(), c]), e)
+        } else if t.nl_before(n) && t.precedes_accessor(n) {
+            h.line(d.indent(self.cfg.indent, &[hard(), c]), e)
+        } else {
+            h.word(c, e)
+        }
+    }
+    fn body_block(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let Some(function) = self.parent(n).filter(|&p| self.kind(p) == K::FUN) else {
+            return self.block(n);
+        };
+        let d = self.docs;
+        let params = self.non_empty_params(function);
+        let first_line = self.first_line_measured(d.text("{"), params);
+        Ok(d.cat(&[first_line, self.block(n)?]))
+    }
+    fn emit_accessor(&mut self, h: &mut Header<'a>, n: N) -> LayoutResult<()> {
+        let d = self.docs;
+        let e = self.ends_with_line_comment(n);
+        let indent = self.cfg.indent;
+        let inline = self.kind(n) == K::PROPERTY_ACCESSOR && self.is_inline_getter(n);
+        let a = or_verbatim!(self, n, { self.declaration(n, true, None) });
+        if !inline {
+            return h.line(d.indent(indent, &[hard(), a]), e);
+        }
+        let id = self.new_group();
+        let l = d.grouped(Group::new(d.indent(indent, &[line()])).id(Some(id)));
+        h.line(
+            d.cat(&[l, d.if_group_broken(id, d.indent(indent, &[a]), a, None)]),
+            e,
+        )
+    }
+    fn delegate(&mut self, n: N) -> DocRef<'a> {
+        let c = self.sigs(n);
+        if c.len() != 2 || self.kind(c[0]) != K::BY_KEYWORD || !is_expr(self.kind(c[1])) {
+            return self.verbatim(n);
+        }
+        let d = self.docs;
+        d.cat(&[d.text("by"), self.initializer(c[1])])
+    }
+    fn emit_type(&mut self, h: &mut Header<'a>, n: N) -> LayoutResult<()> {
+        let d = self.docs;
+        let t = self.syntax;
+        let e = t.ends_with_line_comment(n);
+        let x = self.type_reference(n);
+        if t.parent_kind(n) == Some(K::TYPEALIAS) {
+            let function = t.child(n, is_type_element).is_some_and(|f| {
+                t.kind(f) == K::FUNCTION_TYPE && t.param_list(f).is_some_and(|l| t.has_params(l))
+            });
+            return if function {
+                h.word(x, e)
+            } else {
+                h.attach(d.group(&[d.indent(self.cfg.cont, &[line(), x])]), e)
+            };
+        }
+        let params = t
+            .parent(n)
+            .filter(|&f| t.kind(f) == K::FUN && t.type_after_colon(f) == Some(n))
+            .and_then(|f| self.group_of(t.param_list(f)));
+        h.word(
+            match params {
+                Some(g) => d.if_group_broken(g, x, d.flat(x), None),
+                None => x,
+            },
+            e,
+        )
+    }
+    fn delegation_call(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
+        or_verbatim!(self, n, {
+            let mut p = self.vec();
+            for c in t.sig(n) {
+                p.push(match t.kind(c) {
+                    K::CONSTRUCTOR_DELEGATION_REFERENCE => d.text(t.text(c)),
+                    K::VALUE_ARGUMENT_LIST => self.arguments(c, None, true),
+                    _ => return Err(Unsupported),
+                })
+            }
+            Ok(d.slice(p.into_bump_slice()))
+        })
+    }
+    fn where_keyword(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
+        let cont = self.cfg.cont;
+        let owner = t.parent(n).unwrap();
+        let params = if t.kind(owner) == K::FUN {
+            self.group_of(self.non_empty_params(owner))
+        } else {
+            None
+        };
+        let sep = match params {
+            None => line(),
+            Some(g) => d.if_group_broken(g, line(), line(), Some(space())),
+        };
+        let with = self.broken_super_types.get(&owner).copied();
+        d.grouped(Group {
+            aligned: Some(cont + 6),
+            ..Group::new(d.indent(cont, &[sep, d.text("where")])).with(with)
+        })
+    }
+    fn emit_expression(
+        &mut self,
+        h: &mut Header<'a>,
+        n: N,
+        previous: Option<N>,
+    ) -> LayoutResult<()> {
+        let t = self.syntax;
+        let e = t.ends_with_line_comment(n);
+        if let Some(p) = previous
+            && t.is_cmt(p)
+            && t.follows_equals(n)
+        {
+            if t.inline_comment(p) {
+                return h.attach(self.initializer(n), e);
+            }
+            let x = self.measured(None, None, |b| b.element(n));
+            return h.line(self.docs.indent(self.cfg.cont, &[hard(), x]), e);
+        }
+        ensure(t.is(previous, K::EQ))?;
+        match t.parent_kind(n) {
+            Some(K::VALUE_PARAMETER) => h.word(self.element(n), e),
+            Some(K::FUN) => {
+                let params = self.non_empty_params(t.parent(n).unwrap());
+                let x = self.measured(None, params, |b| b.function_body(n))?;
+                h.attach(x, e)
+            }
+            _ => h.attach(self.initializer(n), e),
+        }
+    }
+    fn emit_token(&mut self, h: &mut Header<'a>, n: N) -> LayoutResult<()> {
+        let d = self.docs;
+        let t = self.syntax;
+        let e = t.ends_with_line_comment(n);
+        let destructuring = t
+            .parent(n)
+            .filter(|&p| t.kind(p) == K::DESTRUCTURING_DECLARATION);
+        match t.kind(n) {
+            K::LPAR if let Some(p) = destructuring => h.word(self.destructuring_entries(p)?, e),
+            K::COMMA | K::RPAR if destructuring.is_some() => Ok(()),
+            K::DOT => {
+                h.same_line()?;
+                h.parts.push(d.text("."));
+                h.space = false;
+                Ok(())
+            }
+            K::LPAR | K::RPAR => h.attach(d.text(t.text(n)), e),
+            K::COLON => {
+                let spaced = t.next_code(n).is_some_and(|c| {
+                    matches!(
+                        t.kind(c),
+                        K::SUPER_TYPE_LIST | K::CONSTRUCTOR_DELEGATION_CALL
+                    )
+                });
+                if spaced {
+                    h.word(d.text(":"), e)
+                } else {
+                    h.attach(d.text(":"), e)
+                }
+            }
+            k if k == K::IDENTIFIER || k == K::EQ || is_keyword(k) => h.word(d.text(t.text(n)), e),
+            _ => Err(Unsupported),
         }
     }
     fn function_body(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
@@ -405,12 +391,7 @@ impl<'a> Layout<'a> {
         let params = self.body_params;
         let sig = match self.group_of(params) {
             None => empty(),
-            Some(g) => d.if_group_broken(
-                g,
-                empty(),
-                empty(),
-                Some(d.short(SHORT_SIGNATURE, empty(), self.too_wide, true)),
-            ),
+            Some(g) => d.if_group_broken(g, empty(), empty(), Some(self.short_line())),
         };
         let body = match self.kind(n) {
             K::WHEN => {
@@ -543,9 +524,22 @@ impl<'a> Layout<'a> {
         Ok(d.slice(p.into_bump_slice()))
     }
     fn context_parameters(&mut self, n: N, last: bool) -> DocRef<'a> {
-        self.comma_list(
-            n,
-            |k| matches!(k, K::VALUE_PARAMETER | K::CONTEXT_RECEIVER),
+        let d = self.docs;
+        let t = self.syntax;
+        let children = self.sigs(n);
+        if t.kind(children[0]) != K::CONTEXT_KEYWORD {
+            return self.verbatim(n);
+        }
+        let comments = children[1..].iter().take_while(|&&c| t.is_cmt(c)).count();
+        let (comments, list) = children[1..].split_at(comments);
+        let parameters = self.bracketed_items(
+            list,
+            CommaList {
+                last,
+                ..CommaList::new(K::LPAR, K::RPAR, |k| {
+                    matches!(k, K::VALUE_PARAMETER | K::CONTEXT_RECEIVER)
+                })
+            },
             |b, i| {
                 if b.kind(i) == K::VALUE_PARAMETER {
                     b.parameter(i)
@@ -553,12 +547,23 @@ impl<'a> Layout<'a> {
                     b.context_receiver(i)
                 }
             },
-            false,
-            None,
-            (K::LPAR, K::RPAR),
-            last,
-            Some(K::CONTEXT_KEYWORD),
-        )
+        );
+        let Some(parameters) = parameters else {
+            return self.verbatim(n);
+        };
+        let mut p = self.vec();
+        p.push(d.text("context"));
+        for &c in comments {
+            p.push(space());
+            p.push(self.comment(c));
+            p.push(if t.kind(c) == K::EOL_COMMENT || t.nl_after(c) {
+                hard()
+            } else {
+                space()
+            })
+        }
+        p.push(parameters);
+        d.slice(p.into_bump_slice())
     }
     fn context_receiver(&mut self, n: N) -> DocRef<'a> {
         let d = self.docs;
@@ -670,13 +675,12 @@ impl<'a> Layout<'a> {
         let id = self.param_group(n);
         self.comma_list(
             n,
-            |k| k == K::VALUE_PARAMETER,
+            CommaList {
+                force,
+                id: Some(id),
+                ..CommaList::new(K::LPAR, K::RPAR, |k| k == K::VALUE_PARAMETER)
+            },
             |b, i| b.parameter(i),
-            force,
-            Some(id),
-            (K::LPAR, K::RPAR),
-            false,
-            None,
         )
     }
     fn declares_something(&self, p: N) -> bool {
@@ -805,13 +809,11 @@ impl<'a> Layout<'a> {
                         || t.ancestors(n).any(|a| is_super_entry(t.kind(a)));
                     self.comma_list(
                         c,
-                        |k| k == K::VALUE_PARAMETER,
+                        CommaList {
+                            last,
+                            ..CommaList::new(K::LPAR, K::RPAR, |k| k == K::VALUE_PARAMETER)
+                        },
                         |b, i| b.parameter(i),
-                        false,
-                        None,
-                        (K::LPAR, K::RPAR),
-                        last,
-                        None,
                     )
                 }
                 K::REFERENCE_EXPRESSION => self.atom(c)?,
@@ -828,13 +830,13 @@ impl<'a> Layout<'a> {
     pub fn type_list(&mut self, n: N) -> DocRef<'a> {
         self.comma_list(
             n,
-            |k| matches!(k, K::TYPE_PROJECTION | K::TYPE_PARAMETER),
+            CommaList {
+                last: true,
+                ..CommaList::new(K::LT, K::GT, |k| {
+                    matches!(k, K::TYPE_PROJECTION | K::TYPE_PARAMETER)
+                })
+            },
             |b, i| b.type_part(i),
-            false,
-            None,
-            (K::LT, K::GT),
-            true,
-            None,
         )
     }
     fn type_constraints(&mut self, n: N) -> LayoutResult<DocRef<'a>> {

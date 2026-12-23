@@ -487,6 +487,16 @@ impl<'a> Syntax<'a> {
     pub fn is_named(self, arg: N) -> bool {
         self.has(arg, K::VALUE_ARGUMENT_NAME)
     }
+    pub fn type_after_colon(self, n: N) -> Option<N> {
+        let mut x = self.find(n, K::COLON);
+        while let Some(y) = x {
+            if self.kind(y) == K::TYPE_REFERENCE {
+                return x;
+            }
+            x = self.next(y)
+        }
+        None
+    }
     pub fn param_list(self, n: N) -> Option<N> {
         self.find(n, K::VALUE_PARAMETER_LIST)
     }

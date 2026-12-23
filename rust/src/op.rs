@@ -1,5 +1,15 @@
 use crate::{builder::*, doc::*, tree::*};
 
+struct Operation<'a> {
+    first: N,
+    rest: &'a [Operand<'a>],
+}
+struct Operand<'a> {
+    node: N,
+    operator: N,
+    before: &'a [N],
+    after: &'a [N],
+}
 struct InfixLinks<'a> {
     doc: DocRef<'a>,
     always: bool,
@@ -21,26 +31,33 @@ impl<'a> Layout<'a> {
                 .all(|(i, &x)| i + 1 == o || t.is_cmt(x)))
         .then_some(o)
     }
+    fn flatten(&self, node: N, continues: impl Fn(N) -> bool) -> LayoutResult<Operation<'a>> {
+        let mut rest: ArenaVec<Operand<'a>> = self.vec();
+        let mut first = node;
+        while continues(first) {
+            let c = self.sigs(first);
+            let o = self.operator_index(c).ok_or(Unsupported)?;
+            rest.push(Operand {
+                node: *c.last().unwrap(),
+                operator: c[o],
+                before: &c[1..o],
+                after: &c[o + 1..c.len() - 1],
+            });
+            first = c[0];
+        }
+        rest.reverse();
+        Ok(Operation {
+            first,
+            rest: rest.into_bump_slice(),
+        })
+    }
     pub fn elvis(&mut self, node: N) -> LayoutResult<DocRef<'a>> {
         let d = self.docs;
         let t = self.syntax;
-        let (mut operands, mut before, mut after): (
-            ArenaVec<N>,
-            ArenaVec<&'a [N]>,
-            ArenaVec<&'a [N]>,
-        ) = (self.vec(), self.vec(), self.vec());
-        let mut first = node;
-        while t.is_elvis(first) {
-            let c = self.sigs(first);
-            let o = self.operator_index(c).ok_or(Unsupported)?;
-            operands.push(*c.last().unwrap());
-            before.push(&c[1..o]);
-            after.push(&c[o + 1..c.len() - 1]);
-            first = c[0];
-        }
-        operands.reverse();
-        before.reverse();
-        after.reverse();
+        let Operation {
+            first,
+            rest: operands,
+        } = self.flatten(node, |n| t.is_elvis(n))?;
         let id = self.new_group();
         let subject = if t.kind(first) == K::BINARY_WITH_TYPE {
             t.wrapped_operand(first).unwrap_or(first)
@@ -65,21 +82,23 @@ impl<'a> Layout<'a> {
             let h = self.head(first)?;
             (h.doc, h.args.or(h.brace))
         };
+        let before: Vec<&[N]> = operands.iter().map(|o| o.before).collect();
         let (leading, trailing) = self.placed_comments(&before);
         let mut rest = self.vec();
-        for (i, &o) in operands.iter().enumerate() {
-            let op = if after[i].is_empty() {
+        for (i, o) in operands.iter().enumerate() {
+            let op = if o.after.is_empty() {
                 d.text("?: ")
             } else {
-                let c = self.comments_before(after[i], space());
+                let c = self.comments_before(o.after, space());
                 d.cat(&[d.text("?:"), c])
             };
-            let x = self.element(o);
+            let x = self.element(o.node);
             rest.push(d.cat(&[leading[i], op, x, trailing[i + 1]]));
         }
         let rest = rest.into_bump_slice();
-        let commented = before.iter().any(|c| !c.is_empty())
-            || after.iter().any(|c| !c.iter().all(|&x| t.leads_item(x)));
+        let commented = operands
+            .iter()
+            .any(|o| !o.before.is_empty() || !o.after.iter().all(|&x| t.leads_item(x)));
         let mut fr = self.vec();
         for r in rest {
             fr.push(space());
@@ -180,27 +199,19 @@ impl<'a> Layout<'a> {
         {
             return Ok(x);
         }
-        let mut binaries: ArenaVec<(&'a [N], usize)> = self.vec();
-        let mut leftmost = node;
-        while t.precedence(leftmost) == Some(level) {
-            let c = self.sigs(leftmost);
-            let o = self.operator_index(c).ok_or(Unsupported)?;
-            ensure(o == 1 || level == RANGE)?;
-            binaries.push((c, o));
-            leftmost = c[0];
+        let operation = self.flatten(node, |n| t.precedence(n) == Some(level))?;
+        if level == RANGE {
+            return self.range(&operation);
         }
-        binaries.reverse();
-        let mut operands: ArenaVec<N> = self.vec();
-        operands.push(leftmost);
-        operands.extend(binaries.iter().map(|b| *b.0.last().unwrap()));
-        let operators: &'a [&'a str] = self.collect(binaries.iter().map(|&(c, o)| t.text(c[o])));
-        let op_comments: &'a [&'a [N]] =
-            self.collect(binaries.iter().map(|&(c, o)| &c[o + 1..c.len() - 1]));
-        let before: &'a [&'a [N]] = self.collect(binaries.iter().map(|&(c, o)| &c[1..o]));
-        let no_comments = op_comments.iter().chain(before).all(|c| c.is_empty());
+        ensure(operation.rest.iter().all(|o| o.before.is_empty()))?;
         let op_id = self.new_group();
+        let operands: &'a [N] = self
+            .collect(std::iter::once(operation.first).chain(operation.rest.iter().map(|o| o.node)));
+        let operators: &'a [&'a str] =
+            self.collect(operation.rest.iter().map(|o| t.text(o.operator)));
+        let no_comments = operation.rest.iter().all(|o| o.after.is_empty());
         let mut docs = self.vec();
-        for &o in &operands {
+        for &o in operands {
             let x = if level <= ADDITIVE
                 && is_qualified(t.kind(o))
                 && t.kind(self.chain_root(o)) == K::CALL_EXPRESSION
@@ -215,30 +226,6 @@ impl<'a> Layout<'a> {
             docs.push(x);
         }
         let docs = docs.into_bump_slice();
-        if level == RANGE {
-            ensure(
-                op_comments
-                    .iter()
-                    .chain(before)
-                    .flat_map(|c| c.iter())
-                    .all(|&c| t.inline_comment(c)),
-            )?;
-            let mut p = self.vec();
-            p.push(docs[0]);
-            for (i, op) in operators.iter().enumerate() {
-                let x = self.spaced_comments(before[i]);
-                p.push(x);
-                p.push(if self.cfg.range_spaces {
-                    d.join(&[" ", op, " "])
-                } else {
-                    d.text(op)
-                });
-                let x = self.comments_then(op_comments[i], space());
-                p.push(x);
-                p.push(docs[i + 1]);
-            }
-            return Ok(d.slice(p.into_bump_slice()));
-        }
         let attached = operators.iter().all(|&o| o == "to")
             || (level > ADDITIVE
                 && (docs.iter().any(|x| x.hard)
@@ -283,17 +270,7 @@ impl<'a> Layout<'a> {
             && is_qualified(t.kind(operands[0]))
             && no_comments
             && self.is_plain_value(operands[1]);
-        let joins_wide = level == ADDITIVE
-            && !self.in_template
-            && operators.iter().all(|&o| o == "+")
-            && operands
-                .iter()
-                .filter(|&&o| self.is_text_with_spaces(o))
-                .count()
-                > 1
-            && docs.iter().map(|x| x.width.max(0)).sum::<i32>() + operators.len() as i32 * 3
-                > SHORT_SIGNATURE;
-        let wide = if joins_wide {
+        let wide = if level == ADDITIVE && self.joins_wide_text(operands, operators, docs) {
             d.if_group_broken(
                 op_id,
                 empty(),
@@ -313,7 +290,7 @@ impl<'a> Layout<'a> {
             } else {
                 sep
             };
-            let x = self.comments_before(op_comments[i], s);
+            let x = self.comments_before(operation.rest[i].after, s);
             p.push(x);
             p.push(docs[i + 1]);
         }
@@ -357,6 +334,47 @@ impl<'a> Layout<'a> {
             ]),
         ))
     }
+    fn range(&mut self, operation: &Operation<'a>) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
+        let first = self.element(operation.first);
+        let mut docs = self.vec();
+        for o in operation.rest {
+            docs.push(self.element(o.node))
+        }
+        ensure(
+            operation
+                .rest
+                .iter()
+                .flat_map(|o| o.before.iter().chain(o.after))
+                .all(|&c| t.inline_comment(c)),
+        )?;
+        let mut p = self.vec();
+        p.push(first);
+        for (o, doc) in operation.rest.iter().zip(docs) {
+            let operator = t.text(o.operator);
+            p.push(self.spaced_comments(o.before));
+            p.push(if self.cfg.range_spaces {
+                d.join(&[" ", operator, " "])
+            } else {
+                d.text(operator)
+            });
+            p.push(self.comments_then(o.after, space()));
+            p.push(doc);
+        }
+        Ok(d.slice(p.into_bump_slice()))
+    }
+    fn joins_wide_text(&self, operands: &[N], operators: &[&str], docs: &[DocRef<'a>]) -> bool {
+        !self.in_template
+            && operators.iter().all(|&o| o == "+")
+            && operands
+                .iter()
+                .filter(|&&o| self.is_text_with_spaces(o))
+                .count()
+                > 1
+            && docs.iter().map(|x| x.width.max(0)).sum::<i32>() + operators.len() as i32 * 3
+                > SHORT_SIGNATURE
+    }
     fn infix_chain(&mut self, n: N) -> LayoutResult<Option<DocRef<'a>>> {
         let d = self.docs;
         let Some(l) = self.infix_links(n)? else {
@@ -383,20 +401,12 @@ impl<'a> Layout<'a> {
     fn infix_links(&mut self, n: N) -> LayoutResult<Option<InfixLinks<'a>>> {
         let d = self.docs;
         let t = self.syntax;
-        let mut calls: ArenaVec<(&'a [N], usize)> = self.vec();
-        let mut first = n;
-        while t.precedence(first) == Some(INFIX) {
-            let c = self.sigs(first);
-            let o = self.operator_index(c).ok_or(Unsupported)?;
-            calls.push((c, o));
-            first = c[0]
-        }
-        calls.reverse();
-        let before: Vec<&[N]> = calls.iter().map(|&(c, o)| &c[1..o]).collect();
+        let calls = self.flatten(n, |n| t.precedence(n) == Some(INFIX))?;
+        let before: Vec<&[N]> = calls.rest.iter().map(|o| o.before).collect();
         let (leading, trailing) = self.placed_comments(&before);
         let mut docs = vec![];
         let mut joins = false;
-        for o in std::iter::once(first).chain(calls.iter().map(|c| *c.0.last().unwrap())) {
+        for o in std::iter::once(calls.first).chain(calls.rest.iter().map(|c| c.node)) {
             let x = self.element(o);
             docs.push(x);
             joins |= x.hard
@@ -407,10 +417,16 @@ impl<'a> Layout<'a> {
             return Ok(None);
         }
         let mut p = self.vec();
-        for (i, &(c, o)) in calls.iter().enumerate() {
-            let b = self.comments_before(&c[o + 1..c.len() - 1], space());
+        for (i, c) in calls.rest.iter().enumerate() {
+            let b = self.comments_before(c.after, space());
             p.push(line());
-            p.push(d.cat(&[leading[i], self.txt(c[o]), b, docs[i + 1], trailing[i + 1]]));
+            p.push(d.cat(&[
+                leading[i],
+                self.txt(c.operator),
+                b,
+                docs[i + 1],
+                trailing[i + 1],
+            ]));
         }
         let doc = d.indent(
             self.cfg.cont,
@@ -419,9 +435,10 @@ impl<'a> Layout<'a> {
         Ok(Some(InfixLinks {
             doc,
             always: doc.width_or_max() > SHORT_SIGNATURE
-                || before
+                || calls
+                    .rest
                     .iter()
-                    .flat_map(|b| b.iter())
+                    .flat_map(|c| c.before)
                     .any(|&c| !t.inline_comment(c)),
         }))
     }

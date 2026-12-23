@@ -16,6 +16,74 @@ impl<'a> Head<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct CommaList {
+    pub brackets: (K, K),
+    pub is_item: fn(K) -> bool,
+    pub force: bool,
+    pub id: Option<GroupId>,
+    pub last: bool,
+}
+impl CommaList {
+    pub fn new(open: K, close: K, is_item: fn(K) -> bool) -> Self {
+        CommaList {
+            brackets: (open, close),
+            is_item,
+            force: false,
+            id: None,
+            last: false,
+        }
+    }
+}
+struct ItemLines<'a> {
+    parts: Parts<'a>,
+    separator: Option<DocRef<'a>>,
+    line_ended: bool,
+    breaks: bool,
+}
+impl ItemLines<'_> {
+    fn start(&mut self) {
+        match self.separator.take() {
+            Some(x) => self.parts.push(x),
+            None if self.line_ended => self.parts.push(hard()),
+            None => {}
+        }
+        self.line_ended = false
+    }
+    fn end(&mut self) {
+        self.line_ended = true;
+        self.breaks = true
+    }
+}
+fn bracket(k: K) -> &'static str {
+    match k {
+        K::LPAR => "(",
+        K::RPAR => ")",
+        K::LT => "<",
+        K::GT => ">",
+        K::LBRACKET => "[",
+        _ => "]",
+    }
+}
+
+struct Chain<'a> {
+    receiver: N,
+    links: &'a [DocRef<'a>],
+    heads: DocRef<'a>,
+    selectors: Vec<N>,
+    comments: Vec<&'a [N]>,
+    safe_accesses: usize,
+}
+impl Chain<'_> {
+    fn has_comments(&self) -> bool {
+        self.comments.iter().any(|c| !c.is_empty())
+    }
+}
+struct ChainShape {
+    short_script: bool,
+    always: bool,
+}
+
 impl<'a> Layout<'a> {
     pub fn call(
         &mut self,
@@ -99,13 +167,13 @@ impl<'a> Layout<'a> {
         let list = self.measured(None, None, |b| {
             b.comma_list(
                 n,
-                |k| k == K::VALUE_ARGUMENT,
+                CommaList {
+                    force,
+                    id,
+                    last,
+                    ..CommaList::new(K::LPAR, K::RPAR, |k| k == K::VALUE_ARGUMENT)
+                },
                 |b, i| b.argument(i),
-                force,
-                id,
-                (K::LPAR, K::RPAR),
-                last,
-                None,
             )
         });
         match list.kind {
@@ -114,6 +182,10 @@ impl<'a> Layout<'a> {
             }
             _ => list,
         }
+    }
+    pub fn short_line(&self) -> DocRef<'a> {
+        self.docs
+            .short(SHORT_SIGNATURE, empty(), self.too_wide, true)
     }
     fn body_measured(&mut self, doc: DocRef<'a>, params: Option<N>, opening: &str) -> DocRef<'a> {
         let Some(id) = self.group_of(params) else {
@@ -200,156 +272,121 @@ impl<'a> Layout<'a> {
     pub fn comma_list(
         &mut self,
         n: N,
-        is_item: fn(K) -> bool,
-        mut item: impl FnMut(&mut Self, N) -> DocRef<'a>,
-        force: bool,
-        id: Option<GroupId>,
-        (open, close): (K, K),
-        last: bool,
-        keyword: Option<K>,
+        list: CommaList,
+        item: impl FnMut(&mut Self, N) -> DocRef<'a>,
     ) -> DocRef<'a> {
+        let t = self.syntax;
+        let children = self.sigs(n);
+        let (open, close) = list.brackets;
+        if matches!(*children, [a, b] if t.kind(a) == open && t.kind(b) == close) {
+            return self.docs.join(&[bracket(open), bracket(close)]);
+        }
+        match self.bracketed_items(children, list, item) {
+            Some(x) => x,
+            None => self.verbatim(n),
+        }
+    }
+    pub fn bracketed_items(
+        &mut self,
+        children: &[N],
+        list: CommaList,
+        item: impl FnMut(&mut Self, N) -> DocRef<'a>,
+    ) -> Option<DocRef<'a>> {
         let d = self.docs;
         let t = self.syntax;
-        let all = self.sigs(n);
-        if keyword.is_some_and(|k| t.kind(all[0]) != k) {
-            return self.verbatim(n);
-        }
-        let ls = keyword.is_some() as usize;
-        let mut cs = ls;
-        if keyword.is_some() {
-            while cs < all.len() && t.is_cmt(all[cs]) {
-                cs += 1
-            }
-        }
-        let (leading, children) = (&all[ls..cs], &all[cs..]);
-        if children.first().is_none_or(|&c| t.kind(c) != open)
-            || t.kind(*children.last().unwrap()) != close
-        {
-            return self.verbatim(n);
-        }
-        let inner = &children[1..children.len() - 1];
-        let mut size = 0;
-        for &c in inner {
-            let k = t.kind(c);
-            if is_comment(k) {
-                continue;
-            }
-            if !(if size % 2 == 0 {
-                is_item(k)
-            } else {
-                k == K::COMMA
-            }) {
-                return self.verbatim(n);
-            }
-            size += 1;
-        }
-        let (os, cl) = match open {
-            K::LPAR => ("(", ")"),
-            K::LT => ("<", ">"),
-            _ => ("[", "]"),
+        let (open, close) = list.brackets;
+        let [first, inner @ .., last] = children else {
+            return None;
         };
-        if size == 0 {
-            return if inner.is_empty() && keyword.is_none() {
-                d.text(match open {
-                    K::LPAR => "()",
-                    K::LT => "<>",
-                    _ => "[]",
-                })
+        let mut code = inner.iter().filter(|&&c| !t.is_cmt(c)).peekable();
+        code.peek()?;
+        let alternates = code.enumerate().all(|(i, &c)| {
+            if i % 2 == 0 {
+                (list.is_item)(t.kind(c))
             } else {
-                self.verbatim(n)
-            };
+                t.kind(c) == K::COMMA
+            }
+        });
+        if t.kind(*first) != open || t.kind(*last) != close || !alternates {
+            return None;
         }
-        let mut p: Parts<'a> = ArenaVec::with_capacity_in(inner.len() * 2 + 1, d.0);
-        let mut pending: Option<DocRef<'a>> = Some(soft());
-        let (mut nl, mut breaks, mut item_end) = (false, force, 0);
+        let (items, breaks) = self.comma_items(inner, list.is_item, item);
+        let body = d.cat(&[
+            d.text(bracket(open)),
+            d.indent(self.cfg.indent, &[items]),
+            soft(),
+            d.text(bracket(close)),
+        ]);
+        Some(
+            d.grouped(
+                Group::new(body)
+                    .force(list.force || breaks)
+                    .id(list.id)
+                    .last(list.last),
+            ),
+        )
+    }
+    fn comma_items(
+        &mut self,
+        inner: &[N],
+        is_item: fn(K) -> bool,
+        mut item: impl FnMut(&mut Self, N) -> DocRef<'a>,
+    ) -> (DocRef<'a>, bool) {
+        let d = self.docs;
+        let t = self.syntax;
+        let mut lines = ItemLines {
+            parts: ArenaVec::with_capacity_in(inner.len() * 2 + 1, d.0),
+            separator: Some(soft()),
+            line_ended: false,
+            breaks: false,
+        };
+        let mut item_end = 0;
         let last_item = inner.iter().rposition(|&c| is_item(t.kind(c))).unwrap();
-        macro_rules! line_break {
-            () => {
-                match pending.take() {
-                    Some(x) => p.push(x),
-                    None => {
-                        if nl {
-                            p.push(hard())
-                        }
-                    }
-                }
-                nl = false;
-            };
-        }
         for (i, &c) in inner.iter().enumerate() {
             let k = t.kind(c);
             if is_item(k) {
-                line_break!();
-                let x = item(self, c);
-                p.push(x);
-                item_end = p.len();
+                lines.start();
+                lines.parts.push(item(self, c));
+                item_end = lines.parts.len();
                 if t.ends_with_line_comment(c) {
-                    nl = true;
-                    breaks = true
+                    lines.end()
                 }
             } else if k == K::COMMA {
                 if i > last_item {
                     continue;
                 }
-                if nl {
-                    p.push(hard())
+                if lines.line_ended {
+                    lines.parts.push(hard())
                 }
-                p.push(d.text(","));
-                pending = Some(line());
-                nl = false;
+                lines.parts.push(d.text(","));
+                lines.separator = Some(line());
+                lines.line_ended = false;
             } else if t.leads_item(c)
                 && inner[i + 1..]
                     .iter()
                     .find(|&&x| !t.leads_item(x))
                     .is_some_and(|&x| is_item(t.kind(x)))
             {
-                line_break!();
-                let x = self.comment(c);
-                p.push(x);
-                p.push(space());
+                lines.start();
+                lines.parts.push(self.comment(c));
+                lines.parts.push(space());
             } else if t.nl_before(c) {
-                p.push(pending.take().unwrap_or(hard()));
-                let x = self.comment(c);
-                p.push(x);
-                nl = true;
-                breaks = true;
+                let separator = lines.separator.take();
+                lines.parts.push(separator.unwrap_or(hard()));
+                lines.parts.push(self.comment(c));
+                lines.end()
             } else {
-                p.push(space());
-                let x = self.comment(c);
-                p.push(x);
+                lines.parts.push(space());
+                lines.parts.push(self.comment(c));
                 if k == K::EOL_COMMENT || t.nl_after(c) {
-                    nl = true;
-                    breaks = true
+                    lines.end()
                 }
             }
         }
         if self.cfg.trailing_commas {
-            p.insert(item_end, d.if_break(d.text(",")))
+            lines.parts.insert(item_end, d.if_break(d.text(",")))
         }
-        let body = d.cat(&[
-            d.text(os),
-            d.indent(self.cfg.indent, &[d.slice(p.into_bump_slice())]),
-            soft(),
-            d.text(cl),
-        ]);
-        let group = d.grouped(Group::new(body).force(breaks).id(id).last(last));
-        if keyword.is_none() {
-            return group;
-        }
-        let mut q = self.vec();
-        q.push(d.text("context"));
-        for &c in leading {
-            q.push(space());
-            let x = self.comment(c);
-            q.push(x);
-            q.push(if t.kind(c) == K::EOL_COMMENT || t.nl_after(c) {
-                hard()
-            } else {
-                space()
-            })
-        }
-        q.push(group);
-        d.slice(q.into_bump_slice())
+        (d.slice(lines.parts.into_bump_slice()), lines.breaks)
     }
     fn argument(&mut self, n: N) -> DocRef<'a> {
         let d = self.docs;
@@ -376,12 +413,69 @@ impl<'a> Layout<'a> {
         break_with: Option<GroupId>,
     ) -> LayoutResult<(DocRef<'a>, Option<GroupId>)> {
         let d = self.docs;
+        let chain = self.chain_links(node)?;
+        let head = self.head(chain.receiver)?;
+        let shape = self.chain_shape(node, &chain, head.doc);
+        let (receiver, commented) = self.commented_links(&chain, head.doc);
+        let measure = if shape.short_script {
+            let first_line = self.chain_first_line(chain.links, *chain.selectors.last().unwrap());
+            d.cat(&[first_line, self.short_line()])
+        } else {
+            chain.heads
+        };
+        let broken = self.broken_links(node, &chain, commented);
+        let tail = if shape.always {
+            broken
+        } else {
+            d.fits_with(measure, d.slice(chain.links), broken, break_with, false)
+        };
+        let tail = self.aligned_after(head.brace, commented, tail);
+        let tail = self.aligned_after(head.args, commented, tail);
+        let spans =
+            head.brace.is_some() && receiver.hard && (shape.always || self.body_owner_is_fun(node));
+        let measured = if spans {
+            match self.body_group() {
+                None => empty(),
+                Some(g) => d.if_group_broken(
+                    g,
+                    empty(),
+                    empty(),
+                    Some(d.short_first(SHORT_SIGNATURE, receiver)),
+                ),
+            }
+        } else if shape.always {
+            self.first_line_measured(receiver, self.body_params)
+        } else {
+            self.chain_body_measured(node, receiver, measure)
+        };
+        let fitted = match head.args {
+            Some(a) if self.argument_count(chain.receiver) >= 2 => {
+                let wide = d.fits(
+                    d.cat(&[receiver, self.short_line()]),
+                    receiver,
+                    d.break_group(receiver, a),
+                );
+                if shape.always {
+                    wide
+                } else {
+                    let line = d.cat(&[receiver, measure]);
+                    d.fits_with(line, receiver, wide, break_with, false)
+                }
+            }
+            _ => receiver,
+        };
+        let follows_brace = shape.always || break_with.is_some();
+        Ok((
+            d.cat(&[measured, fitted, tail]),
+            head.args.or(head.brace.filter(|_| follows_brace)),
+        ))
+    }
+    fn chain_links(&mut self, node: N) -> LayoutResult<Chain<'a>> {
+        let d = self.docs;
         let t = self.syntax;
-        let cfg = self.cfg;
-        let (mut links, mut heads, mut selectors): (Parts<'a>, Parts<'a>, ArenaVec<'a, N>) =
-            (self.vec(), self.vec(), self.vec());
-        let mut comments: ArenaVec<'a, &'a [N]> = self.vec();
-        let mut safe = 0;
+        let (mut links, mut heads) = (self.vec(), self.vec());
+        let (mut selectors, mut comments) = (vec![], vec![]);
+        let mut safe_accesses = 0;
         let mut receiver = node;
         let mut suffix = String::new();
         loop {
@@ -394,37 +488,36 @@ impl<'a> Layout<'a> {
                 break;
             }
             let c = self.sigs(receiver);
-            let oi = c
+            let is_access = |k: K| matches!(k, K::DOT | K::SAFE_ACCESS | K::ERROR_SAFE_ACCESS);
+            let o = c
                 .iter()
-                .position(|&x| matches!(t.kind(x), K::DOT | K::SAFE_ACCESS | K::ERROR_SAFE_ACCESS))
+                .position(|&x| is_access(t.kind(x)))
                 .ok_or(Unsupported)?;
             ensure(
-                oi >= 1
-                    && oi + 2 == c.len()
+                o >= 1
+                    && o + 2 == c.len()
                     && !t.is_cmt(c[0])
-                    && !t.is_cmt(c[oi + 1])
-                    && c[1..oi].iter().all(|&x| t.is_cmt(x)),
+                    && !t.is_cmt(c[o + 1])
+                    && c[1..o].iter().all(|&x| t.is_cmt(x)),
             )?;
-            let (op, sel) = (c[oi], c[oi + 1]);
-            comments.push(&c[1..oi]);
-            let sd = self.element(sel);
-            let ot = self.txt(op);
+            let (operator, selector) = (self.txt(c[o]), c[o + 1]);
+            let selected = self.element(selector);
             let link = if suffix.is_empty() {
-                d.cat(&[ot, sd])
+                d.cat(&[operator, selected])
             } else {
-                d.cat(&[ot, sd, d.owned(&suffix)])
+                d.cat(&[operator, selected, d.owned(&suffix)])
             };
             links.push(link);
-            heads.push(if t.kind(sel) == K::CALL_EXPRESSION {
-                let h = self.call_head(sel);
-                d.cat(&[ot, h])
+            heads.push(if t.kind(selector) == K::CALL_EXPRESSION {
+                d.cat(&[operator, self.call_head(selector)])
             } else {
                 link
             });
             suffix.clear();
-            selectors.push(sel);
-            if matches!(t.kind(op), K::SAFE_ACCESS | K::ERROR_SAFE_ACCESS) {
-                safe += 1
+            selectors.push(selector);
+            comments.push(&c[1..o]);
+            if t.kind(c[o]) != K::DOT {
+                safe_accesses += 1
             }
             receiver = c[0];
         }
@@ -432,56 +525,31 @@ impl<'a> Layout<'a> {
         heads.reverse();
         selectors.reverse();
         comments.reverse();
-        let links: &'a [DocRef<'a>] = links.into_bump_slice();
-        let heads = d.slice(heads.into_bump_slice());
-        let h = self.head(receiver)?;
-        let plain = h.doc;
-        let has_comments = comments.iter().any(|c| !c.is_empty());
-        let (receiver_doc, commented): (DocRef<'a>, &'a [DocRef<'a>]) = if has_comments {
-            let (leading, trailing) = self.placed_comments(&comments);
-            (
-                d.cat(&[plain, trailing[0]]),
-                self.collect(
-                    links
-                        .iter()
-                        .enumerate()
-                        .map(|(i, l)| d.cat(&[leading[i], l, trailing[i + 1]])),
-                ),
-            )
-        } else {
-            (plain, links)
-        };
-        let rk = t.kind(receiver);
-        let simple = !has_comments
-            && matches!(rk, K::REFERENCE_EXPRESSION | K::THIS_EXPRESSION)
-            && !self.has_sibling_chain(node);
-        let broken: &'a [DocRef<'a>] = self.collect(commented.iter().enumerate().map(|(i, l)| {
-            let b = d.indent(cfg.indent, &[hard(), l]);
-            if i == 0 && simple {
-                d.short(
-                    cfg.cont,
-                    d.group(&[d.indent(cfg.indent, &[soft(), l])]),
-                    b,
-                    false,
-                )
-            } else {
-                b
-            }
-        }));
+        Ok(Chain {
+            receiver,
+            links: links.into_bump_slice(),
+            heads: d.slice(heads.into_bump_slice()),
+            selectors,
+            comments,
+            safe_accesses,
+        })
+    }
+    fn chain_shape(&mut self, node: N, chain: &Chain<'a>, receiver: DocRef<'a>) -> ChainShape {
+        let t = self.syntax;
+        let selectors = &chain.selectors;
+        let is_call = |&s: &N| t.kind(s) == K::CALL_EXPRESSION;
         let condition = self.is_condition(node);
-        let counts = rk == K::CALL_EXPRESSION
+        let receiver_counts = is_call(&chain.receiver)
             && !condition
-            && ((!links.iter().any(|l| l.hard)
+            && ((!chain.links.iter().any(|l| l.hard)
                 && !selectors.iter().any(|&s| self.holds_short_script_chain(s)))
                 || selectors.iter().any(|&s| t.long_lambda_call(s)));
-        let flat_links = d.slice(links);
-        let very_short = counts
+        let first_link = chain.links[0].width;
+        let very_short = receiver_counts
             && selectors.len() == 1
-            && plain.width != HAS_LINE_BREAK
-            && flat_links.width != HAS_LINE_BREAK
-            && plain.width + flat_links.width <= VERY_SHORT;
-        let receiver_calls = (counts && !very_short) as usize;
-        let is_call = |&s: &N| t.kind(s) == K::CALL_EXPRESSION;
+            && receiver.width != HAS_LINE_BREAK
+            && first_link != HAS_LINE_BREAK
+            && receiver.width + first_link <= VERY_SHORT;
         let link_calls = selectors.iter().filter(|s| is_call(s)).count();
         if very_short && link_calls == 1 && !t.script && !self.in_template {
             self.very_short_chains.insert(node);
@@ -490,94 +558,63 @@ impl<'a> Layout<'a> {
             && selectors.iter().position(is_call).is_some_and(|f| {
                 selectors.len() >= 3 || selectors[f + 1..].iter().any(|s| !is_call(s))
             });
-        let by_count = link_calls + receiver_calls >= 2 || safe >= 2 || by_links;
+        let calls = link_calls + (receiver_counts && !very_short) as usize;
+        let by_count = calls >= 2 || chain.safe_accesses >= 2 || by_links;
+        let has_comments = chain.has_comments();
         let short_script = by_count
             && link_calls <= 2
             && !has_comments
             && t.script
-            && !links[..links.len() - 1].iter().any(|l| l.hard);
+            && !chain.links[..chain.links.len() - 1].iter().any(|l| l.hard);
         if short_script {
             self.short_script_chains.insert(node);
         }
-        let always = (by_count && !short_script && !self.in_template) || has_comments;
-        let exact = d.short(SHORT_SIGNATURE, empty(), self.too_wide, true);
-        let measure = if short_script {
-            let f = self.chain_first_line(links, *selectors.last().unwrap());
-            d.cat(&[f, exact])
-        } else {
-            heads
-        };
-        let broken = d.slice(broken);
-        let tail0 = if always {
-            broken
-        } else {
-            d.fits_with(measure, flat_links, broken, break_with, false)
-        };
-        let on_lines = || {
-            let mut p = self.vec();
-            for l in commented {
-                p.push(hard());
-                p.push(*l)
+        ChainShape {
+            short_script,
+            always: (by_count && !short_script && !self.in_template) || has_comments,
+        }
+    }
+    fn commented_links(
+        &mut self,
+        chain: &Chain<'a>,
+        receiver: DocRef<'a>,
+    ) -> (DocRef<'a>, &'a [DocRef<'a>]) {
+        if !chain.has_comments() {
+            return (receiver, chain.links);
+        }
+        let d = self.docs;
+        let (leading, trailing) = self.placed_comments(&chain.comments);
+        let links = chain.links.iter().enumerate();
+        (
+            d.cat(&[receiver, trailing[0]]),
+            self.collect(links.map(|(i, l)| d.cat(&[leading[i], l, trailing[i + 1]]))),
+        )
+    }
+    fn broken_links(&self, node: N, chain: &Chain<'a>, commented: &'a [DocRef<'a>]) -> DocRef<'a> {
+        let d = self.docs;
+        let indent = self.cfg.indent;
+        let simple_receiver = !chain.has_comments()
+            && matches!(
+                self.kind(chain.receiver),
+                K::REFERENCE_EXPRESSION | K::THIS_EXPRESSION
+            )
+            && !self.has_sibling_chain(node);
+        d.slice(self.collect(commented.iter().enumerate().map(|(i, l)| {
+            let own_line = d.indent(indent, &[hard(), l]);
+            if i == 0 && simple_receiver {
+                let same_line = d.group(&[d.indent(indent, &[soft(), l])]);
+                d.short(self.cfg.cont, same_line, own_line, false)
+            } else {
+                own_line
             }
-            d.slice(p.into_bump_slice())
-        };
-        let tail = match h.brace {
-            None => tail0,
-            Some(b) => d.if_group_broken(b, on_lines(), tail0, Some(tail0)),
-        };
-        let aligned = match h.args {
-            None => tail,
-            Some(a) => d.if_group_broken(a, on_lines(), tail, Some(tail)),
-        };
-        let spans =
-            h.brace.is_some() && receiver_doc.hard && (always || self.body_owner_is_fun(node));
-        let measured = if spans {
-            match self.body_group() {
-                None => empty(),
-                Some(g) => d.if_group_broken(
-                    g,
-                    empty(),
-                    empty(),
-                    Some(d.short_first(SHORT_SIGNATURE, receiver_doc)),
-                ),
-            }
-        } else if always {
-            let p = self.body_params;
-            self.first_line_measured(receiver_doc, p)
-        } else {
-            self.chain_body_measured(node, receiver_doc, measure)
-        };
-        let arg_count = if rk == K::CALL_EXPRESSION {
-            t.values(receiver).count() + t.lambda_args(receiver).count()
+        })))
+    }
+    fn argument_count(&self, n: N) -> usize {
+        if self.kind(n) == K::CALL_EXPRESSION {
+            self.values(n).count() + self.lambda_args(n).count()
         } else {
             0
-        };
-        let fitted = match h.args {
-            Some(a) if arg_count >= 2 => {
-                let wide = d.fits(
-                    d.cat(&[receiver_doc, exact]),
-                    receiver_doc,
-                    d.break_group(receiver_doc, a),
-                );
-                if always {
-                    wide
-                } else {
-                    d.fits_with(
-                        d.cat(&[receiver_doc, measure]),
-                        receiver_doc,
-                        wide,
-                        break_with,
-                        false,
-                    )
-                }
-            }
-            _ => receiver_doc,
-        };
-        Ok((
-            d.cat(&[measured, fitted, aligned]),
-            h.args
-                .or(h.brace.filter(|_| always || break_with.is_some())),
-        ))
+        }
     }
     pub fn placed_comments(&mut self, groups: &[&[N]]) -> (Vec<DocRef<'a>>, Vec<DocRef<'a>>) {
         let (mut leading, mut trailing) = (vec![], vec![]);
@@ -1066,13 +1103,11 @@ impl<'a> Layout<'a> {
         self.measured(None, None, |b| {
             b.comma_list(
                 n,
-                is_expr,
+                CommaList {
+                    id,
+                    ..CommaList::new(K::LBRACKET, K::RBRACKET, is_expr)
+                },
                 |b, i| b.element(i),
-                false,
-                id,
-                (K::LBRACKET, K::RBRACKET),
-                false,
-                None,
             )
         })
     }

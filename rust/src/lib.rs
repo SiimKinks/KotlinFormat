@@ -1,4 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub mod builder;
 pub mod cache;
 pub mod call;
