@@ -182,7 +182,12 @@ impl<'a> Layout<'a> {
         ) else {
             return Err(Unsupported);
         };
-        ensure(open <= close && !c[..open].iter().any(|&x| t.is_cmt(x)))?;
+        ensure(
+            open <= close
+                && !c[..open]
+                    .iter()
+                    .any(|&x| t.is_cmt(x) || t.ends_with_line_comment(x)),
+        )?;
         let inner = &c[open + 1..close];
         let opening = self.opening_comment(inner);
         let rest = &inner[opening.len()..];
@@ -493,7 +498,7 @@ impl<'a> Layout<'a> {
                 return Err(Unsupported);
             }
             if is_keyword(k) || matches!(k, K::LABEL | K::LABEL_QUALIFIER) {
-                p.push(self.txt(c))
+                p.push(self.atom(c)?)
             } else {
                 p.push(space());
                 let x = self.element(c);

@@ -168,6 +168,7 @@ impl<'a> Layout<'a> {
         for &c in comments {
             own |= t.nl_before(c);
             p.push(if own { hard() } else { space() });
+            own |= t.kind(c) == K::EOL_COMMENT;
             let x = self.comment(c);
             p.push(x)
         }
@@ -476,7 +477,8 @@ impl<'a> Layout<'a> {
             cur = t.parent(x)
         }
         annotated
-            || t.prev_sig(last)
+            || std::iter::successors(t.prev_sig(last), |&p| t.prev_sig(p))
+                .find(|&p| !t.is_cmt(p))
                 .is_some_and(|p| is_class_or_object(t.kind(p)) && !t.has(p, K::CLASS_BODY))
     }
     fn is_text_with_spaces(&self, n: N) -> bool {
@@ -699,7 +701,7 @@ impl<'a> Layout<'a> {
                 soft(),
                 d.text(")"),
             ]))
-            .force(force)
+            .force(force || t.ends_with_line_comment(c[1]))
             .id(Some(id)),
         ))
     }

@@ -622,7 +622,8 @@ The rule leaves parentheses alone where removing them could change how the code 
   join: after `val read: Int`, `(get())` would become a getter, and `(data)` before `class Holder` would become a
   modifier.
 - A comment inside the parentheses and outside any nested brackets, so no comment is lost and no code is joined onto
-  the line of a `//` comment.
+  the line of a `//` comment. The braces of an `if` branch with a single expression don't count as brackets here, since
+  layout may be what adds them.
 
 ### `redundantAccessorType`
 
@@ -1225,7 +1226,8 @@ fun long() {}
 ```
 
 Trailing commas follow `trailingCommas`, the same way in every list the formatter lays out: with it, a
-broken list ends with a comma; without it, no list does. A list on one line never has one. The input's trailing
+broken list ends with a comma, unless a `//` comment is part of its last item, as in `fun() {} // comment`; without it,
+no list does. A list on one line never has one. The input's trailing
 commas are ignored, so they never decide whether a list breaks. The tree comparison ignores trailing commas for this
 reason. Lists that are still copied through keep the input's comma until they get a layout.
 
@@ -1329,7 +1331,7 @@ on one line.
 
 A supertype list with comments between its entries always breaks. A comment after a comma stays at the end of that
 line, an inline `/* … */` stays in front of its supertype, and a comment on its own line stays on its own line above
-the supertype it explains.
+the supertype it explains. A comment before a comma leaves the list copied through.
 
 A secondary constructor's `: this(…)` or `: super(…)` call is laid out like a supertype's constructor call: its
 arguments break only as a last resort, after the parameter list, unless they always break, such as more than one
@@ -2452,7 +2454,8 @@ var guarded = 0
 
 The same rules hold inside parameter lists, argument lists, call chains and `&&`, `||` and `?:` expressions:
 
-- An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression.
+- An end-of-line comment stays after its item, comma, link or operator, and breaks the list, chain or expression. A
+  `/* … */` after the last item of a list doesn't break it, even when the line ends there.
 - An own-line comment stays on its own line above the item or link that follows it.
 - An inline `/* … */` stays attached to the item after it and doesn't force a break, also in declaration headers. That
   includes one that starts a line in a broken list, such as `/* only CPU */ onlyBlocking: Boolean`, one that starts
@@ -2714,6 +2717,8 @@ The plugin in `intellij-plugin` adds no formatting of its own: it runs the comma
   expected file must be unchanged by formatting, and it must still format to itself after its whitespace is randomly
   perturbed outside fallbacks and the indentation of lines that start block comments keeping their shape. A
   `<name>.kotlinformat` file next to a fixture sets its options, in the format of a [config file](#config-file).
+  Fixtures with comments inserted at random places must format without an error, to output that formatting leaves
+  unchanged.
 - **Corpus**: the `corpus` example, `cargo run --release --locked --manifest-path rust/Cargo.toml --example corpus --
   <dir>...`, formats every Kotlin file under the given directories, with the default options and again with
   `maxLineLength = 60`, and fails on any error, structure change or non-idempotent output. The narrow pass breaks far

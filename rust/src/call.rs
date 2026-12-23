@@ -376,14 +376,20 @@ impl<'a> Layout<'a> {
                 lines.parts.push(self.comment(c));
                 lines.end()
             } else {
-                lines.parts.push(space());
+                lines
+                    .parts
+                    .push(if lines.line_ended { hard() } else { space() });
                 lines.parts.push(self.comment(c));
-                if k == K::EOL_COMMENT || t.nl_after(c) {
+                let rest = &inner[i + 1..];
+                let more = rest.iter().any(|&x| t.kind(x) != K::COMMA);
+                let separated = i < last_item && t.is(rest.first().copied(), K::COMMA);
+                let ends = t.nl_after(c) || (k == K::DOC_COMMENT && !separated);
+                if k == K::EOL_COMMENT || (more && ends) {
                     lines.end()
                 }
             }
         }
-        if self.cfg.trailing_commas {
+        if self.cfg.trailing_commas && !t.ends_with_line_comment(inner[last_item]) {
             lines.parts.insert(item_end, d.if_break(d.text(",")))
         }
         (d.slice(lines.parts.into_bump_slice()), lines.breaks)
@@ -710,6 +716,7 @@ impl<'a> Layout<'a> {
     pub fn head(&mut self, n: N) -> LayoutResult<Head<'a>> {
         let d = self.docs;
         let t = self.syntax;
+        ensure(!t.ends_with_line_comment(n))?;
         if t.is_paren_logical(n) {
             let (doc, id) = self.parenthesized_logical(n, None)?;
             return Ok(Head {
@@ -985,7 +992,14 @@ impl<'a> Layout<'a> {
         } else {
             &[]
         };
-        for &x in opening {
+        let declaration_comment = bc
+            .iter()
+            .find(|&&x| !is_ws(t.kind(x)))
+            .filter(|&&x| is_decl(t.kind(x)))
+            .and_then(|&x| t.first(x))
+            .filter(|&x| t.kind(x) == K::EOL_COMMENT && !t.starts_line(x));
+        self.claimed.extend(declaration_comment);
+        for &x in opening.iter().chain(declaration_comment.as_slice()) {
             if t.is_cmt(x) {
                 header.push(space());
                 let y = self.comment(x);
@@ -1062,6 +1076,7 @@ impl<'a> Layout<'a> {
         let value_argument = t.parent_kind(n) == Some(K::VALUE_ARGUMENT);
         let force = (action && !value_argument)
             || !opening.is_empty()
+            || declaration_comment.is_some()
             || bc.iter().any(|&x| t.ends_with_line_comment(x))
             || bc
                 .iter()
@@ -1117,7 +1132,7 @@ impl<'a> Layout<'a> {
             let x = match self.kind(c) {
                 k if is_comment(k) => return Err(Unsupported),
                 K::TYPE_REFERENCE => self.type_reference(c),
-                _ => self.txt(c),
+                _ => self.atom(c)?,
             };
             p.push(x)
         }

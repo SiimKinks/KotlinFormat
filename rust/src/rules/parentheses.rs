@@ -72,7 +72,7 @@ pub(super) fn redundant_parentheses(t: Syntax, _: &Config, out: &mut Edits) {
         let Some(c) = t.expr(last) else { continue };
         let commented = |p: N| t.comments_in(p).any(|x| !t.all(c).contains(&x));
         if redundant_paren(t, o, c, commented(o)) {
-            exposed.extend(t.unnested(c, all_brackets));
+            exposed.extend(t.unnested(c, |x| all_brackets(t.kind(x))));
             out.push(edit(
                 t.start(o),
                 t.start(c),
@@ -119,7 +119,9 @@ fn redundant_paren(t: Syntax, o: N, c: N, commented: bool) -> bool {
     let edge = left_edge(t, c);
     if !no_labels(t, &edge)
         || t.is_assignment(c)
-        || t.unnested(c, all_brackets).iter().any(|&x| t.is_cmt(x))
+        || t.unnested(c, |x| all_brackets(t.kind(x)) && !t.branch_brace(x))
+            .iter()
+            .any(|&x| t.is_cmt(x))
         || exposes_type_arguments(t, o, c)
     {
         return false;

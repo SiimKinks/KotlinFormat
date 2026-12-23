@@ -1,5 +1,6 @@
 use kotlinformat::{
     config::Config,
+    failure::Failure,
     format::{Formatted, format, format_with_diagnostics, parse},
     settings::Settings,
     tree::{K, Syntax},
@@ -63,6 +64,50 @@ fn whitespace_in_the_input_does_not_change_the_output() {
                     failures.push(format!("{name} #{attempt}: {result:?} from:\n{source}"));
                     break;
                 }
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} failures\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+#[test]
+fn comments_anywhere_keep_the_output_stable() {
+    let comments = [
+        "/* c */",
+        " /** c */ ",
+        " // c\n",
+        "\n// c\n",
+        "\n/* c */\n",
+    ];
+    let mut bump = bumpalo::Bump::new();
+    let mut failures = vec![];
+    for (name, script, cfg, input, _) in fixtures() {
+        let tree = parse(&input, script).unwrap();
+        let t = Syntax::new(&tree, script);
+        let tokens: Vec<_> = t.all(0).filter(|&n| tree.is_token(n)).collect();
+        let mut random = Random(1 + tokens.len() as u64);
+        for _ in 0..10 {
+            let source: String = tokens
+                .iter()
+                .map(|&n| match random.below(100) {
+                    0 => format!("{}{}", comments[random.below(5)], t.text(n)),
+                    _ => t.text(n).to_string(),
+                })
+                .collect();
+            let output = format(&source, script, &cfg, &mut bump);
+            if matches!(output, Err(Failure::Syntax(_))) {
+                continue;
+            }
+            let again = output
+                .as_ref()
+                .map(|output| format(output, script, &cfg, &mut bump));
+            if !matches!((&output, &again), (Ok(a), Ok(Ok(b))) if a == b) {
+                failures.push(format!("{name}: {output:?} from:\n{source}"));
+                break;
             }
         }
     }

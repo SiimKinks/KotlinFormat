@@ -186,11 +186,12 @@ pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
         if is_ws(k) {
             continue;
         }
-        let cc = if has_comments {
+        let mut cc = if has_comments {
             chain_comments(t, n)
         } else {
             vec![]
         };
+        cc.retain(|c| !pooled.contains(c));
         if !cc.is_empty() {
             let mut ks: Vec<_> = cc.iter().map(|&c| key(t, c)).collect();
             ks.sort_by(|a, b| (a.0 as u16, &a.1).cmp(&(b.0 as u16, &b.1)));

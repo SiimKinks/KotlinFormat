@@ -198,14 +198,18 @@ pub fn format_with_diagnostics(
         } else {
             parse(&text, script).map_err(|m| format!("output does not parse: {m}"))?
         };
-        let moved = |x: &Tree| {
+        let line_starts = |x: &Tree| -> Vec<bool> {
             let t = Syntax::new(x, script);
             t.tree
                 .find_kinds(0, [], [K::DOC_COMMENT])
-                .filter(|&d| !t.starts_line(d))
-                .count()
+                .map(|d| t.starts_line(d))
+                .collect()
         };
-        if again || (kdoc && moved(&out) < moved(&cur)) {
+        let moved_to_line_start = || {
+            let (before, after) = (line_starts(&cur), line_starts(&out));
+            before.iter().zip(after).any(|(&b, a)| a && !b)
+        };
+        if again || (kdoc && moved_to_line_start()) {
             cur = out;
             continue;
         }

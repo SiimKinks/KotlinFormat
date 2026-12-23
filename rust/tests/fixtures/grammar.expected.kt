@@ -28,8 +28,7 @@ val leadingFunction = register(
   2
 )
 
-val localAfterComment = run {
-  // explains the function
+val localAfterComment = run { // explains the function
   fun local() {}
   local()
 }

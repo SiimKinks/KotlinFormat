@@ -302,6 +302,8 @@ impl<'a> Layout<'a> {
             };
             docs.push(doc)
         }
+        let spans_lines =
+            |i: usize| docs[i].hard || (i > 0 && items[i].1 < 2 && self.is_cmt(items[i - 1].0));
         let mut parts: Parts<'a> = ArenaVec::with_capacity_in(items.len() * 2 + 1, self.docs.0);
         let mut line_start: Option<usize> = None;
         let mut ends_with_comment = false;
@@ -323,13 +325,9 @@ impl<'a> Layout<'a> {
                         || (i..items.len())
                             .find(|&j| !self.is_cmt(items[j].0))
                             .is_some_and(|j| {
-                                self.needs_blank(
-                                    items[s].0,
-                                    docs[s],
-                                    items[j].0,
-                                    docs[j],
-                                    multiline_props,
-                                )
+                                let multiline =
+                                    multiline_props && (spans_lines(s) || spans_lines(j));
+                                self.needs_blank(items[s].0, items[j].0, multiline)
                             });
                     parts.push(if blank_line { blank() } else { hard() });
                 }
@@ -340,20 +338,13 @@ impl<'a> Layout<'a> {
         }
         Ok(parts)
     }
-    fn needs_blank(
-        &self,
-        p: N,
-        pd: DocRef<'a>,
-        n: N,
-        nd: DocRef<'a>,
-        multiline_props: bool,
-    ) -> bool {
+    fn needs_blank(&self, p: N, n: N, multiline: bool) -> bool {
         let (pk, nk) = (self.kind(p), self.kind(n));
         if !is_decl(pk) || !is_decl(nk) || (pk == K::ENUM_ENTRY && nk == K::ENUM_ENTRY) {
             return false;
         }
         let groupable = |k| matches!(k, K::PROPERTY | K::DESTRUCTURING_DECLARATION | K::TYPEALIAS);
-        !(groupable(pk) && groupable(nk)) || (multiline_props && (pd.hard || nd.hard))
+        !(groupable(pk) && groupable(nk)) || multiline
     }
     pub fn measured<V>(
         &mut self,

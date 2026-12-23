@@ -67,8 +67,9 @@ impl<'a> Layout<'a> {
     }
     pub fn verbatim(&mut self, n: N) -> DocRef<'a> {
         let d = self.docs;
-        let start = self.start(n);
-        let text = self.syntax.text(n).trim_end_matches(ws_char);
+        let claimed = self.first(n).filter(|c| self.claimed.contains(c));
+        let start = self.start(claimed.and_then(|c| self.next_sig(c)).unwrap_or(n));
+        let text = self.syntax.src[start..self.end(n)].trim_end_matches(ws_char);
         let range = if has_nl(text) {
             self.range_from_line_break(start, start + text.len())
         } else {

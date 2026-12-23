@@ -43,9 +43,7 @@ pub(super) fn accessor_type(t: Syntax, _: &Config, out: &mut Edits) {
             continue;
         };
         let (s, z) = (t.end(b), t.end(ty));
-        if t.comments_in(a)
-            .any(|c| overlaps(s, z, t.start(c), t.end(c)))
-        {
+        if t.comments_in(a).any(|c| (s..z).contains(&t.start(c))) {
             continue;
         }
         let ok = if setter {

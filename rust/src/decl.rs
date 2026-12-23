@@ -59,14 +59,21 @@ impl<'a> Layout<'a> {
         let mods = core.iter().position(|&c| t.kind(c) == K::MODIFIER_LIST);
         let ends_ann = mods
             .and_then(|m| t.sig(core[m]).filter(|&c| !t.is_cmt(c)).last())
-            .is_some_and(|c| matches!(t.kind(c), K::ANNOTATION_ENTRY | K::ANNOTATION));
+            .is_some_and(|c| {
+                matches!(
+                    t.kind(c),
+                    K::ANNOTATION_ENTRY | K::ANNOTATION | K::CONTEXT_PARAMETER_LIST
+                )
+            });
         let after: &'a [N] = match mods {
             Some(m) if own_line => {
                 let r = &core[m + 1..];
-                &r[..r
-                    .iter()
-                    .take_while(|&&c| t.is_cmt(c) && (ends_ann || !t.inline_comment(c)))
-                    .count()]
+                let r = &r[..r.iter().take_while(|&&c| t.is_cmt(c)).count()];
+                if ends_ann || r.iter().any(|&c| !t.inline_comment(c)) {
+                    r
+                } else {
+                    &[]
+                }
             }
             _ => &[],
         };
@@ -118,10 +125,15 @@ impl<'a> Layout<'a> {
             return Ok(d.slice(h.parts.into_bump_slice()));
         }
         let mut p = self.vec();
-        for &c in leading {
+        for (i, &c) in leading.iter().enumerate() {
+            if self.claimed.contains(&c) {
+                continue;
+            }
             let x = self.comment(c);
             p.push(x);
-            p.push(if t.leads_item(c) && !own_line {
+            let same_line = t.kind(c) == K::BLOCK_COMMENT
+                && leading.get(i + 1).is_some_and(|&next| !t.nl_before(next));
+            p.push(if same_line || t.leads_item(c) && !own_line {
                 space()
             } else {
                 hard()
@@ -282,8 +294,8 @@ impl<'a> Layout<'a> {
             .and_then(|f| self.group_of(t.param_list(f)));
         h.word(
             match params {
-                Some(g) => d.if_group_broken(g, x, d.flat(x), None),
-                None => x,
+                Some(g) if !x.hard => d.if_group_broken(g, x, d.flat(x), None),
+                _ => x,
             },
             e,
         )
@@ -335,10 +347,10 @@ impl<'a> Layout<'a> {
             && t.is_cmt(p)
             && t.follows_equals(n)
         {
-            if t.inline_comment(p) {
-                return h.attach(self.initializer(n), e);
-            }
             let x = self.measured(None, None, |b| b.element(n));
+            if t.inline_comment(p) && !self.starts_with_annotation(n) {
+                return h.word(x, e);
+            }
             return h.line(self.docs.indent(self.cfg.cont, &[hard(), x]), e);
         }
         ensure(t.is(previous, K::EQ))?;
@@ -581,12 +593,15 @@ impl<'a> Layout<'a> {
             Ok(d.slice(p.into_bump_slice()))
         })
     }
+    fn starts_with_annotation(&self, n: N) -> bool {
+        let first = self.leftmost(n);
+        self.kind(first) == K::ANNOTATED_EXPRESSION && self.starts_initializer(first)
+    }
     pub fn initializer(&mut self, n: N) -> DocRef<'a> {
         let d = self.docs;
         let t = self.syntax;
         let cont = self.cfg.cont;
-        let first = t.leftmost(n);
-        if t.kind(first) == K::ANNOTATED_EXPRESSION && t.starts_initializer(first) {
+        if self.starts_with_annotation(n) || t.first(n).is_some_and(|c| t.is_cmt(c)) {
             let x = self.measured(None, None, |b| b.element(n));
             return d.indent(cont, &[hard(), x]);
         }
@@ -740,6 +755,9 @@ impl<'a> Layout<'a> {
                 .all(|(i, &c)| (i % 2 == 0) == entry(c))
             && comments[0].is_empty()
             && sig.last() == entries.last()
+            && !sig
+                .windows(2)
+                .any(|w| t.is_cmt(w[0]) && t.kind(w[1]) == K::COMMA)
             && !entries.iter().any(|&e| t.ends_with_line_comment(e));
         if !supported || (literal && commented) {
             let v = self.verbatim(n);
@@ -940,7 +958,7 @@ impl<'a> Layout<'a> {
         let mut p = self.vec();
         p.push(d.text("("));
         for (i, e) in t.of(n, K::DESTRUCTURING_DECLARATION_ENTRY).enumerate() {
-            ensure(t.modifiers(e).is_none())?;
+            ensure(t.modifiers(e).is_none() && !t.sig(e).any(|c| t.is_cmt(c)))?;
             if i > 0 {
                 p.push(d.text(", "))
             }
@@ -998,7 +1016,10 @@ impl<'a> Layout<'a> {
                     K::TYPE_REFERENCE => self.type_reference(c),
                     K::CONSTRUCTOR_CALLEE => {
                         let callee = self.constructor_callee(c)?;
-                        if t.kind(n) == K::SUPER_TYPE_CALL_ENTRY && t.values(n).next().is_some() {
+                        if t.kind(n) == K::SUPER_TYPE_CALL_ENTRY
+                            && t.values(n).next().is_some()
+                            && !callee.hard
+                        {
                             let f = d.flat(callee);
                             d.fits(d.cat(&[f, d.text("(")]), f, callee)
                         } else {

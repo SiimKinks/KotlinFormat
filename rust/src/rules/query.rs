@@ -153,7 +153,7 @@ impl<'a> Syntax<'a> {
             .is_some_and(|p| is_body_container(self.kind(p)) && self.parent_kind(p) == Some(K::IF))
             && self.single(b).is_some()
     }
-    pub(super) fn unnested(self, n: N, brackets: fn(K) -> bool) -> Vec<N> {
+    pub(super) fn unnested(self, n: N, brackets: impl Fn(N) -> bool) -> Vec<N> {
         let (mut out, mut depth, mut i, end) = (vec![], 0, n, self.tree.subtree_end(n));
         while i < end {
             let k = self.kind(i);
@@ -162,7 +162,7 @@ impl<'a> Syntax<'a> {
                 continue;
             }
             if self.tree.is_token(i) {
-                if brackets(k) {
+                if brackets(i) {
                     if matches!(k, K::LPAR | K::LBRACKET | K::LBRACE) {
                         depth += 1
                     } else {
@@ -180,7 +180,7 @@ impl<'a> Syntax<'a> {
         out
     }
     pub(super) fn breaks_to_spaces(self, n: N, brackets: fn(K) -> bool) -> Vec<Edit> {
-        self.unnested(n, brackets)
+        self.unnested(n, |x| brackets(self.kind(x)))
             .into_iter()
             .filter(|&x| is_ws(self.kind(x)) && has_nl(self.text(x)))
             .map(|x| edit(self.start(x), self.end(x), " "))
