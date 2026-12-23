@@ -91,23 +91,15 @@ impl std::fmt::Display for Failure {
 }
 pub type Rule<'r> = (&'r str, &'r dyn Fn(T, &mut Vec<Edit>));
 pub fn rewrite(source: &str, script: bool, cfg: &Config) -> Result<Rc<Tree>, Failure> {
-    let types = |t: T, edits: &mut Vec<Edit>| {
-        remove_types(t, edits, cfg.explicit_api, cfg.inference);
-    };
-    let mut rules: Vec<Rule> = RULES
+    let enabled: Vec<_> = RULES
         .iter()
-        .map(|(id, rule)| -> Rule {
-            if *id == "redundantType" {
-                (id, &types)
-            } else {
-                (id, rule)
-            }
-        })
+        .filter(|(id, _)| !cfg.disabled.iter().any(|x| x == id))
+        .map(|&(id, rule)| (id, move |t: T, edits: &mut Vec<Edit>| rule(t, cfg, edits)))
         .collect();
-    if !cfg.explicit_api {
-        rules.push(("redundantPublic", &redundant_public))
-    }
-    rules.retain(|(id, _)| !cfg.disabled.iter().any(|x| x == id));
+    let rules: Vec<Rule> = enabled
+        .iter()
+        .map(|(id, rule)| -> Rule { (id, rule) })
+        .collect();
     run_rules(source, script, &rules, 10)
 }
 pub fn run_rules(

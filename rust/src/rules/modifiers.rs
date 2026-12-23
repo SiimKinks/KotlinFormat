@@ -1,5 +1,5 @@
 use super::accessors::{accessor_removable, bodyless};
-use super::{Edit, Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 
 const ORDER: [&str; 28] = [
@@ -32,7 +32,7 @@ const ORDER: [&str; 28] = [
     "data",
     "error",
 ];
-pub(super) fn modifier_order(t: T, out: &mut Out) {
+pub(super) fn modifier_order(t: T, _: &Config, out: &mut Out) {
     for l in t.scan([K::MODIFIER_LIST]) {
         let kw: Vec<(N, Option<usize>)> = t
             .kids(l)
@@ -55,8 +55,11 @@ pub(super) fn modifier_order(t: T, out: &mut Out) {
         }
     }
 }
-pub fn redundant_public(t: T, out: &mut Vec<Edit>) {
+pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
     use K::*;
+    if cfg.explicit_api {
+        return;
+    }
     let nonpublic = |x| {
         [PRIVATE_KEYWORD, PROTECTED_KEYWORD, INTERNAL_KEYWORD]
             .into_iter()

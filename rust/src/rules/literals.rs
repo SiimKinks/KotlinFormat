@@ -1,8 +1,8 @@
 use super::query::word_sep;
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 
-pub(super) fn template_braces(t: T, out: &mut Out) {
+pub(super) fn template_braces(t: T, _: &Config, out: &mut Out) {
     for x in t.scan([K::LONG_STRING_TEMPLATE_ENTRY]) {
         let Some(y) = t.expr(x) else { continue };
         let simple = (t.kind(y) == K::REFERENCE_EXPRESSION && !t.text(y).contains('`'))
@@ -18,7 +18,7 @@ pub(super) fn template_braces(t: T, out: &mut Out) {
         ));
     }
 }
-pub(super) fn number_case(t: T, out: &mut Out) {
+pub(super) fn number_case(t: T, _: &Config, out: &mut Out) {
     for n in
         t.t.find_kinds(0, [], [K::INTEGER_LITERAL, K::FLOAT_LITERAL])
     {

@@ -1,4 +1,5 @@
 use kotlinformat::{
+    builder::Config,
     format::{Failure, Rule, parse, run_rules},
     rules::{Edit, RULES, apply},
     tree::{K, T},
@@ -34,6 +35,7 @@ fn semicolons(source: &str, script: bool) -> String {
             src: source,
             script,
         },
+        &Config::default(),
         &mut edits,
     );
     apply(source, &mut edits)

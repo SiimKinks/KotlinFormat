@@ -11,15 +11,14 @@ mod query;
 mod semicolons;
 mod types;
 
-use crate::tree::T;
+use crate::{builder::Config, tree::T};
 use accessors::{accessor_type, redundant_accessor};
 use braces::{else_braces, loop_braces, when_braces};
 use classes::{constructor_keyword, empty_class_body, empty_primary_constructor};
 use functions::{expression_body, redundant_return, redundant_unit};
 use imports::{sort_imports, unused_imports};
 use literals::{number_case, template_braces};
-use modifiers::modifier_order;
-pub use modifiers::redundant_public;
+use modifiers::{modifier_order, redundant_public};
 use operators::{negated_operators, null_comparison};
 use parentheses::{
     clarifying_parentheses, empty_annotation_parentheses, empty_call_parentheses,
@@ -27,7 +26,6 @@ use parentheses::{
 };
 pub use query::unlabeled;
 use semicolons::semicolons;
-pub use types::remove_types;
 use types::{any_bound, redundant_type};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -68,8 +66,8 @@ pub fn apply(text: &str, edits: &mut Out) -> String {
     s
 }
 
-pub type RuleFn = fn(T, &mut Out);
-pub const RULES: [(&str, RuleFn); 25] = [
+pub type RuleFn = fn(T, &Config, &mut Out);
+pub const RULES: [(&str, RuleFn); 26] = [
     ("redundantSemicolons", semicolons),
     ("expressionBody", expression_body),
     ("redundantType", redundant_type),
@@ -95,4 +93,5 @@ pub const RULES: [(&str, RuleFn); 25] = [
     ("redundantAnyBound", any_bound),
     ("emptyAnnotationParentheses", empty_annotation_parentheses),
     ("numberLiteralCase", number_case),
+    ("redundantPublic", redundant_public),
 ];

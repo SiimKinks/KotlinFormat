@@ -28,7 +28,7 @@ impl Default for Settings {
     }
 }
 fn rule_ids() -> impl Iterator<Item = &'static str> {
-    RULES.iter().map(|&(id, _)| id).chain(["redundantPublic"])
+    RULES.iter().map(|&(id, _)| id)
 }
 impl Settings {
     pub fn read(path: &Path) -> Result<Self, String> {

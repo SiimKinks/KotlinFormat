@@ -1,9 +1,9 @@
 use super::query::{before_companion_block, starts_lambda, word_sep};
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 use std::collections::HashSet;
 
-pub(super) fn semicolons(t: T, out: &mut Out) {
+pub(super) fn semicolons(t: T, _: &Config, out: &mut Out) {
     let semis: Vec<N> =
         t.t.find_kinds(0, [], [K::SEMICOLON])
             .filter(|&s| removable_semicolon(t, s))

@@ -1,8 +1,8 @@
 use super::query::{is_body_container, is_value_of, just_braces, no_labels, word_sep};
-use super::{Edit, Out, e};
+use super::{Config, Edit, Out, e};
 use crate::tree::*;
 
-pub(super) fn negated_operators(t: T, out: &mut Out) {
+pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
     let mut breaks: Vec<Edit> = vec![];
     for p in t.scan([K::PREFIX_EXPRESSION]) {
         if t.op_token(p) != K::EXCL {
@@ -91,7 +91,7 @@ fn negation_position(t: T, n: N) -> bool {
         _ => is_value_of(t, p, n),
     }
 }
-pub(super) fn null_comparison(t: T, out: &mut Out) {
+pub(super) fn null_comparison(t: T, _: &Config, out: &mut Out) {
     for c in t.scan([K::BINARY_EXPRESSION]) {
         if !t.is(t.left(c), K::NULL)
             || !matches!(

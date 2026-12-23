@@ -1,7 +1,7 @@
 use super::query::{
     before_lambda, is_body_container, is_value_of, starts_lambda, unlabeled, with_body, word_sep,
 };
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 
 fn when_is_statement(t: T, w: N) -> bool {
@@ -15,7 +15,7 @@ fn when_is_statement(t: T, w: N) -> bool {
         || ok == K::CLASS_INITIALIZER
         || (is_body_container(ok) && t.pk(o).is_some_and(is_loop))
 }
-pub(super) fn when_braces(t: T, out: &mut Out) {
+pub(super) fn when_braces(t: T, _: &Config, out: &mut Out) {
     for w in t.scan([K::WHEN_ENTRY]) {
         let Some(b) = t.expr(w).filter(|&b| t.kind(b) == K::BLOCK) else {
             continue;
@@ -51,7 +51,7 @@ pub(super) fn when_braces(t: T, out: &mut Out) {
         }
     }
 }
-pub(super) fn loop_braces(t: T, out: &mut Out) {
+pub(super) fn loop_braces(t: T, _: &Config, out: &mut Out) {
     let needs = |l: N| {
         t.find(l, K::BODY).is_some_and(|c| {
             t.expr(c)
@@ -146,7 +146,7 @@ fn implicit_result(t: T, n: N) -> bool {
         _ => false,
     }
 }
-pub(super) fn else_braces(t: T, out: &mut Out) {
+pub(super) fn else_braces(t: T, _: &Config, out: &mut Out) {
     for o in t.scan([K::IF]) {
         let Some(b) = t.expr_under(o, K::ELSE).filter(|&b| t.kind(b) == K::BLOCK) else {
             continue;

@@ -1,9 +1,9 @@
 use super::query::{all_brackets, is_value_of, no_labels, soft_keyword, unlabeled, word_sep};
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 use std::collections::HashSet;
 
-pub(super) fn clarifying_parentheses(t: T, out: &mut Out) {
+pub(super) fn clarifying_parentheses(t: T, _: &Config, out: &mut Out) {
     for b in t.scan([K::BINARY_EXPRESSION]) {
         if t.op_token(b) != K::OROR {
             continue;
@@ -16,7 +16,7 @@ pub(super) fn clarifying_parentheses(t: T, out: &mut Out) {
         }
     }
 }
-pub(super) fn empty_call_parentheses(t: T, out: &mut Out) {
+pub(super) fn empty_call_parentheses(t: T, _: &Config, out: &mut Out) {
     for c in t.scan([K::CALL_EXPRESSION]) {
         let Some(l) = t.lambda_args(c).next() else {
             continue;
@@ -56,7 +56,7 @@ fn right_edge(t: T, n: N) -> Vec<N> {
     })
     .collect()
 }
-pub(super) fn redundant_parentheses(t: T, out: &mut Out) {
+pub(super) fn redundant_parentheses(t: T, _: &Config, out: &mut Out) {
     let mut exposed: HashSet<N> = HashSet::new();
     for o in t.scan([K::PARENTHESIZED]) {
         if t.pk(o) == Some(K::PARENTHESIZED)
@@ -270,7 +270,7 @@ fn open_result(t: T, n: Option<N>) -> bool {
         _ => false,
     }
 }
-pub(super) fn empty_annotation_parentheses(t: T, out: &mut Out) {
+pub(super) fn empty_annotation_parentheses(t: T, _: &Config, out: &mut Out) {
     for a in t.scan([K::ANNOTATION_ENTRY]) {
         let (Some(l), Some(c)) = (t.arg_list(a), t.find(a, K::CONSTRUCTOR_CALLEE)) else {
             continue;

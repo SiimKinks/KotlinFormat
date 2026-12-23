@@ -1,5 +1,5 @@
 use super::query::overlaps;
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::{call::collapse, tree::*};
 
 fn same_type(t: T, a: Option<N>, b: Option<N>) -> bool {
@@ -23,7 +23,7 @@ fn redundant_parameter_type(t: T, a: N) -> bool {
     };
     same_type(t, Some(ty), pt) || (!ann(ty) && !pt.is_some_and(ann))
 }
-pub(super) fn accessor_type(t: T, out: &mut Out) {
+pub(super) fn accessor_type(t: T, _: &Config, out: &mut Out) {
     for a in t.scan([K::PROPERTY_ACCESSOR]) {
         let setter = t.has(a, K::SET_KEYWORD);
         let p = t.parent(a).unwrap();
@@ -93,7 +93,7 @@ fn restates_default(t: T, a: N) -> bool {
                     .is_some_and(|r| t.kind(r) == K::REFERENCE_EXPRESSION && t.ref_name(r) == n)
         })
 }
-pub(super) fn redundant_accessor(t: T, out: &mut Out) {
+pub(super) fn redundant_accessor(t: T, _: &Config, out: &mut Out) {
     for p in t.scan([K::PROPERTY]) {
         if !t.has(p, K::PROPERTY_ACCESSOR) {
             continue;

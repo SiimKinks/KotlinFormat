@@ -1,8 +1,8 @@
 use super::query::before_lambda;
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 
-pub(super) fn expression_body(t: T, out: &mut Out) {
+pub(super) fn expression_body(t: T, _: &Config, out: &mut Out) {
     for d in t.scan([K::FUN, K::PROPERTY_ACCESSOR]) {
         let typed = if t.kind(d) == K::FUN {
             t.type_after_colon(d).is_some()
@@ -33,7 +33,7 @@ pub(super) fn expression_body(t: T, out: &mut Out) {
         out.push(e(t.end(x), t.end(b), ""));
     }
 }
-pub(super) fn redundant_unit(t: T, out: &mut Out) {
+pub(super) fn redundant_unit(t: T, _: &Config, out: &mut Out) {
     for f in t.scan([K::FUN]) {
         let (Some(ty), Some(ps), Some(b)) =
             (t.type_after_colon(f), t.param_list(f), t.body_block(f))
@@ -70,7 +70,7 @@ fn label_name<'a>(t: T<'a>, n: N) -> Option<&'a str> {
     let l = t.child(t.child(n, is_container)?, is_simple_name)?;
     Some(unquote(t.text(t.find(l, K::IDENTIFIER).unwrap_or(l))))
 }
-pub(super) fn redundant_return(t: T, out: &mut Out) {
+pub(super) fn redundant_return(t: T, _: &Config, out: &mut Out) {
     for d in t.scan([K::FUN, K::SECONDARY_CONSTRUCTOR, K::PROPERTY_ACCESSOR]) {
         let Some(b) = t.body_block(d) else { continue };
         let Some(r) = t

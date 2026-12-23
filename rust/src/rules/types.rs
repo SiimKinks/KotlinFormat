@@ -1,4 +1,4 @@
-use super::{Edit, Out, e};
+use super::{Config, Edit, Out, e};
 use crate::builder::Inference;
 use crate::{call::collapse, tree::*};
 use std::collections::HashSet;
@@ -70,10 +70,7 @@ fn literal_type(t: T, x: N) -> Option<&'static str> {
         _ => None,
     }
 }
-pub(super) fn redundant_type(t: T, out: &mut Out) {
-    remove_types(t, out, true, Inference::NamedCalls)
-}
-pub fn remove_types(t: T, out: &mut Out, explicit: bool, inference: Inference) {
+pub(super) fn redundant_type(t: T, cfg: &Config, out: &mut Out) {
     let mut shadowed: Option<Option<HashSet<&str>>> = None;
     for d in t.scan([K::FUN, K::PROPERTY]) {
         let Some(ty) = t.type_after_colon(d) else {
@@ -103,7 +100,7 @@ pub fn remove_types(t: T, out: &mut Out, explicit: bool, inference: Inference) {
         } else {
             t.property_local(d)
         };
-        if explicit
+        if cfg.explicit_api
             && !local
             && !t.has_modifier(d, K::PRIVATE_KEYWORD)
             && !t.has_modifier(d, K::INTERNAL_KEYWORD)
@@ -117,10 +114,10 @@ pub fn remove_types(t: T, out: &mut Out, explicit: bool, inference: Inference) {
             out.push(remove);
             continue;
         }
-        if inference == Inference::Literals {
+        if cfg.inference == Inference::Literals {
             continue;
         }
-        let trust = inference == Inference::Expressions && !t.has(d, K::VAR_KEYWORD);
+        let trust = cfg.inference == Inference::Expressions && !t.has(d, K::VAR_KEYWORD);
         let before = out.len();
         named_call(t, ty, x, &mut shadowed, remove.clone(), out, trust);
         if out.len() == before
@@ -273,7 +270,7 @@ fn shadowed_names<'a>(t: T<'a>) -> Option<HashSet<&'a str>> {
     }
     Some(s)
 }
-pub(super) fn any_bound(t: T, out: &mut Out) {
+pub(super) fn any_bound(t: T, _: &Config, out: &mut Out) {
     for l in t.scan([K::TYPE_PARAMETER_LIST]) {
         let owner = t.parent(l).unwrap();
         let list = t.find(owner, K::TYPE_CONSTRAINT_LIST);

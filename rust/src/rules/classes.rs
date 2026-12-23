@@ -1,8 +1,8 @@
 use super::query::{before_companion_block, before_lambda, modifier_text};
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 
-pub(super) fn empty_class_body(t: T, out: &mut Out) {
+pub(super) fn empty_class_body(t: T, _: &Config, out: &mut Out) {
     for b in t.scan([K::CLASS_BODY]) {
         if t.parent(b).is_some_and(|o| {
             t.kind(o) == K::COMPANION_BLOCK
@@ -35,7 +35,7 @@ fn constructor_start(t: T, c: N) -> Option<usize> {
         _ => t.start(c),
     })
 }
-pub(super) fn constructor_keyword(t: T, out: &mut Out) {
+pub(super) fn constructor_keyword(t: T, _: &Config, out: &mut Out) {
     for c in t.scan([K::PRIMARY_CONSTRUCTOR]) {
         let Some(p) = t.param_list(c) else { continue };
         if !t.has(c, K::CONSTRUCTOR_KEYWORD)
@@ -49,7 +49,7 @@ pub(super) fn constructor_keyword(t: T, out: &mut Out) {
         }
     }
 }
-pub(super) fn empty_primary_constructor(t: T, out: &mut Out) {
+pub(super) fn empty_primary_constructor(t: T, _: &Config, out: &mut Out) {
     for c in t.scan([K::PRIMARY_CONSTRUCTOR]) {
         let k = t.parent(c).unwrap();
         if !is_class(t.kind(k)) {

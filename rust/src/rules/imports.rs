@@ -1,8 +1,8 @@
-use super::{Out, e};
+use super::{Config, Out, e};
 use crate::tree::*;
 use std::collections::HashSet;
 
-pub(super) fn sort_imports(t: T, out: &mut Out) {
+pub(super) fn sort_imports(t: T, _: &Config, out: &mut Out) {
     let Some(l) = t.import_list() else { return };
     let imports: Vec<N> = t.of(l, K::IMPORT_DIRECTIVE).collect();
     if imports.is_empty() || t.any_comment(l) {
@@ -94,7 +94,7 @@ fn implicit_name(s: &str) -> bool {
         .strip_prefix("component")
         .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
-pub(super) fn unused_imports(t: T, out: &mut Out) {
+pub(super) fn unused_imports(t: T, _: &Config, out: &mut Out) {
     let Some(l) = t.import_list() else { return };
     let imports: Vec<N> = t.of(l, K::IMPORT_DIRECTIVE).collect();
     if imports.is_empty() || t.any_comment(l) {
