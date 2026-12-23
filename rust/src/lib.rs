@@ -17,6 +17,7 @@ mod parser;
 pub mod printer;
 pub mod rules;
 pub mod settings;
+mod shapes;
 pub mod strings;
 mod syntax;
 pub mod text;

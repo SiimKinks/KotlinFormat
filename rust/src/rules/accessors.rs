@@ -195,7 +195,6 @@ pub(super) fn accessor_removable(t: T, p: N, a: N, acc: &[N], whole: bool) -> bo
             })
             || m(a, K::INLINE_KEYWORD)
             || m(a, K::EXTERNAL_KEYWORD)
-            || t.has(a, K::CONTRACT_EFFECT_LIST)
         {
             return false;
         }
