@@ -407,10 +407,12 @@ impl<'a> Layout<'a> {
         let (leading, trailing) = self.placed_comments(&before);
         let mut docs = vec![];
         let mut joins = false;
+        let mut starts_with_name = t.kind(calls.first) == K::REFERENCE_EXPRESSION;
         for o in std::iter::once(calls.first).chain(calls.rest.iter().map(|c| c.node)) {
             let split = (o == calls.first)
                 .then(|| self.split_first_call(o))
                 .flatten();
+            starts_with_name |= split.is_some();
             let x = split.unwrap_or_else(|| self.element(o));
             docs.push(x);
             joins |= x.hard
@@ -436,15 +438,59 @@ impl<'a> Layout<'a> {
             self.cfg.cont,
             &[docs[0], trailing[0], d.slice(p.into_bump_slice())],
         );
+        let in_own_parentheses = t
+            .parent(n)
+            .filter(|&p| t.kind(p) == K::PARENTHESIZED)
+            .is_some_and(|p| !t.parent(p).is_some_and(|x| self.is_operator(x)));
+        let has_clause = calls
+            .rest
+            .iter()
+            .any(|c| t.kind(c.node) == K::PARENTHESIZED);
+        let is_query = starts_with_name
+            && (has_clause || in_own_parentheses)
+            && !self.is_in_condition_or_template(n);
         Ok(Some(InfixLinks {
             doc,
-            always: doc.width_or_max() > SHORT_SIGNATURE
+            always: is_query
+                || doc.width_or_max() > SHORT_SIGNATURE
                 || calls
                     .rest
                     .iter()
                     .flat_map(|c| c.before)
                     .any(|&c| !t.inline_comment(c)),
         }))
+    }
+    fn is_operator(&self, n: N) -> bool {
+        self.is_operator_expression(n) || self.kind(n) == K::POSTFIX_EXPRESSION
+    }
+    fn is_in_condition_or_template(&self, n: N) -> bool {
+        let t = self.syntax;
+        if t.ancestors(n)
+            .any(|a| t.kind(a) == K::LONG_STRING_TEMPLATE_ENTRY)
+        {
+            return true;
+        }
+        let (mut c, mut p) = (n, t.parent(n));
+        while let Some(x) = p.filter(|&x| {
+            self.is_operator(x)
+                || matches!(
+                    t.kind(x),
+                    K::PARENTHESIZED | K::ARRAY_ACCESS_EXPRESSION | K::CALL_EXPRESSION
+                )
+                || (is_qualified(t.kind(x)) && t.receiver(x) == c)
+        }) {
+            c = x;
+            p = t.parent(x)
+        }
+        p.is_some_and(|x| match t.kind(x) {
+            K::CONDITION
+            | K::LOOP_RANGE
+            | K::WHEN_CONDITION_EXPRESSION
+            | K::WHEN_CONDITION_IN_RANGE
+            | K::WHEN_ENTRY_GUARD => true,
+            K::WHEN => t.expr(x) == Some(c),
+            _ => false,
+        })
     }
     fn split_first_call(&mut self, n: N) -> Option<DocRef<'a>> {
         let t = self.syntax;
@@ -480,6 +526,8 @@ impl<'a> Layout<'a> {
                 | K::CLASS_BODY
                 | K::FUNCTION_LITERAL
                 | K::WHEN_ENTRY
+                | K::THEN
+                | K::ELSE
                 | K::LONG_STRING_TEMPLATE_ENTRY => Some(false),
                 _ => None,
             })

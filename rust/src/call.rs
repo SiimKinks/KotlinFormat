@@ -1144,7 +1144,7 @@ impl<'a> Layout<'a> {
         }
         Ok(self.docs.slice(p.into_bump_slice()))
     }
-    fn is_operator_expression(&self, n: N) -> bool {
+    pub fn is_operator_expression(&self, n: N) -> bool {
         match self.kind(n) {
             K::BINARY_EXPRESSION => !is_assign_op(self.op_token(n)),
             K::PREFIX_EXPRESSION | K::IS_EXPRESSION | K::BINARY_WITH_TYPE => true,

@@ -2035,6 +2035,18 @@ Two or more infix function calls in a row are a chain, like the calls of a query
 Otherwise every call starts its own line with the function's name, at the continuation indent under the first operand,
 so the names read down like clauses. A chain with an operand that always spans lines breaks as well.
 
+A chain that starts with a plain name, alone or with a call that has arguments as in `SELECT.COLUMN(…)`, always breaks,
+however short it is, when
+
+- it has a clause in parentheses, an operand after an infix call as in `WHERE (…)` or `SET (…)`. Such a clause is the
+  part worth reading. This includes subqueries.
+- it is written in parentheses itself, as in `(SELECT COLUMN BOOK.ID FROM BOOK).compile()`. Parentheses that are an
+  operand of another operator only group it, so `(id BETWEEN first AND last) to "between"` stays on one line.
+
+`SELECT FROM BOOK ORDER_BY BOOK.ID.ASC()` is neither, so it stays on one line until parentheses are written around it.
+Chains in an `if`, `while` or `when` condition, in the range of a `for` loop or in a string template follow only the
+width.
+
 When a broken chain starts with a call that has arguments on a plain name, such as `SELECT.COLUMNS(…)`, the call also
 starts its own line, level with the infix calls, since it is one more clause. A call without arguments stays on its
 name, as in `header.toInt()` above `or first.toInt()`, and one with a comment next to its `.` keeps the layout of a
@@ -2047,7 +2059,13 @@ Parentheses already in the input stay, and open the same way when the chain brea
 allow the line breaks.
 
 ```kotlin
-fun find(id: Long) = SELECT FROM TODO_LIST WHERE (TODO_LIST.ID IS id)
+val books = SELECT FROM BOOK ORDER_BY BOOK.ID.ASC()
+
+fun find(id: Long) = (
+  SELECT
+      FROM TODO_LIST
+      WHERE (TODO_LIST.ID IS id)
+)
 
 fun itemsFor(listId: Long) = (
   SELECT

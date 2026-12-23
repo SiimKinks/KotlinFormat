@@ -7,7 +7,11 @@ fun itemsFor(listId: Long) = (
       ORDER_BY arrayOf(TODO_ITEM.COMPLETED.ASC(), TODO_ITEM.TITLE.ASC())
 )
 
-fun find(id: Long) = SELECT FROM TODO_LIST WHERE (TODO_LIST.ID IS id)
+fun find(id: Long) = (
+  SELECT
+      FROM TODO_LIST
+      WHERE (TODO_LIST.ID IS id)
+)
 
 val authors: List<Author> = (
   SELECT
@@ -32,7 +36,12 @@ fun queries() {
         )
   )
   val short = SELECT COLUMN BOOK.ID FROM BOOK
-  val shortReceiver = (SELECT COLUMN BOOK.ID FROM BOOK).compile()
+  val shortReceiver = (
+    SELECT
+        COLUMN BOOK.ID
+        FROM BOOK
+  )
+  .compile()
   val packed = (
     ((bytes[0].toInt() and 0xFF) shl 24)
         or ((bytes[1].toInt() and 0xFF) shl 16)
@@ -171,5 +180,118 @@ fun firstCalls() {
         FROM BOOK
         WHERE (BOOK.AUTHOR IS author)
         LIMIT 10
+  )
+}
+
+fun shortClauses(): Any {
+  val single = (SELECT FROM TODO_LIST).count()
+  val bare = SELECT FROM BOOK ORDER_BY BOOK.ID.ASC()
+  val update = (
+    UPDATE
+        TABLE BOOK
+        SET (BOOK.READ to true)
+  )
+  .execute()
+  val called = (
+    SELECT
+        .COLUMN(BOOK.ID)
+        FROM BOOK
+        WHERE (BOOK.ID IS 1L)
+  )
+  val subquery = SELECT
+    .COLUMN(BOOK.ID)
+    .FROM(BOOK)
+    .WHERE(
+      EXISTS(
+        SELECT
+            FROM PAGE
+            WHERE (PAGE.BOOK IS 1L)
+      )
+    )
+  val packed = (
+    red
+        or (green shl 8)
+        or (blue shl 16)
+  )
+  val between = BOOK.ID BETWEEN 1L AND (last - 1L)
+  val leading = (red shl 16) or green or blue
+  val written = (
+    SELECT
+        FROM BOOK
+        ORDER_BY BOOK.ID.ASC()
+  )
+  val writtenArgument = compile(
+    (
+      SELECT
+          FROM BOOK
+          LIMIT 10
+    ),
+    SELECT FROM BOOK LIMIT 10
+  )
+  val writtenOperand = (id BETWEEN first AND last) to "between"
+  val writtenSubquery = BOOK.ID IN (SELECT COLUMN PAGE.BOOK FROM PAGE)
+  val writtenAsserted = (source lookup key fallback other)!!
+  val writtenAfterValue = (BOOK.ID BETWEEN 1L AND 3L).not()
+  if (ready and (count > 0) and open) println()
+  while (ready and !(closed or (count > 0) or open)) {
+    println()
+  }
+  when {
+    ready and (count > 0) and open -> println()
+  }
+  if ((ready and closed or open)) println()
+  for (i in start until (end - 1) step 2) {
+    println(i)
+  }
+  for (i in (start until end step 2)) {
+    println(i)
+  }
+  for (i in (start until end step 2).reversed()) {
+    println(i)
+  }
+  if ((ready and closed or open).not()) println()
+  if ((ready and closed or open)[0]) println()
+  when (size) {
+    in start until (end - 1) step 2 -> println()
+    is Int if ready and (count > 0) and open -> println()
+  }
+  println("${red or (green shl 8) or blue}")
+  println(
+    "${
+      when (size) {
+        1 -> red or (green shl 8) or blue
+        else -> 0
+      }
+    }"
+  )
+  println(
+    if (ready) {
+      (
+        red
+            or (green shl 8)
+            or blue
+      )
+    } else {
+      (
+        red
+            or (green shl 16)
+            or blue
+      )
+    }
+  )
+  when (val color = red
+      or (green shl 8)
+      or blue) {
+    else -> println(color)
+  }
+  consume(
+    fun() = red
+        or (green shl 8)
+        or blue
+  )
+  return (
+    SELECT
+        FROM BOOK
+        WHERE (BOOK.ID IS 1L)
   )
 }
