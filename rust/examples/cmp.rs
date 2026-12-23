@@ -1,5 +1,5 @@
 // cmp <input dir> <expected dir> [width]: formats every input with the whole pipeline and compares with the expected file.
-use kotlinformat::builder::Config;
+use kotlinformat::config::Config;
 use std::{
     fs,
     path::{Path, PathBuf},

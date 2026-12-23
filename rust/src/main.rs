@@ -1,8 +1,9 @@
 use bumpalo::Bump;
 use kotlinformat::{
     cache::{Cache, Key},
-    config::{Lookup, Settings},
-    format::{Failure, format},
+    failure::Failure,
+    format::format,
+    settings::{Lookup, Settings},
 };
 use std::{
     collections::{BTreeSet, HashSet},
@@ -273,12 +274,9 @@ fn run() -> Result<u8, String> {
                     changed += 1
                 }
             }
-            Err(Failure::Syntax(m)) => {
+            Err(Failure::Syntax(at)) => {
                 warnings += 1;
-                eprintln!(
-                    "{p}:{}: warning: unexpected syntax",
-                    m.trim_end_matches(": unexpected syntax")
-                )
+                eprintln!("{p}:{at}: warning: unexpected syntax")
             }
             Err(e @ Failure::Internal(_)) => {
                 failed = true;

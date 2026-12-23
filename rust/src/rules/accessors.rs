@@ -1,6 +1,6 @@
 use super::query::overlaps;
 use super::{Config, Out, e};
-use crate::{call::collapse, tree::*};
+use crate::{text::collapse, tree::*};
 
 fn same_type(t: T, a: Option<N>, b: Option<N>) -> bool {
     matches!((a, b), (Some(a), Some(b)) if collapse(t.text(a)) == collapse(t.text(b)))

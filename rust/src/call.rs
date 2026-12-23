@@ -1,4 +1,4 @@
-use crate::{builder::*, doc::*, or_verbatim, tree::*};
+use crate::{builder::*, doc::*, or_verbatim, text::collapse, tree::*};
 
 #[derive(Clone, Copy)]
 pub struct Head<'a> {
@@ -1126,20 +1126,4 @@ impl<'a> B<'a> {
             _ => false,
         })
     }
-}
-pub fn collapse(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut ws = false;
-    for c in s.chars() {
-        if matches!(c, ' ' | '\t'..='\r') {
-            if !ws {
-                out.push(' ')
-            }
-            ws = true
-        } else {
-            out.push(c);
-            ws = false
-        }
-    }
-    out
 }

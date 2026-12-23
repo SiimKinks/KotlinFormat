@@ -1,4 +1,13 @@
-use crate::{builder::*, equiv, printer::Printer, rules::*, tree::*};
+use crate::{
+    builder::*,
+    config::Config,
+    equiv,
+    failure::Failure,
+    printer::Printer,
+    rules::*,
+    text::{collapse, ws_char},
+    tree::*,
+};
 use bumpalo::Bump;
 use std::{ops::Range, rc::Rc};
 
@@ -23,7 +32,7 @@ fn comments(t: T) -> Vec<String> {
             K::SHEBANG_COMMENT,
         ],
     )
-    .map(|c| crate::call::collapse(t.text(c).trim_matches(ws_char)))
+    .map(|c| collapse(t.text(c).trim_matches(ws_char)))
     .collect()
 }
 fn dedent(s: &str) -> Option<String> {
@@ -68,26 +77,6 @@ fn dedent(s: &str) -> Option<String> {
         })
         .collect();
     Some(apply(s, &mut edits))
-}
-#[derive(Debug)]
-pub enum Failure {
-    Syntax(String),
-    Internal(String),
-}
-impl From<String> for Failure {
-    fn from(s: String) -> Self {
-        Self::Internal(s)
-    }
-}
-impl std::fmt::Display for Failure {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            Self::Syntax(s) => f.write_str(s),
-            Self::Internal(s) => {
-                write!(f, "Internal formatter error, file left unchanged: {s}")
-            }
-        }
-    }
 }
 pub type Rule<'r> = (&'r str, &'r dyn Fn(T, &mut Vec<Edit>));
 pub fn rewrite(source: &str, script: bool, cfg: &Config) -> Result<Rc<Tree>, Failure> {

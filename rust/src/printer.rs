@@ -1,4 +1,4 @@
-use crate::doc::*;
+use crate::{doc::*, text::width};
 const FLAT: u8 = 1;
 const BREAK: u8 = 2;
 

@@ -1,6 +1,6 @@
 use super::query::{before_companion_block, starts_lambda, word_sep};
 use super::{Config, Out, e};
-use crate::tree::*;
+use crate::{text::has_nl, tree::*};
 use std::collections::HashSet;
 
 pub(super) fn semicolons(t: T, _: &Config, out: &mut Out) {

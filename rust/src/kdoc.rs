@@ -1,4 +1,4 @@
-use crate::{builder::*, doc::*, tree::ws_char};
+use crate::{builder::*, doc::*, text::ws_char};
 enum Block<'a> {
     Blank,
     Pre(&'a str),

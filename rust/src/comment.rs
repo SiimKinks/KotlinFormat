@@ -1,4 +1,9 @@
-use crate::{builder::*, doc::*, tree::*};
+use crate::{
+    builder::*,
+    doc::*,
+    text::{has_nl, ws_char},
+    tree::*,
+};
 fn indent_len(l: &str) -> usize {
     l.bytes().take_while(|&b| b == b' ' || b == b'\t').count()
 }

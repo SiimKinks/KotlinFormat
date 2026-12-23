@@ -1,6 +1,6 @@
 use kotlinformat::{
-    builder::{Config, Inference},
-    config::{Lookup, Settings},
+    config::{Config, Inference},
+    settings::{Lookup, Settings},
 };
 use std::{fs, path::Path};
 

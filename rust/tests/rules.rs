@@ -1,6 +1,7 @@
 use kotlinformat::{
-    builder::Config,
-    format::{Failure, Rule, parse, run_rules},
+    config::Config,
+    failure::Failure,
+    format::{Rule, parse, run_rules},
     rules::{Edit, RULES, apply},
     tree::{K, T},
 };

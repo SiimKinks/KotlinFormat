@@ -1,7 +1,7 @@
 use kotlinformat::{
-    builder::Config,
-    config::Settings,
+    config::Config,
     format::{Formatted, format, format_with_diagnostics, parse},
+    settings::Settings,
     tree::{K, T},
 };
 use std::{fs, path::Path};

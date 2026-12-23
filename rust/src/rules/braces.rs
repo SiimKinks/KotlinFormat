@@ -1,8 +1,8 @@
 use super::query::{
-    before_lambda, is_body_container, is_value_of, starts_lambda, unlabeled, with_body, word_sep,
+    before_lambda, is_body_container, is_value_of, starts_lambda, with_body, word_sep,
 };
 use super::{Config, Out, e};
-use crate::tree::*;
+use crate::{text::has_nl, tree::*};
 
 fn when_is_statement(t: T, w: N) -> bool {
     let Some(b) = t.parent(w).filter(|&b| t.kind(b) == K::BLOCK) else {
@@ -55,7 +55,7 @@ pub(super) fn loop_braces(t: T, _: &Config, out: &mut Out) {
     let needs = |l: N| {
         t.find(l, K::BODY).is_some_and(|c| {
             t.expr(c)
-                .and_then(|b| unlabeled(t, b))
+                .and_then(|b| t.unlabeled(b))
                 .is_some_and(|b| t.kind(b) != K::BLOCK)
                 && !t.kids(l).chain(t.kids(c)).any(|x| t.is_cmt(x))
         })
@@ -112,7 +112,7 @@ fn dangles(t: T, n: N) -> bool {
     }
 }
 fn exhaustive(t: T, i: N) -> bool {
-    let Some(b) = t.expr_under(i, K::ELSE).and_then(|b| unlabeled(t, b)) else {
+    let Some(b) = t.expr_under(i, K::ELSE).and_then(|b| t.unlabeled(b)) else {
         return false;
     };
     match t.kind(b) {

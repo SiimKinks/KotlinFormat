@@ -1,7 +1,8 @@
 // corpus <dir>...: formats every Kotlin file with the defaults and at width 60, and formats each output again.
 use kotlinformat::{
-    builder::Config,
-    format::{Failure, format, format_with_diagnostics},
+    config::Config,
+    failure::Failure,
+    format::{format, format_with_diagnostics},
 };
 use std::{
     collections::HashMap,
@@ -51,9 +52,9 @@ fn main() {
                     }
                     continue;
                 }
-                Ok(Err(Failure::Syntax(position))) => {
+                Ok(Err(failure @ Failure::Syntax(_))) => {
                     unparseable += 1;
-                    println!("unparseable at width {max}: {}:{position}", file.display());
+                    println!("unparseable at width {max}: {}:{failure}", file.display());
                     continue;
                 }
                 Ok(Ok((false, _))) => "not idempotent".into(),

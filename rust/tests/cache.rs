@@ -1,6 +1,6 @@
 use kotlinformat::{
-    builder::Config,
     cache::{Cache, Key},
+    config::Config,
 };
 use std::{
     collections::HashSet,

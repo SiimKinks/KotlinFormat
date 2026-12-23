@@ -1,4 +1,4 @@
-use crate::{builder::*, doc::*, tree::*};
+use crate::{builder::*, doc::*, text::has_nl, tree::*};
 impl<'a> B<'a> {
     fn if_part(&self, n: N, k: K) -> Option<N> {
         self.expr_under(n, k)
@@ -432,7 +432,7 @@ impl<'a> B<'a> {
             ensure(opening.is_none() && leading.is_empty() && trailing.is_empty())?;
             return self.block(e);
         }
-        ensure(crate::rules::unlabeled(self.t, e).is_none_or(|b| self.kind(b) != K::BLOCK))?;
+        ensure(self.unlabeled(e).is_none_or(|b| self.kind(b) != K::BLOCK))?;
         self.brace_groups.push(id);
         let doc = self.element(e);
         let o = self.spaced_comments(opening.as_slice());

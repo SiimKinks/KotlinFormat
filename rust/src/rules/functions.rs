@@ -1,6 +1,6 @@
 use super::query::before_lambda;
 use super::{Config, Out, e};
-use crate::tree::*;
+use crate::{text::unquote, tree::*};
 
 pub(super) fn expression_body(t: T, _: &Config, out: &mut Out) {
     for d in t.scan([K::FUN, K::PROPERTY_ACCESSOR]) {

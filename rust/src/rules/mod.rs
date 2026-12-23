@@ -11,7 +11,7 @@ mod query;
 mod semicolons;
 mod types;
 
-use crate::{builder::Config, tree::T};
+use crate::{config::Config, tree::T};
 use accessors::{accessor_type, redundant_accessor};
 use braces::{else_braces, loop_braces, when_braces};
 use classes::{constructor_keyword, empty_class_body, empty_primary_constructor};
@@ -24,7 +24,6 @@ use parentheses::{
     clarifying_parentheses, empty_annotation_parentheses, empty_call_parentheses,
     redundant_parentheses,
 };
-pub use query::unlabeled;
 use semicolons::semicolons;
 use types::{any_bound, redundant_type};
 

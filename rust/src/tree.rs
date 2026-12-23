@@ -1,4 +1,5 @@
 pub use crate::syntax::{K, Tree};
+use crate::text::{has_nl, unquote, width, ws_char};
 pub type N = u32;
 
 #[derive(Clone, Copy)]
@@ -301,19 +302,6 @@ pub fn is_modifier(k: K) -> bool {
             | K::FUN_KEYWORD
     )
 }
-pub fn ws_char(c: char) -> bool {
-    (c.is_whitespace() && c != '\u{85}') || ('\u{1c}'..='\u{1f}').contains(&c)
-}
-pub fn unquote(s: &str) -> &str {
-    if s.len() >= 2 && s.starts_with('`') && s.ends_with('`') {
-        &s[1..s.len() - 1]
-    } else {
-        s
-    }
-}
-pub fn has_nl(s: &str) -> bool {
-    s.as_bytes().contains(&b'\n')
-}
 
 pub const MULTIPLICATIVE: i32 = 1;
 pub const ADDITIVE: i32 = 2;
@@ -409,12 +397,28 @@ impl<'a> T<'a> {
         }
         None
     }
+    pub fn next_leaf(self, n: N) -> Option<N> {
+        (self.t.subtree_end(n)..self.t.len() as N).find(|&i| self.t.is_token(i))
+    }
+    pub fn prev_leaf(self, n: N) -> Option<N> {
+        (0..n).rev().find(|&i| self.t.is_token(i))
+    }
     pub fn ancestors(self, n: N) -> impl Iterator<Item = N> + 'a {
         std::iter::successors(self.parent(n), move |&p| self.parent(p))
     }
 
     pub fn expr(self, n: N) -> Option<N> {
         self.child(n, is_expr)
+    }
+    pub fn unlabeled(self, n: N) -> Option<N> {
+        if matches!(
+            self.kind(n),
+            K::ANNOTATED_EXPRESSION | K::LABELED_EXPRESSION
+        ) {
+            self.unlabeled(self.expr(n)?)
+        } else {
+            Some(n)
+        }
     }
     pub fn expr_under(self, n: N, k: K) -> Option<N> {
         self.expr(self.find(n, k)?)
@@ -660,7 +664,7 @@ impl<'a> T<'a> {
         else {
             return false;
         };
-        self.lambda_args(n).next().is_some() && crate::doc::width(self.ref_name(c)) > 10
+        self.lambda_args(n).next().is_some() && width(self.ref_name(c)) > 10
     }
     pub fn is_elvis(self, n: N) -> bool {
         self.bin_op(n) == Some(K::ELVIS)

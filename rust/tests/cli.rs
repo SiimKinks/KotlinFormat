@@ -1,4 +1,4 @@
-use kotlinformat::{builder::Config, cache::Cache};
+use kotlinformat::{cache::Cache, config::Config};
 use std::{
     collections::HashSet,
     fs,

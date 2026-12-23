@@ -1,7 +1,8 @@
 use bumpalo::Bump;
 use kotlinformat::{
-    builder::{Config, Inference},
-    format::{Failure, format},
+    config::{Config, Inference},
+    failure::Failure,
+    format::format,
 };
 
 fn formatted(source: &str, cfg: &Config) -> String {
@@ -10,7 +11,7 @@ fn formatted(source: &str, cfg: &Config) -> String {
 fn failure(source: &str) -> String {
     match format(source, false, &Config::default(), &mut Bump::new()) {
         Ok(output) => format!("formatted to {output}"),
-        Err(Failure::Syntax(message)) => format!("syntax error at {message}"),
+        Err(Failure::Syntax(position)) => format!("syntax error at {position}"),
         Err(failure) => failure.to_string(),
     }
 }
@@ -73,10 +74,7 @@ fn syntax_errors_are_reported_at_their_input_position() {
     ];
     assert_eq!(
         cases.map(|(label, source, _)| (label, failure(source))),
-        cases.map(|(label, _, position)| (
-            label,
-            format!("syntax error at {position}: unexpected syntax")
-        ))
+        cases.map(|(label, _, position)| (label, format!("syntax error at {position}")))
     );
 }
 

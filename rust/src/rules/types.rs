@@ -1,6 +1,9 @@
 use super::{Config, Edit, Out, e};
-use crate::builder::Inference;
-use crate::{call::collapse, tree::*};
+use crate::config::Inference;
+use crate::{
+    text::{collapse, unquote, ws_char},
+    tree::*,
+};
 use std::collections::HashSet;
 
 const FACTORIES: [(&str, &str); 18] = [

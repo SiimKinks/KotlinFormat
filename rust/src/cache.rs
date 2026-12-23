@@ -1,4 +1,4 @@
-use crate::builder::Config;
+use crate::config::Config;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,

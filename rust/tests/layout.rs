@@ -1,10 +1,10 @@
 use bumpalo::Bump;
 use kotlinformat::{
-    call::collapse,
     doc::{D, Dx, blank, hard, line, soft},
     equiv::difference,
     format::parse,
     printer::Printer,
+    text::collapse,
     tree::T,
 };
 

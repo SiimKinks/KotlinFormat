@@ -1,5 +1,5 @@
 use super::{Edit, e};
-use crate::tree::*;
+use crate::{text::has_nl, tree::*};
 
 pub(super) fn soft_keyword(s: &str) -> bool {
     matches!(
@@ -110,20 +110,6 @@ impl<'a> T<'a> {
     pub fn scan<const X: usize>(self, kinds: [K; X]) -> impl Iterator<Item = N> + 'a {
         self.t.find_kinds(0, kinds, [])
     }
-    pub(super) fn is_leaf(self, n: N) -> bool {
-        self.t.is_token(n) || self.kind(n) == K::DOC_COMMENT
-    }
-    pub fn next_leaf(self, n: N) -> Option<N> {
-        (self.t.subtree_end(n)..self.t.len() as N).find(|&i| self.is_leaf(i))
-    }
-    pub fn prev_leaf(self, n: N) -> Option<N> {
-        let i = (0..n).rev().find(|&i| self.t.is_token(i))?;
-        if self.kind(i) != K::KDOC_END {
-            return Some(i);
-        }
-        std::iter::successors(Some(i), |&x| self.parent(x))
-            .find(|&x| self.kind(x) == K::DOC_COMMENT)
-    }
     pub(super) fn leaves_after(self, n: N) -> impl Iterator<Item = N> + 'a {
         std::iter::successors(self.next_leaf(n), move |&x| self.next_leaf(x))
     }
@@ -175,7 +161,7 @@ impl<'a> T<'a> {
                 i = self.t.subtree_end(i);
                 continue;
             }
-            if self.is_leaf(i) {
+            if self.t.is_token(i) {
                 if brackets(k) {
                     if matches!(k, K::LPAR | K::LBRACKET | K::LBRACE) {
                         depth += 1
@@ -410,13 +396,6 @@ pub(super) fn before_companion_block(t: T, n: N) -> bool {
         t.kind(x) == K::COMPANION_KEYWORD
             && t.parent(x).and_then(|m| t.pk(m)) == Some(K::COMPANION_BLOCK)
     })
-}
-pub fn unlabeled(t: T, n: N) -> Option<N> {
-    if matches!(t.kind(n), K::ANNOTATED_EXPRESSION | K::LABELED_EXPRESSION) {
-        unlabeled(t, t.expr(n)?)
-    } else {
-        Some(n)
-    }
 }
 pub(super) fn no_labels(t: T, edge: &[N]) -> bool {
     !edge

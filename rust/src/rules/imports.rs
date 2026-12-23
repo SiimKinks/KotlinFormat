@@ -1,5 +1,5 @@
 use super::{Config, Out, e};
-use crate::tree::*;
+use crate::{text::unquote, tree::*};
 use std::collections::HashSet;
 
 pub(super) fn sort_imports(t: T, _: &Config, out: &mut Out) {

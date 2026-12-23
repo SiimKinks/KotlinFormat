@@ -1,3 +1,4 @@
+use crate::text::{has_nl, width};
 use bumpalo::Bump;
 pub type D<'a> = &'a Doc<'a>;
 pub type Gid = u32;
@@ -125,13 +126,6 @@ pub fn blank<'a>() -> D<'a> {
     &BLANK_
 }
 
-pub fn width(s: &str) -> i32 {
-    if s.is_ascii() {
-        s.len() as i32
-    } else {
-        s.chars().map(|c| c.len_utf16() as i32).sum()
-    }
-}
 pub const MAX: i32 = i32::MAX;
 
 impl<'a> Doc<'a> {
@@ -206,7 +200,7 @@ impl<'a> Dx<'a> {
         self.text(s.into_bump_str())
     }
     pub fn verb(self, s: &'a str) -> D<'a> {
-        let nl = crate::tree::has_nl(s);
+        let nl = has_nl(s);
         self.mk(Dk::Verb(s), nl, true, if nl { NO } else { width(s) })
     }
     pub fn slice(self, p: &'a [D<'a>]) -> D<'a> {

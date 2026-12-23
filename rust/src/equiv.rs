@@ -1,4 +1,7 @@
-use crate::{call::collapse, tree::*};
+use crate::{
+    text::{collapse, has_nl, ws_char},
+    tree::*,
+};
 enum P {
     N(N),
     Close,

@@ -1,6 +1,6 @@
-use super::query::{all_brackets, is_value_of, no_labels, soft_keyword, unlabeled, word_sep};
+use super::query::{all_brackets, is_value_of, no_labels, soft_keyword, word_sep};
 use super::{Config, Out, e};
-use crate::tree::*;
+use crate::{text::ws_char, tree::*};
 use std::collections::HashSet;
 
 pub(super) fn clarifying_parentheses(t: T, _: &Config, out: &mut Out) {
@@ -194,7 +194,10 @@ fn closes_before(t: T, c: N, o: N) -> bool {
         && !((t.kind(after) == K::LBRACE
             || t.ancestors(after)
                 .take_while(|&x| t.start(x) == t.start(after))
-                .any(|x| unlabeled(t, x).is_some_and(|x| t.kind(x) == K::LAMBDA_EXPRESSION)))
+                .any(|x| {
+                    t.unlabeled(x)
+                        .is_some_and(|x| t.kind(x) == K::LAMBDA_EXPRESSION)
+                }))
             && any(&|x| t.kind(x) == K::CALL_EXPRESSION))
         && !(t.kind(after) == K::ARROW
             && any(&|x| t.kind(x) == K::TYPE_REFERENCE && t.clashes_with_arrow(x)))

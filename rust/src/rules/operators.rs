@@ -1,6 +1,6 @@
 use super::query::{is_body_container, is_value_of, just_braces, no_labels, word_sep};
 use super::{Config, Edit, Out, e};
-use crate::tree::*;
+use crate::{text::ws_char, tree::*};
 
 pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
     let mut breaks: Vec<Edit> = vec![];

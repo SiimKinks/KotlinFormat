@@ -1,4 +1,9 @@
-use crate::{builder::*, doc::*, tree::*};
+use crate::{
+    builder::*,
+    doc::*,
+    text::{has_nl, ws_char},
+    tree::*,
+};
 #[derive(Clone, Copy)]
 enum P<'a> {
     S(&'a str),

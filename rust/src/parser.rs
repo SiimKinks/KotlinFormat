@@ -1,5 +1,5 @@
-use crate::format::Failure;
 use crate::{
+    failure::{Failure, Position},
     lexer::{Token, lex},
     syntax::{K, K::*, Span, Tree},
     tree::{is_comment, is_keyword, is_modifier},
@@ -30,11 +30,10 @@ struct Parser<'a> {
 pub fn parse(src: &str, script: bool) -> Result<Tree, Failure> {
     let error = |at: usize| {
         let s = &src[..at];
-        Failure::Syntax(format!(
-            "{}:{}: unexpected syntax",
-            s.matches('\n').count() + 1,
-            s.rsplit('\n').next().unwrap().encode_utf16().count() + 1
-        ))
+        Failure::Syntax(Position {
+            line: s.matches('\n').count() + 1,
+            column: s.rsplit('\n').next().unwrap().encode_utf16().count() + 1,
+        })
     };
     if src.len() > u32::MAX as usize {
         return Err(Failure::Internal("file too large".into()));
