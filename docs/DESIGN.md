@@ -851,12 +851,11 @@ class Service {
 
 ### Annotations
 
-Declaration annotations each go on their own line, including those on property accessors. Parameter and constructor
-annotations stay inline. An annotation's
-arguments are laid out like a call's argument list, including the break for more than one named argument. A bracketed
-group keeps its brackets, with one space between its annotations: `@get:[Rule Named("x")]`. Collection
-literals such as `[A::class, B::class]` break like argument lists when they don't fit. Spacing is fixed:
-`@field:JvmField`, `@Named("id")`.
+Declaration annotations each go on their own line, including those on property accessors. An annotation on a primary
+constructor stays inline, and so can one on a [parameter](#parameter-lists). An annotation's arguments are laid out like
+a call's argument list, including the break for more than one named argument. A bracketed group keeps its brackets, with
+one space between its annotations: `@get:[Rule Named("x")]`. Collection literals such as `[A::class, B::class]` break
+like argument lists when they don't fit. Spacing is fixed: `@field:JvmField`, `@Named("id")`.
 
 ```kotlin
 @Suppress("unused")
@@ -937,6 +936,49 @@ fun retry(
   times: Int,
   block: () -> Unit
 ) {}
+```
+
+Annotations on parameters stay inline while each parameter has at most one and fits on a line with it. Otherwise every
+annotation in the list goes on its own line above its parameter, so annotated parameters in one list all read the same
+way. That happens as soon as one parameter in the list
+
+- has two or more annotations, counting those inside a bracketed group one by one, even when the list would fit on one
+  line,
+- has an annotation whose arguments always break, such as one with more than one named argument,
+- has a comment after its annotation, which then goes where it does [in a declaration](#comments), or
+- doesn't fit on one line together with its annotation and any `/* … */` in front of it there, measured up to a line
+  break its default value always has.
+
+This holds for functions, anonymous functions and constructors. Annotations on the parameters of a setter, a `catch`, a
+function type or a context parameter list always stay inline.
+
+```kotlin
+data class RowId(@Id val value: Long)
+
+data class Article(
+  @Id val id: String,
+  @Column(handleRecursively = false) val account: Account,
+  val value: String
+)
+
+data class CustomColumnEntity(
+  @Id
+  @Column("_id")
+  var id: Long? = null,
+  @Column("stored_value")
+  val value: String
+)
+
+data class CascadingNote(
+  @Id
+  val id: Long? = null,
+  val text: String,
+  @Column(
+    handleRecursively = false,
+    onDeleteCascade = true
+  )
+  val entity: Entity
+)
 ```
 
 A function's parameters break whenever its signature, up to and including the `{` of a block body or the `=` of an
@@ -1993,6 +2035,11 @@ Two or more infix function calls in a row are a chain, like the calls of a query
 Otherwise every call starts its own line with the function's name, at the continuation indent under the first operand,
 so the names read down like clauses. A chain with an operand that always spans lines breaks as well.
 
+When a broken chain starts with a call that has arguments on a plain name, such as `SELECT.COLUMNS(…)`, the call also
+starts its own line, level with the infix calls, since it is one more clause. A call without arguments stays on its
+name, as in `header.toInt()` above `or first.toInt()`, and one with a comment next to its `.` keeps the layout of a
+[call chain](#call-chains).
+
 Kotlin only continues an expression on a line that starts with a name inside `(…)` or `[…]`. A chain that breaks
 anywhere else gets parentheses: `(` ends its line, the chain goes one indent deeper, and `)` starts the line after it.
 Parentheses already in the input stay, and open the same way when the chain breaks. Links after them line up with the
@@ -2016,6 +2063,14 @@ val authors: List<Author> = (
       LIMIT 10
 )
 .execute()
+
+val titles = (
+  SELECT
+      .COLUMNS(AUTHOR.FIRST_NAME, BOOK.TITLE)
+      FROM AUTHOR
+      LEFT_JOIN BOOK
+      ON (BOOK.AUTHOR IS AUTHOR.ID)
+)
 
 val flags = (
   (permissionsMask shl PERMISSION_SHIFT_BITS)

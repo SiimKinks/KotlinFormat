@@ -106,3 +106,70 @@ val commented = (
       LIMIT /* few */ 10
 )
 .execute()
+
+val searchPlan = (
+  SELECT
+      .COLUMNS(
+        TODO_ITEM,
+        HIGHLIGHT(TODO_ITEM_FTS.TITLE, MATCH_START, MATCH_END)
+      )
+      FROM TODO_ITEM
+      WHERE (TODO_ITEM_FTS MATCH searchTerms)
+)
+.compile()
+
+fun firstCalls() {
+  val short = SELECT.COLUMN(BOOK.ID) FROM BOOK LIMIT 10
+  val single = (
+    SELECT
+        .COLUMN(IMMUTABLE_VALUE_WITH_FIELDS.ID)
+        FROM IMMUTABLE_VALUE_WITH_FIELDS
+        LIMIT 10
+  )
+  val nested = (
+    SELECT
+        .COLUMNS(
+          TODO_LIST,
+          (
+            SELECT
+                .COLUMN(COUNT())
+                FROM TODO_ITEM
+                WHERE (TODO_ITEM.LIST IS TODO_LIST.ID)
+          )
+          .asScalar() AS "items_count"
+        )
+        FROM TODO_LIST
+        ORDER_BY TODO_LIST.NAME.ASC()
+  )
+  val flags = (
+    header.toInt()
+        or firstPermission.toInt()
+        or secondPermission.toInt()
+        or third.toInt()
+  )
+  val property = (
+    PERMISSIONS.FIRST_VERY_LONG
+        or PERMISSIONS.SECOND_VERY_LONG
+        or PERMISSIONS.THIRD_LONG
+  )
+  val chain = (
+    SELECT.DISTINCT.COLUMNS(BOOK.ID, BOOK.TITLE)
+        FROM BOOK
+        WHERE (BOOK.AUTHOR IS author)
+        LIMIT 10
+  )
+  val inArgument = compile(
+    SELECT
+        .COLUMNS(BOOK.ID, BOOK.TITLE)
+        FROM BOOK
+        WHERE (BOOK.AUTHOR IS author)
+        LIMIT 10
+  )
+  val commented = (
+    SELECT /* why */
+          .COLUMNS(BOOK.ID, BOOK.TITLE)
+        FROM BOOK
+        WHERE (BOOK.AUTHOR IS author)
+        LIMIT 10
+  )
+}

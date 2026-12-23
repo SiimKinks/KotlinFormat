@@ -33,6 +33,13 @@ impl<'a> Header<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum AnnotationBreaks {
+    Always,
+    Never,
+    With(GroupId),
+}
+
 impl<'a> Layout<'a> {
     pub fn declaration(
         &mut self,
@@ -133,11 +140,8 @@ impl<'a> Layout<'a> {
             p.push(x);
             let same_line = t.kind(c) == K::BLOCK_COMMENT
                 && leading.get(i + 1).is_some_and(|&next| !t.nl_before(next));
-            p.push(if same_line || t.leads_item(c) && !own_line {
-                space()
-            } else {
-                hard()
-            })
+            let leads = t.leads_item(c) && (!own_line || t.kind(node) == K::VALUE_PARAMETER);
+            p.push(if same_line || leads { space() } else { hard() })
         }
         p.extend_from_slice(&h.parts);
         for &c in trailing {
@@ -170,7 +174,13 @@ impl<'a> Layout<'a> {
                 } else {
                     self.collect(t.kids(n).chain(after.iter().copied()))
                 };
-                h.parts.push(self.modifier_parts(l, own_line)?);
+                let list = t.parent(n).and_then(|p| t.parent(p));
+                let breaks = match list.and_then(|l| self.annotation_groups.get(&l)) {
+                    _ if own_line => AnnotationBreaks::Always,
+                    Some(&id) => AnnotationBreaks::With(id),
+                    None => AnnotationBreaks::Never,
+                };
+                h.parts.push(self.modifier_parts(l, breaks)?);
                 h.space = false;
                 Ok(())
             }
@@ -476,19 +486,33 @@ impl<'a> Layout<'a> {
         ensure(is_expr(t.kind(base)) && t.kind(base) != K::ANNOTATED_EXPRESSION)?;
         let own = matches!(t.parent_kind(n), Some(K::BLOCK | K::SCRIPT_INITIALIZER))
             || t.starts_initializer(n);
-        let m = self.modifier_parts(&children[..bi], own)?;
+        let breaks = if own {
+            AnnotationBreaks::Always
+        } else {
+            AnnotationBreaks::Never
+        };
+        let m = self.modifier_parts(&children[..bi], breaks)?;
         let b = match lambda_id {
             None => self.element(base),
             Some(_) => self.trailing_lambda(base, None, None, lambda_id),
         };
         Ok(self.docs.cat(&[m, b]))
     }
-    fn modifier_parts(&mut self, children: &[N], own_line: bool) -> LayoutResult<DocRef<'a>> {
+    fn modifier_parts(
+        &mut self,
+        children: &[N],
+        breaks: AnnotationBreaks,
+    ) -> LayoutResult<DocRef<'a>> {
         let d = self.docs;
         let t = self.syntax;
         let mut p: Parts<'a> = self.vec();
         let mut last_ann: Option<N> = None;
-        let sep = if own_line { hard() } else { space() };
+        let own_line = matches!(breaks, AnnotationBreaks::Always);
+        let sep = match breaks {
+            AnnotationBreaks::Always => hard(),
+            AnnotationBreaks::With(id) => d.if_group_broken(id, hard(), space(), None),
+            AnnotationBreaks::Never => space(),
+        };
         for &c in children {
             let k = t.kind(c);
             if is_ws(k) || t.empty(c) {
@@ -688,14 +712,17 @@ impl<'a> Layout<'a> {
         let params = || t.of(n, K::VALUE_PARAMETER);
         let force = params().nth(1).is_some() && params().any(|p| self.declares_something(p));
         let id = self.param_group(n);
+        let (docs, prefix) = self.declared_parameters(n);
+        let mut docs = docs.into_iter();
         self.comma_list(
             n,
             CommaList {
                 force,
                 id: Some(id),
+                prefix,
                 ..CommaList::new(K::LPAR, K::RPAR, |k| k == K::VALUE_PARAMETER)
             },
-            |b, i| b.parameter(i),
+            |_, _| docs.next().unwrap(),
         )
     }
     fn declares_something(&self, p: N) -> bool {
@@ -714,15 +741,90 @@ impl<'a> Layout<'a> {
             || t.child(p, |k| matches!(k, K::VAL_KEYWORD | K::VAR_KEYWORD))
                 .is_some()
             || t.is(ty, K::FUNCTION_TYPE)
-            || t.modifiers(p).is_some_and(|m| {
-                t.has(m, K::VARARG_KEYWORD)
-                    || t.has(m, K::ANNOTATION_ENTRY)
-                    || t.of(m, K::ANNOTATION)
-                        .any(|a| t.has(a, K::ANNOTATION_ENTRY))
-            })
+            || t.modifiers(p).is_some_and(|m| t.has(m, K::VARARG_KEYWORD))
+            || !self.annotations(p).is_empty()
     }
     pub fn parameter(&mut self, n: N) -> DocRef<'a> {
         or_verbatim!(self, n, { self.declaration(n, false, None) })
+    }
+    fn declared_parameters(&mut self, list: N) -> (Vec<DocRef<'a>>, Option<DocRef<'a>>) {
+        let d = self.docs;
+        let t = self.syntax;
+        let params: Vec<N> = t.of(list, K::VALUE_PARAMETER).collect();
+        let annotations: Vec<Vec<N>> = params.iter().map(|&p| self.annotations(p)).collect();
+        let declared = matches!(
+            t.parent_kind(list),
+            Some(K::FUN | K::PRIMARY_CONSTRUCTOR | K::SECONDARY_CONSTRUCTOR)
+        );
+        if !declared || annotations.iter().all(|a| a.is_empty()) {
+            return (params.iter().map(|&p| self.parameter(p)).collect(), None);
+        }
+        if annotations.iter().any(|a| a.len() > 1)
+            || params.iter().any(|&p| self.has_comment_after_annotation(p))
+            || annotations
+                .iter()
+                .flatten()
+                .any(|&a| self.annotation(a).hard)
+        {
+            let own_lines = |&p| or_verbatim!(self, p, { self.declaration(p, true, None) });
+            return (params.iter().map(own_lines).collect(), None);
+        }
+        let id = self.new_group();
+        self.annotation_groups.insert(list, id);
+        let docs: Vec<DocRef<'a>> = params.iter().map(|&p| self.parameter(p)).collect();
+        let own_lines = d.grouped(Group::new(empty()).force(true).id(Some(id)));
+        let mut decision = empty();
+        for (i, &p) in params.iter().enumerate() {
+            if annotations[i].is_empty() {
+                continue;
+            }
+            let line = if t.first(p).is_some_and(|c| t.is_cmt(c)) {
+                let code = self.collect(t.kids(p).skip_while(|&c| t.kind(c) != K::MODIFIER_LIST));
+                or_verbatim!(self, p, { self.declaration(p, false, Some(code)) })
+            } else {
+                docs[i]
+            };
+            let mut comments = vec![];
+            let mut previous = t.prev(p);
+            while let Some(c) = previous.filter(|&c| is_ws(t.kind(c)) || t.leads_item(c)) {
+                if t.is_cmt(c) {
+                    comments.push(c)
+                }
+                previous = t.prev(c)
+            }
+            comments.reverse();
+            let comments = self.comments_then(&comments, space());
+            let comma = i + 1 < params.len() || self.cfg.trailing_commas;
+            let comma = d.text(if comma { "," } else { "" });
+            let line = d.cat(&[comments, line, comma]);
+            decision = d.fits(line, decision, own_lines);
+        }
+        (docs, Some(decision))
+    }
+    fn has_comment_after_annotation(&self, p: N) -> bool {
+        let t = self.syntax;
+        let Some(m) = t.modifiers(p) else {
+            return false;
+        };
+        let s = self.sigs(m);
+        let after = |i: usize| s.get(i + 1).copied().or_else(|| t.next_sig(m));
+        s.iter().enumerate().any(|(i, &c)| {
+            matches!(t.kind(c), K::ANNOTATION_ENTRY | K::ANNOTATION)
+                && after(i).is_some_and(|x| t.is_cmt(x))
+        })
+    }
+    fn annotations(&self, p: N) -> Vec<N> {
+        let t = self.syntax;
+        let Some(m) = t.modifiers(p) else {
+            return vec![];
+        };
+        t.kids(m)
+            .flat_map(|c| match t.kind(c) {
+                K::ANNOTATION_ENTRY => vec![c],
+                K::ANNOTATION => t.of(c, K::ANNOTATION_ENTRY).collect(),
+                _ => vec![],
+            })
+            .collect()
     }
 
     fn super_types(&mut self, n: N) -> DocRef<'a> {
@@ -811,7 +913,7 @@ impl<'a> Layout<'a> {
             let x = match k {
                 K::MODIFIER_LIST => {
                     let l = self.list(c);
-                    self.modifier_parts(l, false)?
+                    self.modifier_parts(l, AnnotationBreaks::Never)?
                 }
                 K::TYPE_REFERENCE => self.type_reference(c),
                 _ if is_type_element(k) || k == K::FUNCTION_TYPE_RECEIVER => {
@@ -926,7 +1028,7 @@ impl<'a> Layout<'a> {
                 let x = match t.kind(c) {
                     K::MODIFIER_LIST => {
                         let l = self.list(c);
-                        self.modifier_parts(l, false)?
+                        self.modifier_parts(l, AnnotationBreaks::Never)?
                     }
                     K::TYPE_REFERENCE => self.type_reference(c),
                     K::REFERENCE_EXPRESSION => self.atom(c)?,

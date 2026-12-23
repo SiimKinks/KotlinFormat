@@ -17,14 +17,15 @@ impl<'a> Head<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub struct CommaList {
+pub struct CommaList<'a> {
     pub brackets: (K, K),
     pub is_item: fn(K) -> bool,
     pub force: bool,
     pub id: Option<GroupId>,
     pub last: bool,
+    pub prefix: Option<DocRef<'a>>,
 }
-impl CommaList {
+impl CommaList<'_> {
     pub fn new(open: K, close: K, is_item: fn(K) -> bool) -> Self {
         CommaList {
             brackets: (open, close),
@@ -32,12 +33,14 @@ impl CommaList {
             force: false,
             id: None,
             last: false,
+            prefix: None,
         }
     }
 }
 struct ItemLines<'a> {
     parts: Parts<'a>,
     separator: Option<DocRef<'a>>,
+    prefix: Option<DocRef<'a>>,
     line_ended: bool,
     breaks: bool,
 }
@@ -48,6 +51,7 @@ impl ItemLines<'_> {
             None if self.line_ended => self.parts.push(hard()),
             None => {}
         }
+        self.parts.extend(self.prefix.take());
         self.line_ended = false
     }
     fn end(&mut self) {
@@ -272,7 +276,7 @@ impl<'a> Layout<'a> {
     pub fn comma_list(
         &mut self,
         n: N,
-        list: CommaList,
+        list: CommaList<'a>,
         item: impl FnMut(&mut Self, N) -> DocRef<'a>,
     ) -> DocRef<'a> {
         let t = self.syntax;
@@ -289,7 +293,7 @@ impl<'a> Layout<'a> {
     pub fn bracketed_items(
         &mut self,
         children: &[N],
-        list: CommaList,
+        list: CommaList<'a>,
         item: impl FnMut(&mut Self, N) -> DocRef<'a>,
     ) -> Option<DocRef<'a>> {
         let d = self.docs;
@@ -310,7 +314,7 @@ impl<'a> Layout<'a> {
         if t.kind(*first) != open || t.kind(*last) != close || !alternates {
             return None;
         }
-        let (items, breaks) = self.comma_items(inner, list.is_item, item);
+        let (items, breaks) = self.comma_items(inner, &list, item);
         let body = d.cat(&[
             d.text(bracket(open)),
             d.indent(self.cfg.indent, &[items]),
@@ -329,7 +333,7 @@ impl<'a> Layout<'a> {
     fn comma_items(
         &mut self,
         inner: &[N],
-        is_item: fn(K) -> bool,
+        list: &CommaList<'a>,
         mut item: impl FnMut(&mut Self, N) -> DocRef<'a>,
     ) -> (DocRef<'a>, bool) {
         let d = self.docs;
@@ -337,9 +341,11 @@ impl<'a> Layout<'a> {
         let mut lines = ItemLines {
             parts: ArenaVec::with_capacity_in(inner.len() * 2 + 1, d.0),
             separator: Some(soft()),
+            prefix: list.prefix,
             line_ended: false,
             breaks: false,
         };
+        let is_item = list.is_item;
         let mut item_end = 0;
         let last_item = inner.iter().rposition(|&c| is_item(t.kind(c))).unwrap();
         for (i, &c) in inner.iter().enumerate() {

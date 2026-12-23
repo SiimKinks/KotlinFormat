@@ -408,7 +408,10 @@ impl<'a> Layout<'a> {
         let mut docs = vec![];
         let mut joins = false;
         for o in std::iter::once(calls.first).chain(calls.rest.iter().map(|c| c.node)) {
-            let x = self.element(o);
+            let split = (o == calls.first)
+                .then(|| self.split_first_call(o))
+                .flatten();
+            let x = split.unwrap_or_else(|| self.element(o));
             docs.push(x);
             joins |= x.hard
                 && (t.kind(o) == K::LAMBDA_EXPRESSION
@@ -442,6 +445,24 @@ impl<'a> Layout<'a> {
                     .flat_map(|c| c.before)
                     .any(|&c| !t.inline_comment(c)),
         }))
+    }
+    fn split_first_call(&mut self, n: N) -> Option<DocRef<'a>> {
+        let t = self.syntax;
+        if t.kind(n) != K::DOT_QUALIFIED_EXPRESSION {
+            return None;
+        }
+        let &[receiver, dot, call] = self.sigs(n) else {
+            return None;
+        };
+        if t.kind(receiver) != K::REFERENCE_EXPRESSION
+            || t.kind(call) != K::CALL_EXPRESSION
+            || t.values(call).next().is_none()
+        {
+            return None;
+        }
+        let receiver = self.element(receiver);
+        let call = self.element(call);
+        Some(self.docs.cat(&[receiver, soft(), self.txt(dot), call]))
     }
     fn is_inside_brackets(&self, n: N) -> bool {
         self.syntax
