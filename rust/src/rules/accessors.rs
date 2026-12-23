@@ -1,14 +1,14 @@
 use super::query::overlaps;
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::collapse, tree::*};
 
-fn same_type(t: T, a: Option<N>, b: Option<N>) -> bool {
+fn same_type(t: Syntax, a: Option<N>, b: Option<N>) -> bool {
     matches!((a, b), (Some(a), Some(b)) if collapse(t.text(a)) == collapse(t.text(b)))
 }
-fn setter_parameter(t: T, a: N) -> Option<N> {
+fn setter_parameter(t: Syntax, a: N) -> Option<N> {
     t.find(t.param_list(a)?, K::VALUE_PARAMETER)
 }
-fn redundant_parameter_type(t: T, a: N) -> bool {
+fn redundant_parameter_type(t: Syntax, a: N) -> bool {
     let Some(ty) = setter_parameter(t, a).and_then(|p| t.find(p, K::TYPE_REFERENCE)) else {
         return true;
     };
@@ -17,13 +17,14 @@ fn redundant_parameter_type(t: T, a: N) -> bool {
         .type_after_colon(p)
         .or_else(|| t.getter(p).and_then(|g| t.find(g, K::TYPE_REFERENCE)));
     let ann = |x: N| {
-        t.t.find_kinds(x, [K::ANNOTATION_ENTRY, K::FUNCTION_TYPE], [])
+        t.tree
+            .find_kinds(x, [K::ANNOTATION_ENTRY, K::FUNCTION_TYPE], [])
             .next()
             .is_some()
     };
     same_type(t, Some(ty), pt) || (!ann(ty) && !pt.is_some_and(ann))
 }
-pub(super) fn accessor_type(t: T, _: &Config, out: &mut Out) {
+pub(super) fn accessor_type(t: Syntax, _: &Config, out: &mut Edits) {
     for a in t.scan([K::PROPERTY_ACCESSOR]) {
         let setter = t.has(a, K::SET_KEYWORD);
         let p = t.parent(a).unwrap();
@@ -54,17 +55,17 @@ pub(super) fn accessor_type(t: T, _: &Config, out: &mut Out) {
             same_type(t, Some(ty), t.type_after_colon(p)) && t.expr(a).is_some()
         };
         if ok {
-            out.push(e(s, z, ""))
+            out.push(edit(s, z, ""))
         }
     }
 }
-pub(super) fn bodyless(t: T, a: N) -> bool {
+pub(super) fn bodyless(t: Syntax, a: N) -> bool {
     t.expr(a).is_none() && t.param_list(a).is_none() && !t.has(a, K::TYPE_REFERENCE)
 }
-fn is_field(t: T, n: Option<N>) -> bool {
+fn is_field(t: Syntax, n: Option<N>) -> bool {
     n.is_some_and(|n| t.kind(n) == K::REFERENCE_EXPRESSION && t.text(n) == "field")
 }
-fn restates_default(t: T, a: N) -> bool {
+fn restates_default(t: Syntax, a: N) -> bool {
     let b = t.expr(a);
     if t.has(a, K::GET_KEYWORD) {
         return is_field(
@@ -93,7 +94,7 @@ fn restates_default(t: T, a: N) -> bool {
                     .is_some_and(|r| t.kind(r) == K::REFERENCE_EXPRESSION && t.ref_name(r) == n)
         })
 }
-pub(super) fn redundant_accessor(t: T, _: &Config, out: &mut Out) {
+pub(super) fn redundant_accessor(t: Syntax, _: &Config, out: &mut Edits) {
     for p in t.scan([K::PROPERTY]) {
         if !t.has(p, K::PROPERTY_ACCESSOR) {
             continue;
@@ -118,19 +119,19 @@ pub(super) fn redundant_accessor(t: T, _: &Config, out: &mut Out) {
             let live = next.filter(|n| !(applied.contains(n) && !keeps(*n)));
             out.push(if keeps(a) {
                 match live {
-                    Some(n) => e(t.end(placeholder(a)), t.start(n), "\n"),
-                    None => e(t.end(placeholder(a)), t.end(t.expr(a).unwrap_or(a)), ""),
+                    Some(n) => edit(t.end(placeholder(a)), t.start(n), "\n"),
+                    None => edit(t.end(placeholder(a)), t.end(t.expr(a).unwrap_or(a)), ""),
                 }
             } else if let Some(n) = live {
-                e(t.start(a), t.start(n), "")
+                edit(t.start(a), t.start(n), "")
             } else {
                 let code = |&x: &N| t.is_code(x) && t.kind(x) != K::SEMICOLON;
                 let last = t
                     .all(a)
                     .rev()
-                    .find(|x| t.t.is_token(*x) && code(x))
+                    .find(|x| t.tree.is_token(*x) && code(x))
                     .unwrap();
-                e(
+                edit(
                     t.end(t.leaves_before(a).find(code).unwrap()),
                     t.end(last),
                     "",
@@ -139,7 +140,7 @@ pub(super) fn redundant_accessor(t: T, _: &Config, out: &mut Out) {
         }
     }
 }
-pub(super) fn accessor_removable(t: T, p: N, a: N, acc: &[N], whole: bool) -> bool {
+pub(super) fn accessor_removable(t: Syntax, p: N, a: N, acc: &[N], whole: bool) -> bool {
     let setter = t.has(a, K::SET_KEYWORD);
     let var = t.has(p, K::VAR_KEYWORD);
     let pp = t.parent(p).unwrap();
@@ -157,7 +158,7 @@ pub(super) fn accessor_removable(t: T, p: N, a: N, acc: &[N], whole: bool) -> bo
             .and_then(|u| t.find(u, K::REFERENCE_EXPRESSION))
             .map(|r| t.ref_name(r))
     };
-    if (t.property_local(p) && t.pk(pp) != Some(K::SCRIPT))
+    if (t.property_local(p) && t.parent_kind(pp) != Some(K::SCRIPT))
         || t.has(p, K::BACKING_FIELD)
         || t.has_modifier(p, K::CONST_KEYWORD)
         || t.modifiers(p)

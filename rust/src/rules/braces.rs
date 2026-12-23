@@ -1,10 +1,10 @@
 use super::query::{
     before_lambda, is_body_container, is_value_of, starts_lambda, with_body, word_sep,
 };
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::has_nl, tree::*};
 
-fn when_is_statement(t: T, w: N) -> bool {
+fn when_is_statement(t: Syntax, w: N) -> bool {
     let Some(b) = t.parent(w).filter(|&b| t.kind(b) == K::BLOCK) else {
         return false;
     };
@@ -13,9 +13,9 @@ fn when_is_statement(t: T, w: N) -> bool {
     t.statements(b).next_back() != Some(w)
         || with_body(ok)
         || ok == K::CLASS_INITIALIZER
-        || (is_body_container(ok) && t.pk(o).is_some_and(is_loop))
+        || (is_body_container(ok) && t.parent_kind(o).is_some_and(is_loop))
 }
-pub(super) fn when_braces(t: T, _: &Config, out: &mut Out) {
+pub(super) fn when_braces(t: Syntax, _: &Config, out: &mut Edits) {
     for w in t.scan([K::WHEN_ENTRY]) {
         let Some(b) = t.expr(w).filter(|&b| t.kind(b) == K::BLOCK) else {
             continue;
@@ -46,12 +46,12 @@ pub(super) fn when_braces(t: T, _: &Config, out: &mut Out) {
             true
         };
         if alone {
-            out.push(e(t.start(o), t.start(s), ""));
-            out.push(e(t.end(s), t.end(c), ""))
+            out.push(edit(t.start(o), t.start(s), ""));
+            out.push(edit(t.end(s), t.end(c), ""))
         }
     }
 }
-pub(super) fn loop_braces(t: T, _: &Config, out: &mut Out) {
+pub(super) fn loop_braces(t: Syntax, _: &Config, out: &mut Edits) {
     let needs = |l: N| {
         t.find(l, K::BODY).is_some_and(|c| {
             t.expr(c)
@@ -79,14 +79,14 @@ pub(super) fn loop_braces(t: T, _: &Config, out: &mut Out) {
                 }
             })
             .filter(|&c| t.kind(c) == K::EOL_COMMENT);
-        out.push(e(t.start(b), t.start(b), "{ "));
+        out.push(edit(t.start(b), t.start(b), "{ "));
         out.push(match comment {
-            None => e(t.end(b), t.end(b), " }"),
-            Some(c) => e(t.end(c), t.end(c), "\n}"),
+            None => edit(t.end(b), t.end(b), " }"),
+            Some(c) => edit(t.end(c), t.end(c), "\n}"),
         });
     }
 }
-fn unwrappable_if(t: T, b: N) -> Option<N> {
+fn unwrappable_if(t: Syntax, b: N) -> Option<N> {
     if t.kind(b) != K::BLOCK {
         return None;
     }
@@ -100,7 +100,7 @@ fn unwrappable_if(t: T, b: N) -> Option<N> {
         .all(|c| t.all(inner).contains(&c))
         .then_some(inner)
 }
-fn dangles(t: T, n: N) -> bool {
+fn dangles(t: Syntax, n: N) -> bool {
     match t.kind(n) {
         K::IF if t.expr_under(n, K::ELSE).is_none() => true,
         K::BLOCK => unwrappable_if(t, n).is_some_and(|i| dangles(t, i)),
@@ -111,7 +111,7 @@ fn dangles(t: T, n: N) -> bool {
             .is_some_and(|c| dangles(t, c)),
     }
 }
-fn exhaustive(t: T, i: N) -> bool {
+fn exhaustive(t: Syntax, i: N) -> bool {
     let Some(b) = t.expr_under(i, K::ELSE).and_then(|b| t.unlabeled(b)) else {
         return false;
     };
@@ -121,7 +121,7 @@ fn exhaustive(t: T, i: N) -> bool {
         _ => true,
     }
 }
-fn implicit_result(t: T, n: N) -> bool {
+fn implicit_result(t: Syntax, n: N) -> bool {
     let Some(p) = t.parent(n) else { return false };
     match t.kind(p) {
         K::BLOCK => {
@@ -146,7 +146,7 @@ fn implicit_result(t: T, n: N) -> bool {
         _ => false,
     }
 }
-pub(super) fn else_braces(t: T, _: &Config, out: &mut Out) {
+pub(super) fn else_braces(t: Syntax, _: &Config, out: &mut Edits) {
     for o in t.scan([K::IF]) {
         let Some(b) = t.expr_under(o, K::ELSE).filter(|&b| t.kind(b) == K::BLOCK) else {
             continue;
@@ -189,11 +189,11 @@ pub(super) fn else_braces(t: T, _: &Config, out: &mut Out) {
         {
             continue;
         }
-        out.push(e(
+        out.push(edit(
             t.start(b),
             t.start(i),
             word_sep(t.char_before(t.start(b))),
         ));
-        out.push(e(t.end(i), t.end(b), word_sep(t.char_at(t.end(b)))));
+        out.push(edit(t.end(i), t.end(b), word_sep(t.char_at(t.end(b)))));
     }
 }

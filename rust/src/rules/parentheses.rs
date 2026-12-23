@@ -1,22 +1,22 @@
 use super::query::{all_brackets, is_value_of, no_labels, soft_keyword, word_sep};
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::ws_char, tree::*};
 use std::collections::HashSet;
 
-pub(super) fn clarifying_parentheses(t: T, _: &Config, out: &mut Out) {
+pub(super) fn clarifying_parentheses(t: Syntax, _: &Config, out: &mut Edits) {
     for b in t.scan([K::BINARY_EXPRESSION]) {
         if t.op_token(b) != K::OROR {
             continue;
         }
         for o in [t.left(b), t.right(b)].into_iter().flatten() {
             if t.bin_op(o) == Some(K::ANDAND) {
-                out.push(e(t.start(o), t.start(o), "("));
-                out.push(e(t.end(o), t.end(o), ")"))
+                out.push(edit(t.start(o), t.start(o), "("));
+                out.push(edit(t.end(o), t.end(o), ")"))
             }
         }
     }
 }
-pub(super) fn empty_call_parentheses(t: T, _: &Config, out: &mut Out) {
+pub(super) fn empty_call_parentheses(t: Syntax, _: &Config, out: &mut Edits) {
     for c in t.scan([K::CALL_EXPRESSION]) {
         let Some(l) = t.lambda_args(c).next() else {
             continue;
@@ -31,7 +31,7 @@ pub(super) fn empty_call_parentheses(t: T, _: &Config, out: &mut Out) {
         {
             continue;
         }
-        out.push(e(t.start(a), t.start(l), " "));
+        out.push(edit(t.start(a), t.start(l), " "));
     }
 }
 #[derive(PartialEq, Clone, Copy)]
@@ -41,10 +41,10 @@ enum Pos {
     WhenCondition,
     Statement,
 }
-fn left_edge(t: T, n: N) -> Vec<N> {
+fn left_edge(t: Syntax, n: N) -> Vec<N> {
     std::iter::successors(Some(n), |&x| t.kids(x).find(|&c| !t.trivia(c))).collect()
 }
-fn right_edge(t: T, n: N) -> Vec<N> {
+fn right_edge(t: Syntax, n: N) -> Vec<N> {
     std::iter::successors(Some(n), |&x| {
         if t.kind(x) == K::BLOCK && t.single_branch(x) {
             t.single(x)
@@ -56,11 +56,11 @@ fn right_edge(t: T, n: N) -> Vec<N> {
     })
     .collect()
 }
-pub(super) fn redundant_parentheses(t: T, _: &Config, out: &mut Out) {
+pub(super) fn redundant_parentheses(t: Syntax, _: &Config, out: &mut Edits) {
     let mut exposed: HashSet<N> = HashSet::new();
     for o in t.scan([K::PARENTHESIZED]) {
-        if t.pk(o) == Some(K::PARENTHESIZED)
-            || (!exposed.is_empty() && t.t.last_child(o).is_some_and(|l| exposed.contains(&l)))
+        if t.parent_kind(o) == Some(K::PARENTHESIZED)
+            || (!exposed.is_empty() && t.tree.last_child(o).is_some_and(|l| exposed.contains(&l)))
         {
             continue;
         }
@@ -73,22 +73,22 @@ pub(super) fn redundant_parentheses(t: T, _: &Config, out: &mut Out) {
         let commented = |p: N| t.comments_in(p).any(|x| !t.all(c).contains(&x));
         if redundant_paren(t, o, c, commented(o)) {
             exposed.extend(t.unnested(c, all_brackets));
-            out.push(e(
+            out.push(edit(
                 t.start(o),
                 t.start(c),
                 word_sep(t.char_before(t.start(o))),
             ));
-            out.push(e(t.end(c), t.end(o), word_sep(t.char_at(t.end(o)))));
+            out.push(edit(t.end(c), t.end(o), word_sep(t.char_at(t.end(o)))));
             out.extend(t.breaks_to_spaces(c, all_brackets));
         } else if let Some(s) = second
             && !commented(s)
         {
-            out.push(e(t.start(s), t.start(c), ""));
-            out.push(e(t.end(c), t.end(s), ""))
+            out.push(edit(t.start(s), t.start(c), ""));
+            out.push(edit(t.end(c), t.end(s), ""))
         }
     }
 }
-fn paren_position(t: T, n: N) -> Option<Pos> {
+fn paren_position(t: Syntax, n: N) -> Option<Pos> {
     let p = t.parent(n)?;
     use Pos::*;
     match t.kind(p) {
@@ -109,7 +109,7 @@ fn paren_position(t: T, n: N) -> Option<Pos> {
         _ => is_value_of(t, p, n).then_some(Value),
     }
 }
-fn redundant_paren(t: T, o: N, c: N, commented: bool) -> bool {
+fn redundant_paren(t: Syntax, o: N, c: N, commented: bool) -> bool {
     let Some(pos) = paren_position(t, o) else {
         return false;
     };
@@ -158,10 +158,10 @@ fn redundant_paren(t: T, o: N, c: N, commented: bool) -> bool {
         _ => true,
     }
 }
-fn exposes_type_arguments(t: T, o: N, c: N) -> bool {
+fn exposes_type_arguments(t: Syntax, o: N, c: N) -> bool {
     let has = |k: K| {
         t.all(c)
-            .any(|x| t.kind(x) == k && t.pk(x) == Some(K::OPERATION_REFERENCE))
+            .any(|x| t.kind(x) == k && t.parent_kind(x) == Some(K::OPERATION_REFERENCE))
     };
     let (gt, lt) = (has(K::GT), has(K::LT));
     let angle = |s: N, f: &dyn Fn(N) -> bool| {
@@ -177,7 +177,7 @@ fn exposes_type_arguments(t: T, o: N, c: N) -> bool {
                 .filter(|&a| t.list_separator(Some(a)))
                 .is_some_and(|a| angle(a, &|x| t.start(x) >= t.end(a))))
 }
-fn closes_before(t: T, c: N, o: N) -> bool {
+fn closes_before(t: Syntax, c: N, o: N) -> bool {
     let Some(after) = t.code_after(o) else {
         return true;
     };
@@ -202,13 +202,13 @@ fn closes_before(t: T, c: N, o: N) -> bool {
         && !(t.kind(after) == K::ARROW
             && any(&|x| t.kind(x) == K::TYPE_REFERENCE && t.clashes_with_arrow(x)))
 }
-fn unwrapped(t: T, n: N) -> Option<N> {
+fn unwrapped(t: Syntax, n: N) -> Option<N> {
     match t.kind(n) {
         K::SCRIPT_INITIALIZER | K::PARENTHESIZED => unwrapped(t, t.expr(n)?),
         _ => Some(n),
     }
 }
-fn sibling(t: T, n: N, forward: bool) -> Option<N> {
+fn sibling(t: Syntax, n: N, forward: bool) -> Option<N> {
     let s = t
         .parent(n)
         .filter(|&p| t.kind(p) == K::SCRIPT_INITIALIZER)
@@ -222,7 +222,14 @@ fn sibling(t: T, n: N, forward: bool) -> Option<N> {
         _ => None,
     }
 }
-fn starts_statement(t: T, o: N, c: N, edge: &[N], previous: Option<N>, next: Option<N>) -> bool {
+fn starts_statement(
+    t: Syntax,
+    o: N,
+    c: N,
+    edge: &[N],
+    previous: Option<N>,
+    next: Option<N>,
+) -> bool {
     let first = *edge.last().unwrap();
     let function = edge.iter().copied().find(|&x| t.kind(x) == K::FUN);
     let kw = (t.kind(first) == K::IDENTIFIER && soft_keyword(t.text(first))).then(|| t.text(first));
@@ -252,7 +259,7 @@ fn starts_statement(t: T, o: N, c: N, edge: &[N], previous: Option<N>, next: Opt
         && !modifies
         && function.is_none_or(|f| f == c && t.name(f).is_none())
 }
-fn open_result(t: T, n: Option<N>) -> bool {
+fn open_result(t: Syntax, n: Option<N>) -> bool {
     let Some(n) = n else { return false };
     match t.kind(n) {
         K::IF => {
@@ -273,7 +280,7 @@ fn open_result(t: T, n: Option<N>) -> bool {
         _ => false,
     }
 }
-pub(super) fn empty_annotation_parentheses(t: T, _: &Config, out: &mut Out) {
+pub(super) fn empty_annotation_parentheses(t: Syntax, _: &Config, out: &mut Edits) {
     for a in t.scan([K::ANNOTATION_ENTRY]) {
         let (Some(l), Some(c)) = (t.arg_list(a), t.find(a, K::CONSTRUCTOR_CALLEE)) else {
             continue;
@@ -290,7 +297,7 @@ pub(super) fn empty_annotation_parentheses(t: T, _: &Config, out: &mut Out) {
             let function = || {
                 t.parent(n).is_some_and(|p| {
                     t.kind(p) == K::VALUE_PARAMETER_LIST
-                        && t.pk(p) == Some(K::FUNCTION_TYPE)
+                        && t.parent_kind(p) == Some(K::FUNCTION_TYPE)
                         && t.first(p) == Some(n)
                 })
             };
@@ -300,7 +307,7 @@ pub(super) fn empty_annotation_parentheses(t: T, _: &Config, out: &mut Out) {
                 continue;
             }
         }
-        out.push(e(
+        out.push(edit(
             s,
             z,
             if t.char_at(z).is_none_or(|c| ws_char(c) || c == ']') {

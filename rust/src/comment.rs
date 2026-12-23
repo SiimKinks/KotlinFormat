@@ -7,12 +7,12 @@ use crate::{
 fn indent_len(l: &str) -> usize {
     l.bytes().take_while(|&b| b == b' ' || b == b'\t').count()
 }
-impl<'a> B<'a> {
-    pub fn normalized(&mut self, n: N) -> D<'a> {
+impl<'a> Layout<'a> {
+    pub fn normalized(&mut self, n: N) -> DocRef<'a> {
         if self.any_comment(n) {
             self.verbatim(n)
         } else {
-            self.d.owned(&self.compact_text(n))
+            self.docs.owned(&self.compact_text(n))
         }
     }
     fn indent_of_line_at(&self, at: usize) -> usize {
@@ -22,18 +22,18 @@ impl<'a> B<'a> {
     fn range_from_line_break(&self, start: usize, end: usize) -> std::ops::Range<usize> {
         self.src[..start].rfind('\n').unwrap_or(0)..end
     }
-    pub fn comment(&mut self, n: N) -> D<'a> {
-        let d = self.d;
+    pub fn comment(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
         if self.kind(n) == K::DOC_COMMENT {
             if self.starts_line(n) {
-                if let Some(x) = self.kdoc(self.t.text(n)) {
+                if let Some(x) = self.kdoc(self.syntax.text(n)) {
                     return x;
                 }
             } else {
                 self.kdoc_after_code = true
             }
         }
-        let text = self.t.text(n).trim_end_matches(ws_char);
+        let text = self.syntax.text(n).trim_end_matches(ws_char);
         if !has_nl(text) {
             return d.text(text);
         }
@@ -65,10 +65,10 @@ impl<'a> B<'a> {
         }
         d.at_line(d.slice(p.into_bump_slice()))
     }
-    pub fn verbatim(&mut self, n: N) -> D<'a> {
-        let d = self.d;
+    pub fn verbatim(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
         let start = self.start(n);
-        let text = self.t.text(n).trim_end_matches(ws_char);
+        let text = self.syntax.text(n).trim_end_matches(ws_char);
         let range = if has_nl(text) {
             self.range_from_line_break(start, start + text.len())
         } else {
@@ -81,7 +81,7 @@ impl<'a> B<'a> {
         let base = self.indent_of_line_at(start);
         let mut p = self.vec();
         let mut pos = 0;
-        for s in self.t.all(n) {
+        for s in self.syntax.all(n) {
             if self.kind(s) != K::STRING_TEMPLATE || !has_nl(self.text(s)) {
                 continue;
             }
@@ -108,7 +108,7 @@ impl<'a> B<'a> {
                 c = c.trim_end_matches(ws_char)
             }
             if !c.is_empty() {
-                p.push(self.d.text(c))
+                p.push(self.docs.text(c))
             }
         }
     }

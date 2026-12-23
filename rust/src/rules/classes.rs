@@ -1,12 +1,12 @@
 use super::query::{before_companion_block, before_lambda, modifier_text};
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::tree::*;
 
-pub(super) fn empty_class_body(t: T, _: &Config, out: &mut Out) {
+pub(super) fn empty_class_body(t: Syntax, _: &Config, out: &mut Edits) {
     for b in t.scan([K::CLASS_BODY]) {
         if t.parent(b).is_some_and(|o| {
             t.kind(o) == K::COMPANION_BLOCK
-                || t.kind(o) == K::OBJECT_DECLARATION && t.pk(o) == Some(K::OBJECT_LITERAL)
+                || t.kind(o) == K::OBJECT_DECLARATION && t.parent_kind(o) == Some(K::OBJECT_LITERAL)
         }) || before_lambda(t, b)
             || before_companion_block(t, b)
             || !t
@@ -15,14 +15,14 @@ pub(super) fn empty_class_body(t: T, _: &Config, out: &mut Out) {
         {
             continue;
         }
-        out.push(e(
+        out.push(edit(
             t.start(t.prev(b).filter(|&p| is_ws(t.kind(p))).unwrap_or(b)),
             t.end(b),
             "",
         ));
     }
 }
-fn constructor_start(t: T, c: N) -> Option<usize> {
+fn constructor_start(t: Syntax, c: N) -> Option<usize> {
     let p = t.prev_leaf(c);
     if t.leaves_before(c)
         .find(|&x| !is_ws(t.kind(x)))
@@ -35,7 +35,7 @@ fn constructor_start(t: T, c: N) -> Option<usize> {
         _ => t.start(c),
     })
 }
-pub(super) fn constructor_keyword(t: T, _: &Config, out: &mut Out) {
+pub(super) fn constructor_keyword(t: Syntax, _: &Config, out: &mut Edits) {
     for c in t.scan([K::PRIMARY_CONSTRUCTOR]) {
         let Some(p) = t.param_list(c) else { continue };
         if !t.has(c, K::CONSTRUCTOR_KEYWORD)
@@ -45,11 +45,11 @@ pub(super) fn constructor_keyword(t: T, _: &Config, out: &mut Out) {
             continue;
         }
         if let Some(s) = constructor_start(t, c) {
-            out.push(e(s, t.start(p), ""))
+            out.push(edit(s, t.start(p), ""))
         }
     }
 }
-pub(super) fn empty_primary_constructor(t: T, _: &Config, out: &mut Out) {
+pub(super) fn empty_primary_constructor(t: Syntax, _: &Config, out: &mut Edits) {
     for c in t.scan([K::PRIMARY_CONSTRUCTOR]) {
         let k = t.parent(c).unwrap();
         if !is_class(t.kind(k)) {
@@ -80,7 +80,7 @@ pub(super) fn empty_primary_constructor(t: T, _: &Config, out: &mut Out) {
                 }),
             };
         if !absorbs && let Some(s) = constructor_start(t, c) {
-            out.push(e(s, t.end(c), ""))
+            out.push(edit(s, t.end(c), ""))
         }
     }
 }

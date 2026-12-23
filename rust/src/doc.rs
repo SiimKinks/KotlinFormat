@@ -1,10 +1,10 @@
 use crate::text::{has_nl, width};
 use bumpalo::Bump;
-pub type D<'a> = &'a Doc<'a>;
-pub type Gid = u32;
+pub type DocRef<'a> = &'a Doc<'a>;
+pub type GroupId = u32;
 
 pub struct Doc<'a> {
-    pub k: Dk<'a>,
+    pub kind: DocKind<'a>,
     pub hard: bool,
     pub is_flat: bool,
     pub plain: bool,
@@ -12,61 +12,61 @@ pub struct Doc<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub enum Dk<'a> {
+pub enum DocKind<'a> {
     Text(&'a str),
     Verb(&'a str),
     Line(&'static str),
-    IfBreak(D<'a>),
+    IfBreak(DocRef<'a>),
     Hard,
-    Indent(i32, D<'a>),
-    AtLine(D<'a>),
-    AtCol(D<'a>),
+    Indent(i32, DocRef<'a>),
+    AtLine(DocRef<'a>),
+    AtCol(DocRef<'a>),
     Mark(u32),
     Since {
         id: u32,
-        brk: D<'a>,
-        flat: D<'a>,
+        broken: DocRef<'a>,
+        flat: DocRef<'a>,
     },
-    Cat(&'a [D<'a>]),
+    Cat(&'a [DocRef<'a>]),
     Short {
         max: i32,
-        short: D<'a>,
-        long: D<'a>,
+        short: DocRef<'a>,
+        long: DocRef<'a>,
         exact: bool,
     },
     ShortFirst {
         max: i32,
-        doc: D<'a>,
+        doc: DocRef<'a>,
     },
     Fits {
-        measure: D<'a>,
-        flat: D<'a>,
-        brk: D<'a>,
-        with: Option<Gid>,
+        measure: DocRef<'a>,
+        flat: DocRef<'a>,
+        broken: DocRef<'a>,
+        with: Option<GroupId>,
         last: bool,
     },
-    Igb {
-        id: Gid,
-        brk: D<'a>,
-        flat: D<'a>,
-        und: Option<D<'a>>,
+    IfGroupBroken {
+        id: GroupId,
+        broken: DocRef<'a>,
+        flat: DocRef<'a>,
+        undecided: Option<DocRef<'a>>,
     },
-    Group(G<'a>),
+    Group(Group<'a>),
     FirstLineEnd,
     AlignedEnd,
 }
 #[derive(Clone, Copy)]
-pub struct G<'a> {
-    pub doc: D<'a>,
+pub struct Group<'a> {
+    pub doc: DocRef<'a>,
     pub force: bool,
-    pub id: Option<Gid>,
-    pub with: Option<Gid>,
+    pub id: Option<GroupId>,
+    pub with: Option<GroupId>,
     pub last: bool,
     pub aligned: Option<i32>,
 }
-impl<'a> G<'a> {
-    pub fn new(doc: D<'a>) -> Self {
-        G {
+impl<'a> Group<'a> {
+    pub fn new(doc: DocRef<'a>) -> Self {
+        Group {
             doc,
             force: false,
             id: None,
@@ -76,71 +76,75 @@ impl<'a> G<'a> {
         }
     }
     pub fn force(self, force: bool) -> Self {
-        G { force, ..self }
+        Group { force, ..self }
     }
-    pub fn id(self, id: Option<Gid>) -> Self {
-        G { id, ..self }
+    pub fn id(self, id: Option<GroupId>) -> Self {
+        Group { id, ..self }
     }
-    pub fn with(self, with: Option<Gid>) -> Self {
-        G { with, ..self }
+    pub fn with(self, with: Option<GroupId>) -> Self {
+        Group { with, ..self }
     }
     pub fn last(self, last: bool) -> Self {
-        G { last, ..self }
+        Group { last, ..self }
     }
 }
 
-pub const NO: i32 = -1;
-const fn leaf(k: Dk<'static>, hard: bool, is_flat: bool, width: i32) -> Doc<'static> {
+pub const HAS_LINE_BREAK: i32 = -1;
+const fn leaf(kind: DocKind<'static>, hard: bool, is_flat: bool, width: i32) -> Doc<'static> {
     Doc {
-        k,
+        kind,
         hard,
         is_flat,
-        plain: !hard && !matches!(k, Dk::FirstLineEnd | Dk::AlignedEnd),
+        plain: !hard && !matches!(kind, DocKind::FirstLineEnd | DocKind::AlignedEnd),
         width,
     }
 }
-pub static HARD_: Doc<'static> = leaf(Dk::Hard, true, true, NO);
-pub static LINE_: Doc<'static> = leaf(Dk::Line(" "), false, false, 1);
-pub static SOFT_: Doc<'static> = leaf(Dk::Line(""), false, false, 0);
-pub static EMPTY_: Doc<'static> = leaf(Dk::Cat(&[]), false, true, 0);
-pub static SPACE_: Doc<'static> = leaf(Dk::Text(" "), false, true, 1);
-pub static BLANK_: Doc<'static> = leaf(Dk::Cat(&[&HARD_, &HARD_]), true, true, NO);
-pub static FIRST_LINE_END: Doc<'static> = leaf(Dk::FirstLineEnd, false, true, 0);
-pub static ALIGNED_END: Doc<'static> = leaf(Dk::AlignedEnd, false, true, 0);
-pub fn hard<'a>() -> D<'a> {
+pub static HARD_: Doc<'static> = leaf(DocKind::Hard, true, true, HAS_LINE_BREAK);
+pub static LINE_: Doc<'static> = leaf(DocKind::Line(" "), false, false, 1);
+pub static SOFT_: Doc<'static> = leaf(DocKind::Line(""), false, false, 0);
+pub static EMPTY_: Doc<'static> = leaf(DocKind::Cat(&[]), false, true, 0);
+pub static SPACE_: Doc<'static> = leaf(DocKind::Text(" "), false, true, 1);
+pub static BLANK_: Doc<'static> = leaf(DocKind::Cat(&[&HARD_, &HARD_]), true, true, HAS_LINE_BREAK);
+pub static FIRST_LINE_END: Doc<'static> = leaf(DocKind::FirstLineEnd, false, true, 0);
+pub static ALIGNED_END: Doc<'static> = leaf(DocKind::AlignedEnd, false, true, 0);
+pub fn hard<'a>() -> DocRef<'a> {
     &HARD_
 }
-pub fn line<'a>() -> D<'a> {
+pub fn line<'a>() -> DocRef<'a> {
     &LINE_
 }
-pub fn soft<'a>() -> D<'a> {
+pub fn soft<'a>() -> DocRef<'a> {
     &SOFT_
 }
-pub fn empty<'a>() -> D<'a> {
+pub fn empty<'a>() -> DocRef<'a> {
     &EMPTY_
 }
-pub fn space<'a>() -> D<'a> {
+pub fn space<'a>() -> DocRef<'a> {
     &SPACE_
 }
-pub fn blank<'a>() -> D<'a> {
+pub fn blank<'a>() -> DocRef<'a> {
     &BLANK_
 }
 
-pub const MAX: i32 = i32::MAX;
+pub const UNBOUNDED: i32 = i32::MAX;
 
 impl<'a> Doc<'a> {
-    pub fn w(&self) -> i32 {
-        if self.width == NO { MAX } else { self.width }
+    pub fn width_or_max(&self) -> i32 {
+        if self.width == HAS_LINE_BREAK {
+            UNBOUNDED
+        } else {
+            self.width
+        }
     }
     pub fn is_hard_line(&self) -> bool {
-        matches!(self.k, Dk::Hard)
+        matches!(self.kind, DocKind::Hard)
     }
     fn last_parts<'b>(&'b self, out: &mut Vec<&'b Doc<'a>>) {
         if out.len() >= 2 {
             return;
         }
-        match self.k {
-            Dk::Cat(p) => {
+        match self.kind {
+            DocKind::Cat(p) => {
                 for d in p.iter().rev() {
                     d.last_parts(out);
                     if out.len() >= 2 {
@@ -148,48 +152,52 @@ impl<'a> Doc<'a> {
                     }
                 }
             }
-            Dk::Indent(_, d) | Dk::AtLine(d) | Dk::AtCol(d) => d.last_parts(out),
-            Dk::Group(g) => g.doc.last_parts(out),
+            DocKind::Indent(_, d) | DocKind::AtLine(d) | DocKind::AtCol(d) => d.last_parts(out),
+            DocKind::Group(g) => g.doc.last_parts(out),
             _ => out.push(self),
         }
     }
     pub fn ends_with_brace_line(&self) -> bool {
         let mut v = vec![];
         self.last_parts(&mut v);
-        v.len() == 2 && matches!(v[0].k, Dk::Text("}")) && v[1].is_hard_line()
+        v.len() == 2 && matches!(v[0].kind, DocKind::Text("}")) && v[1].is_hard_line()
     }
 }
 
 #[derive(Clone, Copy)]
-pub struct Dx<'a>(pub &'a Bump);
-impl<'a> Dx<'a> {
+pub struct DocArena<'a>(pub &'a Bump);
+impl<'a> DocArena<'a> {
     #[inline]
-    fn mk(self, k: Dk<'a>, hard: bool, is_flat: bool, width: i32) -> D<'a> {
+    fn mk(self, kind: DocKind<'a>, hard: bool, is_flat: bool, width: i32) -> DocRef<'a> {
         let plain = !hard
-            && width != NO
-            && match k {
-                Dk::Text(_) | Dk::Verb(_) | Dk::Line(_) | Dk::IfBreak(_) | Dk::Mark(_) => true,
-                Dk::Indent(_, d) | Dk::AtLine(d) | Dk::AtCol(d) => d.plain,
-                Dk::Cat(_) => unreachable!(),
-                Dk::Group(g) => g.with.is_none() && g.doc.plain,
+            && width != HAS_LINE_BREAK
+            && match kind {
+                DocKind::Text(_)
+                | DocKind::Verb(_)
+                | DocKind::Line(_)
+                | DocKind::IfBreak(_)
+                | DocKind::Mark(_) => true,
+                DocKind::Indent(_, d) | DocKind::AtLine(d) | DocKind::AtCol(d) => d.plain,
+                DocKind::Cat(_) => unreachable!(),
+                DocKind::Group(g) => g.with.is_none() && g.doc.plain,
                 _ => false,
             };
         self.0.alloc(Doc {
-            k,
+            kind,
             hard,
             is_flat,
             plain,
             width,
         })
     }
-    pub fn text(self, s: &'a str) -> D<'a> {
+    pub fn text(self, s: &'a str) -> DocRef<'a> {
         debug_assert!(!s.contains('\n'));
-        self.mk(Dk::Text(s), false, true, width(s))
+        self.mk(DocKind::Text(s), false, true, width(s))
     }
-    pub fn owned(self, s: &str) -> D<'a> {
+    pub fn owned(self, s: &str) -> DocRef<'a> {
         self.text(self.0.alloc_str(s))
     }
-    pub fn join(self, parts: &[&str]) -> D<'a> {
+    pub fn join(self, parts: &[&str]) -> DocRef<'a> {
         let mut s = bumpalo::collections::String::with_capacity_in(
             parts.iter().map(|p| p.len()).sum(),
             self.0,
@@ -199,11 +207,16 @@ impl<'a> Dx<'a> {
         }
         self.text(s.into_bump_str())
     }
-    pub fn verb(self, s: &'a str) -> D<'a> {
+    pub fn verb(self, s: &'a str) -> DocRef<'a> {
         let nl = has_nl(s);
-        self.mk(Dk::Verb(s), nl, true, if nl { NO } else { width(s) })
+        self.mk(
+            DocKind::Verb(s),
+            nl,
+            true,
+            if nl { HAS_LINE_BREAK } else { width(s) },
+        )
     }
-    pub fn slice(self, p: &'a [D<'a>]) -> D<'a> {
+    pub fn slice(self, p: &'a [DocRef<'a>]) -> DocRef<'a> {
         if p.is_empty() {
             return empty();
         }
@@ -212,54 +225,54 @@ impl<'a> Dx<'a> {
             hard |= d.hard;
             flat &= d.is_flat;
             plain &= d.plain;
-            w = if w == NO || d.width == NO {
-                NO
+            w = if w == HAS_LINE_BREAK || d.width == HAS_LINE_BREAK {
+                HAS_LINE_BREAK
             } else {
                 w + d.width
             }
         }
         self.0.alloc(Doc {
-            k: Dk::Cat(p),
+            kind: DocKind::Cat(p),
             hard,
             is_flat: flat,
             plain,
             width: w,
         })
     }
-    pub fn cat(self, p: &[D<'a>]) -> D<'a> {
+    pub fn cat(self, p: &[DocRef<'a>]) -> DocRef<'a> {
         if p.is_empty() {
             empty()
         } else {
             self.slice(self.0.alloc_slice_copy(p))
         }
     }
-    pub fn indent(self, n: i32, p: &[D<'a>]) -> D<'a> {
+    pub fn indent(self, n: i32, p: &[DocRef<'a>]) -> DocRef<'a> {
         let d = if p.len() == 1 { p[0] } else { self.cat(p) };
-        self.mk(Dk::Indent(n, d), d.hard, d.is_flat, d.width)
+        self.mk(DocKind::Indent(n, d), d.hard, d.is_flat, d.width)
     }
-    pub fn if_break(self, d: D<'a>) -> D<'a> {
-        self.mk(Dk::IfBreak(d), false, false, 0)
+    pub fn if_break(self, d: DocRef<'a>) -> DocRef<'a> {
+        self.mk(DocKind::IfBreak(d), false, false, 0)
     }
-    pub fn at_line(self, d: D<'a>) -> D<'a> {
-        self.mk(Dk::AtLine(d), d.hard, d.is_flat, d.width)
+    pub fn at_line(self, d: DocRef<'a>) -> DocRef<'a> {
+        self.mk(DocKind::AtLine(d), d.hard, d.is_flat, d.width)
     }
-    pub fn at_col(self, d: D<'a>) -> D<'a> {
-        self.mk(Dk::AtCol(d), d.hard, d.is_flat, d.width)
+    pub fn at_col(self, d: DocRef<'a>) -> DocRef<'a> {
+        self.mk(DocKind::AtCol(d), d.hard, d.is_flat, d.width)
     }
-    pub fn mark(self, id: u32) -> D<'a> {
-        self.mk(Dk::Mark(id), false, true, 0)
+    pub fn mark(self, id: u32) -> DocRef<'a> {
+        self.mk(DocKind::Mark(id), false, true, 0)
     }
-    pub fn since(self, id: u32, brk: D<'a>, flat: D<'a>) -> D<'a> {
+    pub fn since(self, id: u32, broken: DocRef<'a>, flat: DocRef<'a>) -> DocRef<'a> {
         self.mk(
-            Dk::Since { id, brk, flat },
+            DocKind::Since { id, broken, flat },
             flat.hard,
-            brk.is_flat && flat.is_flat,
+            broken.is_flat && flat.is_flat,
             flat.width,
         )
     }
-    pub fn short(self, max: i32, short: D<'a>, long: D<'a>, exact: bool) -> D<'a> {
+    pub fn short(self, max: i32, short: DocRef<'a>, long: DocRef<'a>, exact: bool) -> DocRef<'a> {
         self.mk(
-            Dk::Short {
+            DocKind::Short {
                 max,
                 short,
                 long,
@@ -270,9 +283,9 @@ impl<'a> Dx<'a> {
             short.width,
         )
     }
-    pub fn short_first(self, max: i32, doc: D<'a>) -> D<'a> {
+    pub fn short_first(self, max: i32, doc: DocRef<'a>) -> DocRef<'a> {
         self.mk(
-            Dk::ShortFirst { max, doc },
+            DocKind::ShortFirst { max, doc },
             doc.hard,
             doc.is_flat,
             doc.width,
@@ -280,17 +293,17 @@ impl<'a> Dx<'a> {
     }
     pub fn fits_with(
         self,
-        measure: D<'a>,
-        flat: D<'a>,
-        brk: D<'a>,
-        with: Option<Gid>,
+        measure: DocRef<'a>,
+        flat: DocRef<'a>,
+        broken: DocRef<'a>,
+        with: Option<GroupId>,
         last: bool,
-    ) -> D<'a> {
+    ) -> DocRef<'a> {
         self.mk(
-            Dk::Fits {
+            DocKind::Fits {
                 measure,
                 flat,
-                brk,
+                broken,
                 with,
                 last,
             },
@@ -299,72 +312,92 @@ impl<'a> Dx<'a> {
             flat.width,
         )
     }
-    pub fn fits(self, measure: D<'a>, flat: D<'a>, brk: D<'a>) -> D<'a> {
-        self.fits_with(measure, flat, brk, None, false)
+    pub fn fits(self, measure: DocRef<'a>, flat: DocRef<'a>, broken: DocRef<'a>) -> DocRef<'a> {
+        self.fits_with(measure, flat, broken, None, false)
     }
-    pub fn igb(self, id: Gid, brk: D<'a>, flat: D<'a>, und: Option<D<'a>>) -> D<'a> {
+    pub fn if_group_broken(
+        self,
+        id: GroupId,
+        broken: DocRef<'a>,
+        flat: DocRef<'a>,
+        undecided: Option<DocRef<'a>>,
+    ) -> DocRef<'a> {
         self.mk(
-            Dk::Igb { id, brk, flat, und },
+            DocKind::IfGroupBroken {
+                id,
+                broken,
+                flat,
+                undecided,
+            },
             flat.hard,
-            brk.is_flat && flat.is_flat && und.is_none_or(|u| u.is_flat),
+            broken.is_flat && flat.is_flat && undecided.is_none_or(|u| u.is_flat),
             flat.width,
         )
     }
-    pub fn g(self, g: G<'a>) -> D<'a> {
-        self.mk(Dk::Group(g), g.force || g.doc.hard, false, g.doc.width)
+    pub fn grouped(self, g: Group<'a>) -> DocRef<'a> {
+        self.mk(DocKind::Group(g), g.force || g.doc.hard, false, g.doc.width)
     }
-    pub fn group(self, p: &[D<'a>]) -> D<'a> {
+    pub fn group(self, p: &[DocRef<'a>]) -> DocRef<'a> {
         let d = self.cat(p);
-        self.g(G::new(d))
+        self.grouped(Group::new(d))
     }
 
-    pub fn flat(self, d: D<'a>) -> D<'a> {
+    pub fn flat(self, d: DocRef<'a>) -> DocRef<'a> {
         if d.is_flat {
             return d;
         }
-        match d.k {
-            Dk::Line(s) => self.text(s),
-            Dk::IfBreak(_) => empty(),
-            Dk::Indent(n, x) => self.indent(n, &[self.flat(x)]),
-            Dk::AtLine(x) => self.at_line(self.flat(x)),
-            Dk::AtCol(x) => self.at_col(self.flat(x)),
-            Dk::Cat(p) => self.slice(self.0.alloc_slice_fill_iter(p.iter().map(|x| self.flat(x)))),
-            Dk::Short {
+        match d.kind {
+            DocKind::Line(s) => self.text(s),
+            DocKind::IfBreak(_) => empty(),
+            DocKind::Indent(n, x) => self.indent(n, &[self.flat(x)]),
+            DocKind::AtLine(x) => self.at_line(self.flat(x)),
+            DocKind::AtCol(x) => self.at_col(self.flat(x)),
+            DocKind::Cat(p) => {
+                self.slice(self.0.alloc_slice_fill_iter(p.iter().map(|x| self.flat(x))))
+            }
+            DocKind::Short {
                 max,
                 short,
                 long,
                 exact,
             } => self.short(max, self.flat(short), self.flat(long), exact),
-            Dk::ShortFirst { max, doc } => self.short_first(max, self.flat(doc)),
-            Dk::Fits { flat, .. } => self.flat(flat),
-            Dk::Igb { id, brk, flat, und } => self.igb(
+            DocKind::ShortFirst { max, doc } => self.short_first(max, self.flat(doc)),
+            DocKind::Fits { flat, .. } => self.flat(flat),
+            DocKind::IfGroupBroken {
                 id,
-                self.flat(brk),
+                broken,
+                flat,
+                undecided,
+            } => self.if_group_broken(
+                id,
+                self.flat(broken),
                 self.flat(flat),
-                und.map(|u| self.flat(u)),
+                undecided.map(|u| self.flat(u)),
             ),
-            Dk::Since { id, brk, flat } => self.since(id, self.flat(brk), self.flat(flat)),
-            Dk::Group(g) => self.flat(g.doc),
+            DocKind::Since { id, broken, flat } => {
+                self.since(id, self.flat(broken), self.flat(flat))
+            }
+            DocKind::Group(g) => self.flat(g.doc),
             _ => d,
         }
     }
-    pub fn break_group(self, d: D<'a>, id: Gid) -> D<'a> {
-        let go = |x: D<'a>| self.break_group(x, id);
-        let same = |a: D<'a>, b: D<'a>| std::ptr::eq(a, b);
-        match d.k {
-            Dk::Group(g) => {
+    pub fn break_group(self, d: DocRef<'a>, id: GroupId) -> DocRef<'a> {
+        let go = |x: DocRef<'a>| self.break_group(x, id);
+        let same = |a: DocRef<'a>, b: DocRef<'a>| std::ptr::eq(a, b);
+        match d.kind {
+            DocKind::Group(g) => {
                 if g.id == Some(id) {
-                    self.g(g.force(true))
+                    self.grouped(g.force(true))
                 } else {
                     let x = go(g.doc);
                     if same(x, g.doc) {
                         d
                     } else {
-                        self.g(G { doc: x, ..g })
+                        self.grouped(Group { doc: x, ..g })
                     }
                 }
             }
-            Dk::Cat(p) => {
+            DocKind::Cat(p) => {
                 let v = self.0.alloc_slice_fill_iter(p.iter().map(|x| go(x)));
                 if v.iter().zip(p).all(|(a, b)| same(a, b)) {
                     d
@@ -372,43 +405,47 @@ impl<'a> Dx<'a> {
                     self.slice(v)
                 }
             }
-            Dk::IfBreak(x) => {
+            DocKind::IfBreak(x) => {
                 let y = go(x);
                 if same(x, y) { d } else { self.if_break(y) }
             }
-            Dk::Indent(n, x) => {
+            DocKind::Indent(n, x) => {
                 let y = go(x);
                 if same(x, y) { d } else { self.indent(n, &[y]) }
             }
-            Dk::AtLine(x) => {
+            DocKind::AtLine(x) => {
                 let y = go(x);
                 if same(x, y) { d } else { self.at_line(y) }
             }
-            Dk::AtCol(x) => {
+            DocKind::AtCol(x) => {
                 let y = go(x);
                 if same(x, y) { d } else { self.at_col(y) }
             }
-            Dk::Since { id: m, brk, flat } => self.since(m, go(brk), go(flat)),
-            Dk::Short {
+            DocKind::Since {
+                id: m,
+                broken,
+                flat,
+            } => self.since(m, go(broken), go(flat)),
+            DocKind::Short {
                 max,
                 short,
                 long,
                 exact,
             } => self.short(max, go(short), go(long), exact),
-            Dk::ShortFirst { max, doc } => self.short_first(max, go(doc)),
-            Dk::Fits {
+            DocKind::ShortFirst { max, doc } => self.short_first(max, go(doc)),
+            DocKind::Fits {
                 measure,
                 flat,
-                brk,
+                broken,
                 with,
                 last,
-            } => self.fits_with(measure, go(flat), go(brk), with, last),
-            Dk::Igb {
+            } => self.fits_with(measure, go(flat), go(broken), with, last),
+            DocKind::IfGroupBroken {
                 id: i,
-                brk,
+                broken,
                 flat,
-                und,
-            } => self.igb(i, go(brk), go(flat), und.map(go)),
+                undecided,
+            } => self.if_group_broken(i, go(broken), go(flat), undecided.map(go)),
             _ => d,
         }
     }

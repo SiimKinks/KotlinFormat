@@ -11,7 +11,7 @@ mod query;
 mod semicolons;
 mod types;
 
-use crate::{config::Config, tree::T};
+use crate::{config::Config, tree::Syntax};
 use accessors::{accessor_type, redundant_accessor};
 use braces::{else_braces, loop_braces, when_braces};
 use classes::{constructor_keyword, empty_class_body, empty_primary_constructor};
@@ -34,7 +34,7 @@ pub struct Edit {
     pub rep: String,
 }
 
-fn e(start: usize, end: usize, rep: impl Into<String>) -> Edit {
+fn edit(start: usize, end: usize, rep: impl Into<String>) -> Edit {
     Edit {
         start,
         end,
@@ -42,9 +42,9 @@ fn e(start: usize, end: usize, rep: impl Into<String>) -> Edit {
     }
 }
 
-type Out = Vec<Edit>;
+type Edits = Vec<Edit>;
 
-pub fn apply(text: &str, edits: &mut Out) -> String {
+pub fn apply(text: &str, edits: &mut Edits) -> String {
     edits.sort_by_key(|x| (x.start, x.end));
     for w in edits.windows(2) {
         assert!(
@@ -65,7 +65,7 @@ pub fn apply(text: &str, edits: &mut Out) -> String {
     s
 }
 
-pub type RuleFn = fn(T, &Config, &mut Out);
+pub type RuleFn = fn(Syntax, &Config, &mut Edits);
 pub const RULES: [(&str, RuleFn); 26] = [
     ("redundantSemicolons", semicolons),
     ("expressionBody", expression_body),

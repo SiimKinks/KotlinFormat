@@ -2,7 +2,7 @@ use kotlinformat::{
     config::Config,
     format::{Formatted, format, format_with_diagnostics, parse},
     settings::Settings,
-    tree::{K, T},
+    tree::{K, Syntax},
 };
 use std::{fs, path::Path};
 struct Random(u64);
@@ -25,11 +25,7 @@ impl Random {
 }
 fn perturb(source: &str, script: bool, layout: &Formatted, random: &mut Random) -> String {
     let tree = parse(source, script).unwrap();
-    let t = T {
-        t: &tree,
-        src: source,
-        script,
-    };
+    let t = Syntax::new(&tree, script);
     let fallbacks = layout.fallbacks.iter().map(|(range, _)| range);
     let kept: Vec<_> = fallbacks.chain(&layout.anchored).collect();
     t.all(0)

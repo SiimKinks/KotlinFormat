@@ -3,14 +3,14 @@ use crate::text::{has_nl, unquote, ws_char};
 pub type N = u32;
 
 #[derive(Clone, Copy)]
-pub struct T<'a> {
-    pub t: &'a Tree,
+pub struct Syntax<'a> {
+    pub tree: &'a Tree,
     pub src: &'a str,
     pub script: bool,
 }
 
 pub struct Kids<'a> {
-    t: T<'a>,
+    syntax: Syntax<'a>,
     next: N,
     end: N,
 }
@@ -22,7 +22,7 @@ impl Iterator for Kids<'_> {
         if c >= self.end {
             return None;
         }
-        self.next = self.t.t.subtree_end(c);
+        self.next = self.syntax.tree.subtree_end(c);
         Some(c)
     }
 }
@@ -311,10 +311,17 @@ pub const MEMBERSHIP: i32 = 5;
 pub const COMPARISON: i32 = 6;
 pub const EQUALITY: i32 = 7;
 
-impl<'a> T<'a> {
+impl<'a> Syntax<'a> {
+    pub fn new(tree: &'a Tree, script: bool) -> Self {
+        Syntax {
+            tree,
+            src: tree.text(),
+            script,
+        }
+    }
     #[inline]
     pub fn kind(self, n: N) -> K {
-        self.t.kind(n)
+        self.tree.kind(n)
     }
     #[inline]
     pub fn is(self, n: Option<N>, k: K) -> bool {
@@ -322,43 +329,43 @@ impl<'a> T<'a> {
     }
     #[inline]
     pub fn parent(self, n: N) -> Option<N> {
-        self.t.parent(n)
+        self.tree.parent(n)
     }
-    pub fn pk(self, n: N) -> Option<K> {
+    pub fn parent_kind(self, n: N) -> Option<K> {
         self.parent(n).map(|p| self.kind(p))
     }
     #[inline]
     pub fn first(self, n: N) -> Option<N> {
-        self.t.first_child(n)
+        self.tree.first_child(n)
     }
     #[inline]
     pub fn next(self, n: N) -> Option<N> {
-        self.t.next_sibling(n)
+        self.tree.next_sibling(n)
     }
     #[inline]
     pub fn prev(self, n: N) -> Option<N> {
-        self.t.prev_sibling(n)
+        self.tree.prev_sibling(n)
     }
     pub fn start(self, n: N) -> usize {
-        self.t.text_range(n).start() as usize
+        self.tree.text_range(n).start() as usize
     }
     pub fn end(self, n: N) -> usize {
-        self.t.text_range(n).end() as usize
+        self.tree.text_range(n).end() as usize
     }
     #[inline]
     pub fn text(self, n: N) -> &'a str {
-        let r = self.t.text_range(n);
+        let r = self.tree.text_range(n);
         &self.src[r.start() as usize..r.end() as usize]
     }
     #[inline]
     pub fn empty(self, n: N) -> bool {
-        self.t.text_range(n).is_empty()
+        self.tree.text_range(n).is_empty()
     }
     pub fn kids(self, n: N) -> Kids<'a> {
         Kids {
-            t: self,
+            syntax: self,
             next: n + 1,
-            end: self.t.subtree_end(n),
+            end: self.tree.subtree_end(n),
         }
     }
     pub fn sig(self, n: N) -> impl Iterator<Item = N> + 'a {
@@ -366,7 +373,7 @@ impl<'a> T<'a> {
             .filter(move |&c| !is_ws(self.kind(c)) && !self.empty(c))
     }
     pub fn all(self, n: N) -> std::ops::Range<N> {
-        n..self.t.subtree_end(n)
+        n..self.tree.subtree_end(n)
     }
     pub fn find(self, n: N, k: K) -> Option<N> {
         self.kids(n).find(|&c| self.kind(c) == k)
@@ -401,10 +408,10 @@ impl<'a> T<'a> {
         None
     }
     pub fn next_leaf(self, n: N) -> Option<N> {
-        (self.t.subtree_end(n)..self.t.len() as N).find(|&i| self.t.is_token(i))
+        (self.tree.subtree_end(n)..self.tree.len() as N).find(|&i| self.tree.is_token(i))
     }
     pub fn prev_leaf(self, n: N) -> Option<N> {
-        (0..n).rev().find(|&i| self.t.is_token(i))
+        (0..n).rev().find(|&i| self.tree.is_token(i))
     }
     pub fn ancestors(self, n: N) -> impl Iterator<Item = N> + 'a {
         std::iter::successors(self.parent(n), move |&p| self.parent(p))
@@ -515,7 +522,7 @@ impl<'a> T<'a> {
         self.all(n).any(|c| is_comment(self.kind(c)))
     }
     pub fn ws_inside(self, n: N) -> bool {
-        (n + 1..self.t.subtree_end(n)).any(|c| {
+        (n + 1..self.tree.subtree_end(n)).any(|c| {
             let k = self.kind(c);
             is_ws(k) || is_comment(k)
         })
@@ -533,7 +540,7 @@ impl<'a> T<'a> {
         is_comment(self.kind(n))
     }
     pub fn ends_with_line_comment(self, n: N) -> bool {
-        self.kind(self.t.subtree_end(n) - 1) == K::EOL_COMMENT
+        self.kind(self.tree.subtree_end(n) - 1) == K::EOL_COMMENT
     }
     pub fn starts_line(self, n: N) -> bool {
         let before = &self.src[..self.start(n)];

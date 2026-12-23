@@ -1,20 +1,20 @@
 use crate::{builder::*, doc::*, text::has_nl, tree::*};
-impl<'a> B<'a> {
+impl<'a> Layout<'a> {
     fn if_part(&self, n: N, k: K) -> Option<N> {
         self.expr_under(n, k)
     }
-    fn no_comments(&self, n: N) -> R<()> {
+    fn no_comments(&self, n: N) -> LayoutResult<()> {
         ensure(!self.kids(n).any(|c| self.is_cmt(c)))
     }
     pub fn if_expression(
         &mut self,
         node: N,
-        break_with: Option<Gid>,
+        break_with: Option<GroupId>,
         carried: &[N],
         end_of_chain: Option<N>,
-    ) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    ) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let condition = self.if_part(node, K::CONDITION).ok_or(Unsupported)?;
         let then = self.if_part(node, K::THEN).ok_or(Unsupported)?;
         let otherwise = self.if_part(node, K::ELSE);
@@ -48,7 +48,7 @@ impl<'a> B<'a> {
             .copied()
             .filter(|&x| before_else.is_empty() && !else_if && opens(x));
         let cond = self.if_condition(condition)?;
-        let id = self.gid();
+        let id = self.new_group();
         let else_doc = match otherwise {
             None => empty(),
             Some(o) => {
@@ -87,17 +87,17 @@ impl<'a> B<'a> {
             .chain(end_of_chain.filter(|_| otherwise.is_none()))
             .collect();
         let then_doc = self.branch(then, id, opening, &leading, &trailing)?;
-        let pk = t.pk(node);
+        let pk = t.parent_kind(node);
         if pk != Some(K::ELSE) {
             self.claimed.extend(end_of_chain)
         }
         let doc = d.cat(&[d.text("if "), cond, space(), then_doc, else_doc]);
-        let long = pk == Some(K::BLOCK) && doc.w() > SHORT_IF;
+        let long = pk == Some(K::BLOCK) && doc.width_or_max() > SHORT_IF;
         let force = self.has_if_comments(node) || long;
-        Ok(d.g(G::new(doc).force(force).id(Some(id)).with(break_with)))
+        Ok(d.grouped(Group::new(doc).force(force).id(Some(id)).with(break_with)))
     }
     pub fn end_of_chain(&mut self, node: N) -> Option<N> {
-        let t = self.t;
+        let t = self.syntax;
         if !self.has_if_comments(node) {
             return None;
         }
@@ -114,7 +114,9 @@ impl<'a> B<'a> {
         }
         let p = t.parent(node)?;
         let pk = t.kind(p);
-        if (pk == K::BLOCK && t.pk(p) == Some(K::WHEN_ENTRY)) || (pk != K::BLOCK && !is_decl(pk)) {
+        if (pk == K::BLOCK && t.parent_kind(p) == Some(K::WHEN_ENTRY))
+            || (pk != K::BLOCK && !is_decl(pk))
+        {
             return None;
         }
         let next = t.next(node)?;
@@ -129,7 +131,7 @@ impl<'a> B<'a> {
         if let Some(&b) = self.if_comments.get(&n) {
             return b;
         }
-        let b = self.t.kids(n).any(|c| self.is_cmt(c))
+        let b = self.syntax.kids(n).any(|c| self.is_cmt(c))
             || match self.if_part(n, K::ELSE) {
                 Some(e) if self.kind(e) == K::IF => self.has_if_comments(e),
                 _ => false,
@@ -137,8 +139,8 @@ impl<'a> B<'a> {
         self.if_comments.insert(n, b);
         b
     }
-    pub fn if_body_measured(&mut self, node: N, doc: D<'a>) -> R<D<'a>> {
-        let d = self.d;
+    pub fn if_body_measured(&mut self, node: N, doc: DocRef<'a>) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let Some(id) = self.body_group() else {
             return Ok(doc);
         };
@@ -152,12 +154,12 @@ impl<'a> B<'a> {
             d.text(" {"),
             d.short(SHORT_SIGNATURE, hard(), self.too_wide, true),
         ]);
-        let und = if self.has_block_branch(node) {
+        let undecided = if self.has_block_branch(node) {
             first
         } else {
             d.fits(d.flat(doc), doc, first)
         };
-        Ok(d.igb(id, doc, doc, Some(und)))
+        Ok(d.if_group_broken(id, doc, doc, Some(undecided)))
     }
     fn has_block_branch(&self, n: N) -> bool {
         let block =
@@ -170,9 +172,9 @@ impl<'a> B<'a> {
             e => block(e),
         }
     }
-    pub fn when_expression(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn when_expression(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let c = self.list(n);
         let (Some(open), Some(close)) = (
             c.iter().position(|&x| t.kind(x) == K::LBRACE),
@@ -218,8 +220,8 @@ impl<'a> B<'a> {
             d.text("}"),
         ]))
     }
-    pub fn when_header(&mut self, n: N) -> D<'a> {
-        let d = self.d;
+    pub fn when_header(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
         match self.find(n, K::PROPERTY).or_else(|| self.expr(n)) {
             None => d.text("when"),
             Some(s) => {
@@ -228,9 +230,9 @@ impl<'a> B<'a> {
             }
         }
     }
-    fn when_entry(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn when_entry(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         ensure(t.kind(n) == K::WHEN_ENTRY)?;
         let body = t.expr(n).ok_or(Unsupported)?;
         let c = self.sigs(n);
@@ -254,7 +256,7 @@ impl<'a> B<'a> {
                 let y = self.when_condition(x)?;
                 p.push(y)
             }
-            d.g(G::new(d.slice(p.into_bump_slice())).force(k > 1))
+            d.grouped(Group::new(d.slice(p.into_bump_slice())).force(k > 1))
         };
         let guard = match guard {
             Some(g) => self.when_guard(g)?,
@@ -283,15 +285,15 @@ impl<'a> B<'a> {
             d.indent(self.cfg.indent, &[hard(), o, body_doc]),
         ]))
     }
-    fn when_guard(&mut self, g: N) -> R<D<'a>> {
-        let d = self.d;
+    fn when_guard(&mut self, g: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         self.no_comments(g)?;
         let e = self.expr(g).ok_or(Unsupported)?;
         if self.is_logical(e)
             && let Ok((x, force, id)) = self.when_group(e)
         {
-            return Ok(d.g(
-                G::new(d.cat(&[d.text(" if"), d.indent(self.cfg.cont, &[line(), x])]))
+            return Ok(d.grouped(
+                Group::new(d.cat(&[d.text(" if"), d.indent(self.cfg.cont, &[line(), x])]))
                     .force(force)
                     .id(Some(id)),
             ));
@@ -299,8 +301,8 @@ impl<'a> B<'a> {
         let x = self.element(e);
         Ok(d.cat(&[d.text(" if "), x]))
     }
-    fn when_group(&mut self, n: N) -> R<(D<'a>, bool, Gid)> {
-        let id = self.gid();
+    fn when_group(&mut self, n: N) -> LayoutResult<(DocRef<'a>, bool, GroupId)> {
+        let id = self.new_group();
         let x = self.logical(
             n,
             Logical {
@@ -312,13 +314,13 @@ impl<'a> B<'a> {
         )?;
         Ok((
             x,
-            self.logical_operand_count(n) > 2 && x.w() > VERY_SHORT,
+            self.logical_operand_count(n) > 2 && x.width_or_max() > VERY_SHORT,
             id,
         ))
     }
-    fn when_condition(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn when_condition(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         self.no_comments(n)?;
         Ok(match t.kind(n) {
             K::WHEN_CONDITION_EXPRESSION => {
@@ -326,9 +328,11 @@ impl<'a> B<'a> {
                 if t.is_logical(e)
                     && let Ok((x, force, id)) = self.when_group(e)
                 {
-                    d.g(G::new(d.indent(self.cfg.cont, &[x]))
-                        .force(force)
-                        .id(Some(id)))
+                    d.grouped(
+                        Group::new(d.indent(self.cfg.cont, &[x]))
+                            .force(force)
+                            .id(Some(id)),
+                    )
                 } else {
                     self.element(e)
                 }
@@ -347,9 +351,9 @@ impl<'a> B<'a> {
             _ => return Err(Unsupported),
         })
     }
-    pub fn for_loop(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn for_loop(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let p = t.find(n, K::VALUE_PARAMETER).ok_or(Unsupported)?;
         let r = t.expr_under(n, K::LOOP_RANGE).ok_or(Unsupported)?;
         let a = self.lambda_parameter(p);
@@ -368,9 +372,9 @@ impl<'a> B<'a> {
         let body = self.loop_body(n)?;
         Ok(d.cat(&[d.text("for "), head, space(), body]))
     }
-    pub fn while_loop(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn while_loop(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let c = self.if_condition(t.expr_under(n, K::CONDITION).ok_or(Unsupported)?)?;
         if t.expr_under(n, K::BODY).is_none() && !t.kids(n).any(|c| t.is_cmt(c)) {
             return Ok(d.cat(&[d.text("while "), c]));
@@ -378,13 +382,13 @@ impl<'a> B<'a> {
         let b = self.loop_body(n)?;
         Ok(d.cat(&[d.text("while "), c, space(), b]))
     }
-    pub fn do_while_loop(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    pub fn do_while_loop(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let b = self.loop_body(n)?;
         let c = self.if_condition(self.expr_under(n, K::CONDITION).ok_or(Unsupported)?)?;
         Ok(d.cat(&[d.text("do "), b, d.text(" while "), c]))
     }
-    fn loop_body(&mut self, n: N) -> R<D<'a>> {
+    fn loop_body(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let container = self.find(n, K::BODY).ok_or(Unsupported)?;
         let b = self
             .expr(container)
@@ -394,9 +398,9 @@ impl<'a> B<'a> {
         self.no_comments(container)?;
         self.block(b)
     }
-    pub fn try_expression(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn try_expression(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         self.no_comments(n)?;
         let mut p = self.vec();
         p.push(d.text("try "));
@@ -422,12 +426,12 @@ impl<'a> B<'a> {
     fn branch(
         &mut self,
         e: N,
-        id: Gid,
+        id: GroupId,
         opening: Option<N>,
         leading: &[N],
         trailing: &[N],
-    ) -> R<D<'a>> {
-        let d = self.d;
+    ) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         if self.kind(e) == K::BLOCK {
             ensure(opening.is_none() && leading.is_empty() && trailing.is_empty())?;
             return self.block(e);
@@ -438,27 +442,27 @@ impl<'a> B<'a> {
         let o = self.spaced_comments(opening.as_slice());
         let l = self.comments_then(leading, hard());
         let t = self.spaced_comments(trailing);
-        let brk = d.cat(&[
+        let broken = d.cat(&[
             d.text("{"),
             o,
             d.indent(self.cfg.indent, &[hard(), l, doc, t]),
             hard(),
             d.text("}"),
         ]);
-        Ok(d.igb(
+        Ok(d.if_group_broken(
             id,
-            brk,
+            broken,
             doc,
             Some(d.cat(&[d.if_break(d.cat(&[d.text("{"), hard()])), doc])),
         ))
     }
-    fn if_condition(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    fn if_condition(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         if self.kind(n) == K::CALL_EXPRESSION {
             let x = self.element(n);
             return Ok(d.cat(&[d.text("("), x, d.text(")")]));
         }
-        let id = self.gid();
+        let id = self.new_group();
         let x = if self.is_logical(n) {
             self.logical(
                 n,
@@ -471,17 +475,19 @@ impl<'a> B<'a> {
         } else {
             self.element(n)
         };
-        Ok(d.g(G::new(d.cat(&[
-            d.text("("),
-            d.indent(self.cfg.indent, &[soft(), x]),
-            soft(),
-            d.text(")"),
-        ]))
-        .id(Some(id))))
+        Ok(d.grouped(
+            Group::new(d.cat(&[
+                d.text("("),
+                d.indent(self.cfg.indent, &[soft(), x]),
+                soft(),
+                d.text(")"),
+            ]))
+            .id(Some(id)),
+        ))
     }
-    pub fn jump(&mut self, n: N) -> R<D<'a>> {
+    pub fn jump(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let mut p = self.vec();
-        for c in self.t.sig(n) {
+        for c in self.syntax.sig(n) {
             let k = self.kind(c);
             if is_comment(k) {
                 return Err(Unsupported);
@@ -494,6 +500,6 @@ impl<'a> B<'a> {
                 p.push(x)
             }
         }
-        Ok(self.d.slice(p.into_bump_slice()))
+        Ok(self.docs.slice(p.into_bump_slice()))
     }
 }

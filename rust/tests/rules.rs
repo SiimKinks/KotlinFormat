@@ -3,7 +3,7 @@ use kotlinformat::{
     failure::Failure,
     format::{Rule, parse, run_rules},
     rules::{Edit, RULES, apply},
-    tree::{K, T},
+    tree::{K, Syntax},
 };
 use std::cell::RefCell;
 
@@ -14,7 +14,7 @@ fn edit(start: usize, end: usize, rep: &str) -> Edit {
         rep: rep.into(),
     }
 }
-fn replacing(old: &'static str, new: &'static str) -> impl Fn(T, &mut Vec<Edit>) {
+fn replacing(old: &'static str, new: &'static str) -> impl Fn(Syntax, &mut Vec<Edit>) {
     move |t, edits| {
         if let Some(at) = t.src.find(old)
             && !(new.contains(old) && t.src.contains(new))
@@ -30,15 +30,7 @@ fn semicolons(source: &str, script: bool) -> String {
         .iter()
         .find(|(id, _)| *id == "redundantSemicolons")
         .unwrap();
-    rule(
-        T {
-            t: &tree,
-            src: source,
-            script,
-        },
-        &Config::default(),
-        &mut edits,
-    );
+    rule(Syntax::new(&tree, script), &Config::default(), &mut edits);
     apply(source, &mut edits)
 }
 fn assert_semicolons(script: bool, cases: &[(&str, &str, &str)]) {
@@ -75,7 +67,7 @@ fn failing_rules_are_reported_with_the_rule_id() {
     let changed = replacing("note", "nope");
     let removed = replacing("/* note */ ", "");
     let added = replacing("bar()", "/* new */ bar()");
-    let endless = |t: T, edits: &mut Vec<Edit>| {
+    let endless = |t: Syntax, edits: &mut Vec<Edit>| {
         let (old, new) = if t.src.contains("bar()") {
             ("bar()", "baz()")
         } else {
@@ -129,7 +121,7 @@ fn passes_repeat_until_every_rule_has_run_on_the_final_text_without_editing_it()
     let runs = RefCell::new(vec![]);
     let recording = |id, old, new| {
         let runs = &runs;
-        move |t: T, edits: &mut Vec<Edit>| {
+        move |t: Syntax, edits: &mut Vec<Edit>| {
             runs.borrow_mut().push(id);
             replacing(old, new)(t, edits)
         }
@@ -266,11 +258,7 @@ fn semicolons_between_accessors_become_line_breaks_and_keep_both_accessors_on_th
     let actual = cases.map(|(label, source, _, _)| {
         let text = semicolons(source, false);
         let tree = parse(&text, false).unwrap();
-        let t = T {
-            t: &tree,
-            src: &text,
-            script: false,
-        };
+        let t = Syntax::new(&tree, false);
         let property = t.of(0, K::PROPERTY).next().unwrap();
         let accessors = t.of(property, K::PROPERTY_ACCESSOR).count();
         (label, text, accessors)

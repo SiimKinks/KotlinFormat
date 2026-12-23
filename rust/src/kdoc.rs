@@ -217,9 +217,9 @@ fn blocks<'a>(ls: Vec<&'a str>) -> Option<Vec<Block<'a>>> {
     }
     Some(out)
 }
-impl<'a> B<'a> {
-    pub fn kdoc(&self, text: &'a str) -> Option<D<'a>> {
-        let d = self.d;
+impl<'a> Layout<'a> {
+    pub fn kdoc(&self, text: &'a str) -> Option<DocRef<'a>> {
+        let d = self.docs;
         if !text.starts_with("/**")
             || text.starts_with("/***")
             || text.ends_with("**/")
@@ -270,7 +270,9 @@ impl<'a> B<'a> {
                     let br = d.cat(&[hard(), d.join(&[" * ", &" ".repeat(*hang)])]);
                     for u in &units[1..] {
                         let m = d.join(&[" ", u]);
-                        let Dk::Text(s) = m.k else { unreachable!() };
+                        let DocKind::Text(s) = m.kind else {
+                            unreachable!()
+                        };
                         p.push(d.fits(m, space(), br));
                         p.push(d.text(&s[1..]))
                     }

@@ -1,8 +1,8 @@
 use super::query::{is_body_container, is_value_of, just_braces, no_labels, word_sep};
-use super::{Config, Edit, Out, e};
+use super::{Config, Edit, Edits, edit};
 use crate::{text::ws_char, tree::*};
 
-pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
+pub(super) fn negated_operators(t: Syntax, _: &Config, out: &mut Edits) {
     let mut breaks: Vec<Edit> = vec![];
     for p in t.scan([K::PREFIX_EXPRESSION]) {
         if t.op_token(p) != K::EXCL {
@@ -46,12 +46,12 @@ pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
             continue;
         }
         let sp = |c: Option<char>| if c.is_some_and(ws_char) { "" } else { " " };
-        out.push(e(
+        out.push(edit(
             t.start(p),
             t.start(x),
             word_sep(t.char_before(t.start(p))),
         ));
-        out.push(e(
+        out.push(edit(
             t.start(op),
             t.end(op),
             format!(
@@ -60,7 +60,7 @@ pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
                 sp(t.char_at(t.end(op)))
             ),
         ));
-        out.push(e(t.end(x), t.end(p), word_sep(t.char_at(t.end(p)))));
+        out.push(edit(t.end(x), t.end(p), word_sep(t.char_at(t.end(p)))));
         for b in t.breaks_to_spaces(x, just_braces) {
             if !breaks.contains(&b) {
                 breaks.push(b)
@@ -70,7 +70,7 @@ pub(super) fn negated_operators(t: T, _: &Config, out: &mut Out) {
     breaks.retain(|s| !out.iter().any(|x| x.start < s.end && s.start < x.end));
     out.extend(breaks);
 }
-fn negation_position(t: T, n: N) -> bool {
+fn negation_position(t: Syntax, n: N) -> bool {
     let Some(p) = t.parent(n) else { return false };
     match t.kind(p) {
         K::BINARY_EXPRESSION => match t.op_token(p) {
@@ -78,7 +78,7 @@ fn negation_position(t: T, n: N) -> bool {
             k if is_assign_op(k) => t.right(p) == Some(n),
             _ => false,
         },
-        k if is_body_container(k) => t.pk(p) == Some(K::IF),
+        k if is_body_container(k) => t.parent_kind(p) == Some(K::IF),
         K::CONDITION | K::RETURN | K::BLOCK | K::PARENTHESIZED | K::LONG_STRING_TEMPLATE_ENTRY => {
             true
         }
@@ -91,7 +91,7 @@ fn negation_position(t: T, n: N) -> bool {
         _ => is_value_of(t, p, n),
     }
 }
-pub(super) fn null_comparison(t: T, _: &Config, out: &mut Out) {
+pub(super) fn null_comparison(t: Syntax, _: &Config, out: &mut Edits) {
     for c in t.scan([K::BINARY_EXPRESSION]) {
         if !t.is(t.left(c), K::NULL)
             || !matches!(
@@ -129,12 +129,12 @@ pub(super) fn null_comparison(t: T, _: &Config, out: &mut Out) {
         {
             continue;
         }
-        out.push(e(
+        out.push(edit(
             t.start(c),
             t.start(o),
             word_sep(t.char_before(t.start(c))),
         ));
-        out.push(e(
+        out.push(edit(
             t.end(o),
             t.end(o),
             format!(

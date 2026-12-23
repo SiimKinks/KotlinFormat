@@ -1,5 +1,5 @@
 use super::accessors::{accessor_removable, bodyless};
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::tree::*;
 
 const ORDER: [&str; 28] = [
@@ -32,7 +32,7 @@ const ORDER: [&str; 28] = [
     "data",
     "error",
 ];
-pub(super) fn modifier_order(t: T, _: &Config, out: &mut Out) {
+pub(super) fn modifier_order(t: Syntax, _: &Config, out: &mut Edits) {
     for l in t.scan([K::MODIFIER_LIST]) {
         let kw: Vec<(N, Option<usize>)> = t
             .kids(l)
@@ -50,12 +50,12 @@ pub(super) fn modifier_order(t: T, _: &Config, out: &mut Out) {
         s.sort_by_key(|x| x.1);
         for (a, b) in kw.iter().zip(&s) {
             if t.text(a.0) != t.text(b.0) {
-                out.push(e(t.start(a.0), t.end(a.0), t.text(b.0)))
+                out.push(edit(t.start(a.0), t.end(a.0), t.text(b.0)))
             }
         }
     }
 }
-pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
+pub(super) fn redundant_public(t: Syntax, cfg: &Config, out: &mut Edits) {
     use K::*;
     if cfg.explicit_api {
         return;
@@ -67,7 +67,7 @@ pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
     };
     let member = |x| {
         t.parent(x)
-            .is_some_and(|p| p == 0 || t.kind(p) == CLASS_BODY || t.pk(p) == Some(SCRIPT))
+            .is_some_and(|p| p == 0 || t.kind(p) == CLASS_BODY || t.parent_kind(p) == Some(SCRIPT))
     };
     for m in t.scan([MODIFIER_LIST]) {
         let Some(keyword) = t.find(m, PUBLIC_KEYWORD) else {
@@ -90,7 +90,7 @@ pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
                 }),
             VALUE_PARAMETER => {
                 t.parent(owner)
-                    .is_some_and(|p| t.pk(p) == Some(PRIMARY_CONSTRUCTOR))
+                    .is_some_and(|p| t.parent_kind(p) == Some(PRIMARY_CONSTRUCTOR))
                     && (t.has(owner, VAL_KEYWORD) || t.has(owner, VAR_KEYWORD))
             }
             PROPERTY_ACCESSOR => {
@@ -123,11 +123,11 @@ pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
                 .leaves_before(owner)
                 .find(|&x| !is_ws(t.kind(x)))
                 .map_or(t.start(owner), |x| t.end(x));
-            out.push(e(start, t.end(owner), ""));
+            out.push(edit(start, t.end(owner), ""));
             continue;
         }
         if !t.is_cmt(next) {
-            out.push(e(t.start(keyword), t.start(next), ""));
+            out.push(edit(t.start(keyword), t.start(next), ""));
             continue;
         }
         let prev = t
@@ -143,6 +143,6 @@ pub(super) fn redundant_public(t: T, cfg: &Config, out: &mut Out) {
             _ if t.src[start..t.start(keyword)].matches('\n').count() > 1 => "\n\n",
             _ => "\n",
         };
-        out.push(e(start, t.start(next), sep))
+        out.push(edit(start, t.start(next), sep))
     }
 }

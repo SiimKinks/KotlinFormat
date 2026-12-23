@@ -2,12 +2,12 @@ use crate::{
     text::{collapse, has_nl, ws_char},
     tree::*,
 };
-enum P {
-    N(N),
+enum Step {
+    Visit(N),
     Close,
 }
 #[derive(PartialEq, Debug)]
-pub enum I<'a> {
+pub enum Item<'a> {
     Open(K),
     Close,
     Leaf(K, &'a str),
@@ -15,7 +15,7 @@ pub enum I<'a> {
     Raw(K, String),
     Annotation(String),
 }
-fn key(t: T, n: N) -> (K, String) {
+fn key(t: Syntax, n: N) -> (K, String) {
     let s = t.text(n);
     let k = t.kind(n);
     let c = if k == K::DOC_COMMENT {
@@ -38,7 +38,7 @@ fn key(t: T, n: N) -> (K, String) {
     };
     (k, collapse(c.trim_matches(ws_char)))
 }
-fn next_to_annotation(t: T, n: N) -> bool {
+fn next_to_annotation(t: Syntax, n: N) -> bool {
     if t.kind(n) != K::EOL_COMMENT {
         return false;
     }
@@ -52,8 +52,8 @@ fn next_to_annotation(t: T, n: N) -> bool {
     };
     near(&|x| t.prev_leaf(x)) || near(&|x| t.next_leaf(x))
 }
-fn braced(t: T, n: N) -> Option<N> {
-    if t.kind(n) != K::BLOCK || !matches!(t.pk(n), Some(K::THEN | K::ELSE)) {
+fn braced(t: Syntax, n: N) -> Option<N> {
+    if t.kind(n) != K::BLOCK || !matches!(t.parent_kind(n), Some(K::THEN | K::ELSE)) {
         return None;
     }
     let mut it = t.kids(n).filter(|&c| {
@@ -63,8 +63,8 @@ fn braced(t: T, n: N) -> Option<N> {
     let a = it.next()?;
     (it.next().is_none() && is_expr(t.kind(a))).then_some(a)
 }
-fn chain_comments(t: T, n: N) -> Vec<N> {
-    if t.kind(n) != K::IF || t.pk(n) == Some(K::ELSE) {
+fn chain_comments(t: Syntax, n: N) -> Vec<N> {
+    if t.kind(n) != K::IF || t.parent_kind(n) == Some(K::ELSE) {
         return vec![];
     }
     let mut v = vec![];
@@ -101,7 +101,7 @@ fn chain_comments(t: T, n: N) -> Vec<N> {
     v.retain(|&x| t.is_cmt(x) && !next_to_annotation(t, x));
     v
 }
-fn trailing_comma(t: T, n: N) -> bool {
+fn trailing_comma(t: Syntax, n: N) -> bool {
     t.kind(n) == K::COMMA
         && t.next_code(n).is_none_or(|x| {
             matches!(
@@ -110,15 +110,15 @@ fn trailing_comma(t: T, n: N) -> bool {
             )
         })
 }
-fn before_logical(t: T, n: N) -> bool {
+fn before_logical(t: Syntax, n: N) -> bool {
     t.is_cmt(n)
-        && t.pk(n) == Some(K::BINARY_EXPRESSION)
+        && t.parent_kind(n) == Some(K::BINARY_EXPRESSION)
         && std::iter::successors(t.next(n), |&x| t.next(x))
             .find(|&x| t.kind(x) == K::OPERATION_REFERENCE)
             .and_then(|o| t.first(o))
             .is_some_and(|x| matches!(t.kind(x), K::ANDAND | K::OROR))
 }
-fn trimmed(t: T, n: N, margin: bool) -> String {
+fn trimmed(t: Syntax, n: N, margin: bool) -> String {
     let s: String = t
         .kids(n)
         .filter(|&c| !matches!(t.kind(c), K::OPEN_QUOTE | K::CLOSING_QUOTE))
@@ -153,13 +153,14 @@ fn trimmed(t: T, n: N, margin: bool) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-pub fn flatten<'a>(t: T<'a>) -> Vec<I<'a>> {
-    let mut out = Vec::with_capacity(t.t.len());
+pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
+    let mut out = Vec::with_capacity(t.tree.len());
     let mut anns: Vec<String> = vec![];
     let mut pooled: std::collections::HashSet<N> = Default::default();
-    let mut st = vec![P::N(0)];
-    let has_comments =
-        t.t.find_kinds(
+    let mut st = vec![Step::Visit(0)];
+    let has_comments = t
+        .tree
+        .find_kinds(
             0,
             [],
             [
@@ -172,8 +173,8 @@ pub fn flatten<'a>(t: T<'a>) -> Vec<I<'a>> {
         .next()
         .is_some();
     while let Some(p) = st.pop() {
-        let P::N(n) = p else {
-            out.push(I::Close);
+        let Step::Visit(n) = p else {
+            out.push(Item::Close);
             continue;
         };
         let k = t.kind(n);
@@ -188,7 +189,7 @@ pub fn flatten<'a>(t: T<'a>) -> Vec<I<'a>> {
         if !cc.is_empty() {
             let mut ks: Vec<_> = cc.iter().map(|&c| key(t, c)).collect();
             ks.sort_by(|a, b| (a.0 as u16, &a.1).cmp(&(b.0 as u16, &b.1)));
-            out.extend(ks.into_iter().map(|(k, s)| I::Comment(k, s)));
+            out.extend(ks.into_iter().map(|(k, s)| Item::Comment(k, s)));
             pooled.extend(cc)
         } else if pooled.contains(&n) {
             continue;
@@ -198,49 +199,53 @@ pub fn flatten<'a>(t: T<'a>) -> Vec<I<'a>> {
             st.extend(
                 t.kids(n)
                     .filter(|&c| !matches!(t.kind(c), K::LPAR | K::RPAR))
-                    .map(P::N),
+                    .map(Step::Visit),
             )
         } else if let Some(b) = braced(t, n) {
-            st.extend(t.kids(n).filter(|&c| next_to_annotation(t, c)).map(P::N));
-            st.push(P::N(b))
+            st.extend(
+                t.kids(n)
+                    .filter(|&c| next_to_annotation(t, c))
+                    .map(Step::Visit),
+            );
+            st.push(Step::Visit(b))
         } else if trailing_comma(t, n) {
         } else if next_to_annotation(t, n) {
             anns.push(collapse(t.text(n).trim_matches(ws_char)))
         } else if is_comment(k) {
             let (k, s) = key(t, n);
-            out.push(I::Comment(k, s))
+            out.push(Item::Comment(k, s))
         } else if let Some(trim) = t.raw_string_trim(n) {
-            out.push(I::Raw(k, trimmed(t, n, trim == "trimMargin")));
+            out.push(Item::Raw(k, trimmed(t, n, trim == "trimMargin")));
             st.extend(
                 t.kids(n)
                     .filter(|&c| t.kind(c) != K::LITERAL_STRING_TEMPLATE_ENTRY)
-                    .map(P::N),
+                    .map(Step::Visit),
             );
-            st.push(P::Close)
+            st.push(Step::Close)
         } else if t.first(n).is_none() {
-            out.push(I::Leaf(k, t.text(n)))
+            out.push(Item::Leaf(k, t.text(n)))
         } else {
-            out.push(I::Open(k));
+            out.push(Item::Open(k));
             let mut deferred = vec![];
             for c in t.kids(n) {
                 if before_logical(t, c) {
                     deferred.push(c)
                 } else {
-                    st.push(P::N(c))
+                    st.push(Step::Visit(c))
                 }
                 if t.kind(c) == K::OPERATION_REFERENCE {
-                    st.extend(deferred.iter().map(|&d| P::N(d)))
+                    st.extend(deferred.iter().map(|&d| Step::Visit(d)))
                 }
             }
-            st.push(P::Close);
+            st.push(Step::Close);
         }
         st[at..].reverse();
     }
     anns.sort();
-    out.extend(anns.into_iter().map(I::Annotation));
+    out.extend(anns.into_iter().map(Item::Annotation));
     out
 }
-pub fn difference(a: T, b: T) -> Option<String> {
+pub fn difference(a: Syntax, b: Syntax) -> Option<String> {
     let (x, y) = (flatten(a), flatten(b));
     let i = x
         .iter()

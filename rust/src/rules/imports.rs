@@ -1,8 +1,8 @@
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::unquote, tree::*};
 use std::collections::HashSet;
 
-pub(super) fn sort_imports(t: T, _: &Config, out: &mut Out) {
+pub(super) fn sort_imports(t: Syntax, _: &Config, out: &mut Edits) {
     let Some(l) = t.import_list() else { return };
     let imports: Vec<N> = t.of(l, K::IMPORT_DIRECTIVE).collect();
     if imports.is_empty() || t.any_comment(l) {
@@ -50,7 +50,7 @@ pub(super) fn sort_imports(t: T, _: &Config, out: &mut Out) {
     if sorted.len() == cur.len() && sorted.iter().zip(&cur).all(|(a, b)| a.1 == b) {
         return;
     }
-    out.push(e(
+    out.push(edit(
         t.start(l),
         t.end(l),
         sorted.iter().map(|s| s.1).collect::<Vec<_>>().join("\n"),
@@ -94,7 +94,7 @@ fn implicit_name(s: &str) -> bool {
         .strip_prefix("component")
         .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
-pub(super) fn unused_imports(t: T, _: &Config, out: &mut Out) {
+pub(super) fn unused_imports(t: Syntax, _: &Config, out: &mut Edits) {
     let Some(l) = t.import_list() else { return };
     let imports: Vec<N> = t.of(l, K::IMPORT_DIRECTIVE).collect();
     if imports.is_empty() || t.any_comment(l) {
@@ -123,7 +123,7 @@ pub(super) fn unused_imports(t: T, _: &Config, out: &mut Out) {
     let mut used: HashSet<&str> = HashSet::new();
     let header = t.all(l);
     let package = t.find(0, K::PACKAGE_DIRECTIVE).map_or(0..0, |p| t.all(p));
-    for i in t.t.find_kinds(0, [], [K::IDENTIFIER]) {
+    for i in t.tree.find_kinds(0, [], [K::IDENTIFIER]) {
         if header.contains(&i) || package.contains(&i) {
             continue;
         }
@@ -147,7 +147,7 @@ pub(super) fn unused_imports(t: T, _: &Config, out: &mut Out) {
     if !u.contains(&true) {
         return;
     }
-    for d in t.t.find_kinds(0, [], [K::DOC_COMMENT]) {
+    for d in t.tree.find_kinds(0, [], [K::DOC_COMMENT]) {
         let s = t.text(d);
         for w in s.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
             if cand.contains(w) {
@@ -175,7 +175,7 @@ pub(super) fn unused_imports(t: T, _: &Config, out: &mut Out) {
             i += 1
         }
         let z = i - 1;
-        out.push(e(
+        out.push(edit(
             if z == last && first > 0 {
                 t.end(imports[first - 1])
             } else {

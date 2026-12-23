@@ -55,11 +55,7 @@ fn main() {
             offset += c.len_utf16()
         }
         offsets[src.len()] = offset;
-        let t = T {
-            t: &tree,
-            src,
-            script,
-        };
+        let t = Syntax::new(&tree, script);
         let actual = t
             .all(0)
             .skip(1)

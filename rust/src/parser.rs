@@ -4,7 +4,7 @@ use crate::{
     syntax::{K, K::*, Span, Tree},
     tree::{is_comment, is_keyword, is_modifier},
 };
-type R<T = ()> = Result<T, usize>;
+type ParseResult<T = ()> = Result<T, usize>;
 #[derive(Clone, Copy)]
 struct Mark {
     index: usize,
@@ -360,23 +360,23 @@ impl Parser<'_> {
         self.bump();
         true
     }
-    fn need(&mut self, k: K) -> R {
+    fn need(&mut self, k: K) -> ParseResult {
         if self.eat(k) { Ok(()) } else { Err(self.pos()) }
     }
-    fn id(&mut self) -> R {
+    fn id(&mut self) -> ParseResult {
         if !name(self.k()) {
             return Err(self.pos());
         }
         self.bump_as(IDENTIFIER);
         Ok(())
     }
-    fn reference(&mut self) -> R {
+    fn reference(&mut self) -> ParseResult {
         let m = self.mark();
         self.id()?;
         self.done(m, REFERENCE_EXPRESSION);
         Ok(())
     }
-    fn path(&mut self) -> R {
+    fn path(&mut self) -> ParseResult {
         let m = self.mark();
         self.reference()?;
         while self.k() == DOT && name(self.next()) {
@@ -386,7 +386,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn file(&mut self, script: bool) -> R {
+    fn file(&mut self, script: bool) -> ParseResult {
         if self.k() == AT && self.next() == FILE_KEYWORD {
             let a = self.mark();
             while self.k() == AT && self.next() == FILE_KEYWORD {
@@ -478,7 +478,7 @@ impl Parser<'_> {
         }
         false
     }
-    fn annotation(&mut self, ty: bool) -> R {
+    fn annotation(&mut self, ty: bool) -> ParseResult {
         let m = self.mark();
         self.need(AT)?;
         if self.next() == COLON && name(self.k()) {
@@ -512,7 +512,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn mods(&mut self) -> R {
+    fn mods(&mut self) -> ParseResult {
         let m = self.mark();
         loop {
             let k = self.k();
@@ -548,7 +548,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn contexts(&mut self) -> R {
+    fn contexts(&mut self) -> ParseResult {
         let a = self.mark();
         self.bump();
         self.bump();
@@ -590,7 +590,7 @@ impl Parser<'_> {
         self.done(a, CONTEXT_PARAMETER_LIST);
         Ok(())
     }
-    fn user_type(&mut self) -> R {
+    fn user_type(&mut self) -> ParseResult {
         let m = self.mark();
         loop {
             self.reference()?;
@@ -605,7 +605,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn types(&mut self, params: bool) -> R {
+    fn types(&mut self, params: bool) -> ParseResult {
         let m = self.mark();
         self.need(LT)?;
         loop {
@@ -647,7 +647,7 @@ impl Parser<'_> {
         );
         Ok(())
     }
-    fn ty(&mut self) -> R {
+    fn ty(&mut self) -> ParseResult {
         if self.depth >= 160 {
             return Err(self.pos());
         }
@@ -656,7 +656,7 @@ impl Parser<'_> {
         self.depth -= 1;
         result
     }
-    fn type_inner_unwrapped(&mut self) -> R {
+    fn type_inner_unwrapped(&mut self) -> ParseResult {
         let m = self.mark();
         self.ty()?;
         self.events.remove(m.event);
@@ -668,7 +668,7 @@ impl Parser<'_> {
         self.events.remove(end);
         Ok(())
     }
-    fn type_inner(&mut self, operand: bool) -> R {
+    fn type_inner(&mut self, operand: bool) -> ParseResult {
         let m = self.mark();
         while self.k() == AT
             || self.k() == SUSPEND_KEYWORD
@@ -731,7 +731,7 @@ impl Parser<'_> {
         self.done(m, TYPE_REFERENCE);
         Ok(())
     }
-    fn function_type(&mut self, m: Mark) -> R {
+    fn function_type(&mut self, m: Mark) -> ParseResult {
         self.parameters(true, false)?;
         self.need(ARROW)?;
         self.ty()?;
@@ -778,7 +778,7 @@ impl Parser<'_> {
     fn receiver_parens(&self) -> bool {
         self.k() == LPAR && matches!(self.at(self.skip(self.i)).kind, DOT | SAFE_ACCESS | QUEST)
     }
-    fn parameters(&mut self, types_only: bool, typed: bool) -> R {
+    fn parameters(&mut self, types_only: bool, typed: bool) -> ParseResult {
         let m = self.mark();
         self.need(LPAR)?;
         while self.k() != RPAR {
@@ -811,7 +811,7 @@ impl Parser<'_> {
         self.done(m, VALUE_PARAMETER_LIST);
         Ok(())
     }
-    fn declaration(&mut self, member: bool, local: bool) -> R<bool> {
+    fn declaration(&mut self, member: bool, local: bool) -> ParseResult<bool> {
         let m = self.mark();
         if let Err(e) = self.mods() {
             if member {
@@ -1084,7 +1084,7 @@ impl Parser<'_> {
         self.close(m, kind, true, kind != PROPERTY || comments);
         Ok(true)
     }
-    fn constraints(&mut self) -> R {
+    fn constraints(&mut self) -> ParseResult {
         if self.eat(WHERE_KEYWORD) {
             let m = self.mark();
             loop {
@@ -1101,7 +1101,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn supers(&mut self) -> R {
+    fn supers(&mut self) -> ParseResult {
         if self.eat(COLON) {
             let m = self.mark();
             loop {
@@ -1126,7 +1126,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn class_body(&mut self, en: bool) -> R {
+    fn class_body(&mut self, en: bool) -> ParseResult {
         let m = self.mark();
         self.need(LBRACE)?;
         if en {
@@ -1176,7 +1176,7 @@ impl Parser<'_> {
         self.done(m, CLASS_BODY);
         Ok(())
     }
-    fn destructure(&mut self) -> R {
+    fn destructure(&mut self) -> ParseResult {
         let end = if self.eat(LBRACKET) {
             RBRACKET
         } else {
@@ -1203,7 +1203,7 @@ impl Parser<'_> {
         }
         self.need(end)
     }
-    fn block(&mut self) -> R {
+    fn block(&mut self) -> ParseResult {
         let m = self.mark();
         self.need(LBRACE)?;
         self.statements()?;
@@ -1211,7 +1211,7 @@ impl Parser<'_> {
         self.done(m, BLOCK);
         Ok(())
     }
-    fn statement(&mut self) -> R {
+    fn statement(&mut self) -> ParseResult {
         let m = self.mark();
         while self.k() == AT {
             self.annotation(false)?
@@ -1225,7 +1225,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn statements(&mut self) -> R {
+    fn statements(&mut self) -> ParseResult {
         while self.k() != RBRACE {
             if self.eat(SEMICOLON) {
                 continue;
@@ -1248,7 +1248,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn args(&mut self) -> R {
+    fn args(&mut self) -> ParseResult {
         let m = self.mark();
         self.need(LPAR)?;
         while self.k() != RPAR {
@@ -1269,7 +1269,7 @@ impl Parser<'_> {
         self.done(m, VALUE_ARGUMENT_LIST);
         Ok(())
     }
-    fn lambda_parameters(&mut self) -> R {
+    fn lambda_parameters(&mut self) -> ParseResult {
         while self.k() != ARROW {
             let b = self.mark();
             if matches!(self.k(), LPAR | LBRACKET) {
@@ -1325,14 +1325,14 @@ impl Parser<'_> {
         }
         Ok(true)
     }
-    fn block_or_lambda(&mut self) -> R {
+    fn block_or_lambda(&mut self) -> ParseResult {
         let m = self.mark();
         self.bump();
         let lambda = self.lambda_parameters().is_ok();
         self.reset(m);
         if lambda { self.lambda() } else { self.block() }
     }
-    fn lambda(&mut self) -> R {
+    fn lambda(&mut self) -> ParseResult {
         let m = self.mark();
         self.need(LBRACE)?;
         let start = self.here();
@@ -1366,7 +1366,7 @@ impl Parser<'_> {
         self.done(m, LAMBDA_EXPRESSION);
         Ok(())
     }
-    fn string(&mut self) -> R {
+    fn string(&mut self) -> ParseResult {
         let m = self.mark();
         self.eat(STRING_PREFIX);
         self.bump();
@@ -1407,10 +1407,10 @@ impl Parser<'_> {
         self.done(m, STRING_TEMPLATE);
         Ok(())
     }
-    fn expr(&mut self, min: u8, joined: bool) -> R {
+    fn expr(&mut self, min: u8, joined: bool) -> ParseResult {
         self.expression(min, joined, true)
     }
-    fn expression(&mut self, min: u8, joined: bool, lambda: bool) -> R {
+    fn expression(&mut self, min: u8, joined: bool, lambda: bool) -> ParseResult {
         if self.depth >= 128 {
             return Err(self.pos());
         }
@@ -1419,7 +1419,7 @@ impl Parser<'_> {
         self.depth -= 1;
         r
     }
-    fn binary(&mut self, min: u8, joined: bool, lambda: bool) -> R {
+    fn binary(&mut self, min: u8, joined: bool, lambda: bool) -> ParseResult {
         let m = self.mark();
         self.atom(joined)?;
         self.suffix(m, joined, lambda)?;
@@ -1468,7 +1468,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn suffix(&mut self, m: Mark, joined: bool, lambda: bool) -> R {
+    fn suffix(&mut self, m: Mark, joined: bool, lambda: bool) -> ParseResult {
         loop {
             let k = self.k();
             if !joined && self.nl() && !matches!(k, DOT | SAFE_ACCESS | ERROR_SAFE_ACCESS) {
@@ -1528,7 +1528,7 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn call(&mut self, m: Mark, joined: bool, lambda: bool) -> R<bool> {
+    fn call(&mut self, m: Mark, joined: bool, lambda: bool) -> ParseResult<bool> {
         let i = self.i;
         if self.k() == LT {
             let a = self.mark();
@@ -1554,7 +1554,7 @@ impl Parser<'_> {
         }
         Ok(i != self.i)
     }
-    fn values(&mut self, end: K) -> R {
+    fn values(&mut self, end: K) -> ParseResult {
         while self.k() != end {
             self.expr(0, true)?;
             if !self.eat(COMMA) {
@@ -1563,7 +1563,7 @@ impl Parser<'_> {
         }
         self.need(end)
     }
-    fn atom(&mut self, joined: bool) -> R {
+    fn atom(&mut self, joined: bool) -> ParseResult {
         let m = self.mark();
         let k = self.k();
         if k == CONTEXT_KEYWORD && self.next() == LPAR && self.declaration(false, true)? {
@@ -1791,14 +1791,14 @@ impl Parser<'_> {
         self.done(m, kind);
         Ok(())
     }
-    fn condition(&mut self) -> R {
+    fn condition(&mut self) -> ParseResult {
         self.need(LPAR)?;
         let a = self.mark();
         self.expr(0, true)?;
         self.done(a, CONDITION);
         self.need(RPAR)
     }
-    fn body(&mut self, k: K) -> R {
+    fn body(&mut self, k: K) -> ParseResult {
         let a = self.mark();
         if self.k() != SEMICOLON && (k != THEN || self.k() != ELSE_KEYWORD) && !self.braces(true)? {
             self.statement()?
@@ -1809,7 +1809,7 @@ impl Parser<'_> {
         self.done(a, k);
         Ok(())
     }
-    fn when_expr(&mut self) -> R {
+    fn when_expr(&mut self) -> ParseResult {
         let m = self.mark();
         self.bump();
         if self.eat(LPAR) {

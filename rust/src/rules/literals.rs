@@ -1,8 +1,8 @@
 use super::query::word_sep;
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::tree::*;
 
-pub(super) fn template_braces(t: T, _: &Config, out: &mut Out) {
+pub(super) fn template_braces(t: Syntax, _: &Config, out: &mut Edits) {
     for x in t.scan([K::LONG_STRING_TEMPLATE_ENTRY]) {
         let Some(y) = t.expr(x) else { continue };
         let simple = (t.kind(y) == K::REFERENCE_EXPRESSION && !t.text(y).contains('`'))
@@ -11,16 +11,17 @@ pub(super) fn template_braces(t: T, _: &Config, out: &mut Out) {
             continue;
         }
         let open = t.first(x).map_or("", |f| t.text(f));
-        out.push(e(
+        out.push(edit(
             t.start(x),
             t.end(x),
             format!("{}{}", &open[..open.len().saturating_sub(1)], t.text(y)),
         ));
     }
 }
-pub(super) fn number_case(t: T, _: &Config, out: &mut Out) {
-    for n in
-        t.t.find_kinds(0, [], [K::INTEGER_LITERAL, K::FLOAT_LITERAL])
+pub(super) fn number_case(t: Syntax, _: &Config, out: &mut Edits) {
+    for n in t
+        .tree
+        .find_kinds(0, [], [K::INTEGER_LITERAL, K::FLOAT_LITERAL])
     {
         let s = t.text(n);
         if !s
@@ -58,7 +59,7 @@ pub(super) fn number_case(t: T, _: &Config, out: &mut Out) {
             format!("{}{d}{}", p.to_lowercase(), suffix.replace('U', "u"))
         };
         if r != s {
-            out.push(e(t.start(n), t.end(n), r))
+            out.push(edit(t.start(n), t.end(n), r))
         }
     }
 }

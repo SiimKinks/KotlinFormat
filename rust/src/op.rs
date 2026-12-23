@@ -1,13 +1,13 @@
 use crate::{builder::*, doc::*, tree::*};
 
 struct InfixLinks<'a> {
-    doc: D<'a>,
+    doc: DocRef<'a>,
     always: bool,
 }
 
-impl<'a> B<'a> {
+impl<'a> Layout<'a> {
     fn operator_index(&self, c: &[N]) -> Option<usize> {
-        let t = self.t;
+        let t = self.syntax;
         let o = c
             .iter()
             .position(|&x| t.kind(x) == K::OPERATION_REFERENCE)?;
@@ -21,11 +21,14 @@ impl<'a> B<'a> {
                 .all(|(i, &x)| i + 1 == o || t.is_cmt(x)))
         .then_some(o)
     }
-    pub fn elvis(&mut self, node: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
-        let (mut operands, mut before, mut after): (BV<N>, BV<&'a [N]>, BV<&'a [N]>) =
-            (self.vec(), self.vec(), self.vec());
+    pub fn elvis(&mut self, node: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
+        let (mut operands, mut before, mut after): (
+            ArenaVec<N>,
+            ArenaVec<&'a [N]>,
+            ArenaVec<&'a [N]>,
+        ) = (self.vec(), self.vec(), self.vec());
         let mut first = node;
         while t.is_elvis(first) {
             let c = self.sigs(first);
@@ -38,7 +41,7 @@ impl<'a> B<'a> {
         operands.reverse();
         before.reverse();
         after.reverse();
-        let id = self.gid();
+        let id = self.new_group();
         let subject = if t.kind(first) == K::BINARY_WITH_TYPE {
             t.wrapped_operand(first).unwrap_or(first)
         } else {
@@ -83,8 +86,8 @@ impl<'a> B<'a> {
             fr.push(*r)
         }
         let flat_rest = d.slice(fr.into_bump_slice());
-        let rest_width = flat_rest.w();
-        let pk = t.pk(node);
+        let rest_width = flat_rest.width_or_max();
+        let pk = t.parent_kind(node);
         let fills = operands.len() == 1 && pk == Some(K::PARENTHESIZED);
         let plain_call = t.kind(subject) == K::CALL_EXPRESSION
             && !pk.is_some_and(is_argument)
@@ -92,14 +95,14 @@ impl<'a> B<'a> {
             && !fills
             && operands.len() == 1
             && rest_width < SHORT_SIGNATURE;
-        let whole = if first_doc.width == NO || flat_rest.width == NO {
-            MAX
+        let whole = if first_doc.width == HAS_LINE_BREAK || flat_rest.width == HAS_LINE_BREAK {
+            UNBOUNDED
         } else {
             first_doc.width + flat_rest.width
         };
         let after_call = !plain_call && !fills && self.makes_call(subject) && whole > VERY_SHORT;
         let short_line = if plain_call {
-            d.igb(
+            d.if_group_broken(
                 id,
                 empty(),
                 empty(),
@@ -125,16 +128,18 @@ impl<'a> B<'a> {
         let al = self.aligned_after(first_args, rest, otherwise);
         let force =
             commented || operands.len() + self.parenthesized_elvis_count(first) >= 2 || after_call;
-        Ok(d.g(G::new(d.cat(&[first_doc, trailing[0], al]))
-            .force(force)
-            .id(Some(id))))
+        Ok(d.grouped(
+            Group::new(d.cat(&[first_doc, trailing[0], al]))
+                .force(force)
+                .id(Some(id)),
+        ))
     }
-    fn comments_before(&mut self, comments: &[N], separator: D<'a>) -> D<'a> {
+    fn comments_before(&mut self, comments: &[N], separator: DocRef<'a>) -> DocRef<'a> {
         if comments.is_empty() {
             return separator;
         }
-        let d = self.d;
-        let t = self.t;
+        let d = self.docs;
+        let t = self.syntax;
         if comments.iter().all(|&c| t.leads_item(c)) {
             let x = self.comments_then(comments, space());
             return d.cat(&[separator, x]);
@@ -150,8 +155,8 @@ impl<'a> B<'a> {
         p.push(hard());
         d.slice(p.into_bump_slice())
     }
-    pub fn assignment(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    pub fn assignment(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let c = self.sigs(n);
         ensure(
             c.len() == 3
@@ -163,9 +168,9 @@ impl<'a> B<'a> {
         let i = self.initializer(c[2]);
         Ok(d.cat(&[a, space(), self.txt(c[1]), i]))
     }
-    pub fn operation(&mut self, node: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn operation(&mut self, node: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let cont = self.cfg.cont;
         let level = t.precedence(node).ok_or(Unsupported)?;
         if level == INFIX
@@ -175,7 +180,7 @@ impl<'a> B<'a> {
         {
             return Ok(x);
         }
-        let mut binaries: BV<(&'a [N], usize)> = self.vec();
+        let mut binaries: ArenaVec<(&'a [N], usize)> = self.vec();
         let mut leftmost = node;
         while t.precedence(leftmost) == Some(level) {
             let c = self.sigs(leftmost);
@@ -185,7 +190,7 @@ impl<'a> B<'a> {
             leftmost = c[0];
         }
         binaries.reverse();
-        let mut operands: BV<N> = self.vec();
+        let mut operands: ArenaVec<N> = self.vec();
         operands.push(leftmost);
         operands.extend(binaries.iter().map(|b| *b.0.last().unwrap()));
         let operators: &'a [&'a str] = self.collect(binaries.iter().map(|&(c, o)| t.text(c[o])));
@@ -193,7 +198,7 @@ impl<'a> B<'a> {
             self.collect(binaries.iter().map(|&(c, o)| &c[o + 1..c.len() - 1]));
         let before: &'a [&'a [N]] = self.collect(binaries.iter().map(|&(c, o)| &c[1..o]));
         let no_comments = op_comments.iter().chain(before).all(|c| c.is_empty());
-        let op_id = self.gid();
+        let op_id = self.new_group();
         let mut docs = self.vec();
         for &o in &operands {
             let x = if level <= ADDITIVE
@@ -240,9 +245,9 @@ impl<'a> B<'a> {
                     || operands
                         .iter()
                         .any(|o| self.short_script_chains.contains(o))));
-        let decider = self.gid();
+        let decider = self.new_group();
         let sep = if attached {
-            d.igb(decider, d.indent(cont, &[hard()]), space(), None)
+            d.if_group_broken(decider, d.indent(cont, &[hard()]), space(), None)
         } else {
             line()
         };
@@ -259,7 +264,7 @@ impl<'a> B<'a> {
             d.fits(
                 d.cat(&[space(), docs[1]]),
                 space(),
-                b.d.indent(cont, &[hard()]),
+                b.docs.indent(cont, &[hard()]),
             )
         };
         if level <= ADDITIVE
@@ -289,7 +294,7 @@ impl<'a> B<'a> {
             && docs.iter().map(|x| x.width.max(0)).sum::<i32>() + operators.len() as i32 * 3
                 > SHORT_SIGNATURE;
         let wide = if joins_wide {
-            d.igb(
+            d.if_group_broken(
                 op_id,
                 empty(),
                 empty(),
@@ -298,7 +303,7 @@ impl<'a> B<'a> {
         } else {
             empty()
         };
-        let mark = self.mid();
+        let mark = self.new_mark();
         let mut p = self.vec();
         for (i, op) in operators.iter().enumerate() {
             p.push(space());
@@ -314,22 +319,28 @@ impl<'a> B<'a> {
         }
         let tail = d.slice(p.into_bump_slice());
         let whole = if attached {
-            d.cat(&[d.g(G::new(empty()).id(Some(decider))), docs[0], tail])
+            d.cat(&[
+                d.grouped(Group::new(empty()).id(Some(decider))),
+                docs[0],
+                tail,
+            ])
         } else if paren_first {
-            d.g(G::new(d.cat(&[
-                d.mark(mark),
-                d.at_line(docs[0]),
-                wide,
-                d.indent(cont, &[tail]),
-            ]))
-            .id(Some(op_id)))
+            d.grouped(
+                Group::new(d.cat(&[
+                    d.mark(mark),
+                    d.at_line(docs[0]),
+                    wide,
+                    d.indent(cont, &[tail]),
+                ]))
+                .id(Some(op_id)),
+            )
         } else {
-            d.g(G::new(d.indent(cont, &[docs[0], wide, tail])).id(Some(op_id)))
+            d.grouped(Group::new(d.indent(cont, &[docs[0], wide, tail])).id(Some(op_id)))
         };
         if !chain_first {
             return Ok(whole);
         }
-        let cb = self.gid();
+        let cb = self.new_group();
         let first = match self.chain(operands[0], Some(cb)) {
             Ok(x) => x.0,
             Err(_) => self.verbatim(operands[0]),
@@ -338,7 +349,7 @@ impl<'a> B<'a> {
             d.flat(d.cat(&[docs[0], op0, space(), docs[1]])),
             whole,
             d.cat(&[
-                d.g(G::new(empty()).force(true).id(Some(cb))),
+                d.grouped(Group::new(empty()).force(true).id(Some(cb))),
                 first,
                 op0,
                 value_after(self),
@@ -346,31 +357,33 @@ impl<'a> B<'a> {
             ]),
         ))
     }
-    fn infix_chain(&mut self, n: N) -> R<Option<D<'a>>> {
-        let d = self.d;
+    fn infix_chain(&mut self, n: N) -> LayoutResult<Option<DocRef<'a>>> {
+        let d = self.docs;
         let Some(l) = self.infix_links(n)? else {
             return Ok(None);
         };
         if self.is_inside_brackets(n) {
-            return Ok(Some(d.g(G::new(l.doc).force(l.always))));
+            return Ok(Some(d.grouped(Group::new(l.doc).force(l.always))));
         }
-        let id = self.gid();
+        let id = self.new_group();
         self.brace_groups.push(id);
         Ok(Some(
-            d.g(G::new(d.cat(&[
-                d.if_break(d.text("(")),
-                d.indent(self.cfg.indent, &[soft(), l.doc]),
-                soft(),
-                d.if_break(d.text(")")),
-            ]))
-            .force(l.always)
-            .id(Some(id))),
+            d.grouped(
+                Group::new(d.cat(&[
+                    d.if_break(d.text("(")),
+                    d.indent(self.cfg.indent, &[soft(), l.doc]),
+                    soft(),
+                    d.if_break(d.text(")")),
+                ]))
+                .force(l.always)
+                .id(Some(id)),
+            ),
         ))
     }
-    fn infix_links(&mut self, n: N) -> R<Option<InfixLinks<'a>>> {
-        let d = self.d;
-        let t = self.t;
-        let mut calls: BV<(&'a [N], usize)> = self.vec();
+    fn infix_links(&mut self, n: N) -> LayoutResult<Option<InfixLinks<'a>>> {
+        let d = self.docs;
+        let t = self.syntax;
+        let mut calls: ArenaVec<(&'a [N], usize)> = self.vec();
         let mut first = n;
         while t.precedence(first) == Some(INFIX) {
             let c = self.sigs(first);
@@ -405,7 +418,7 @@ impl<'a> B<'a> {
         );
         Ok(Some(InfixLinks {
             doc,
-            always: doc.w() > SHORT_SIGNATURE
+            always: doc.width_or_max() > SHORT_SIGNATURE
                 || before
                     .iter()
                     .flat_map(|b| b.iter())
@@ -413,7 +426,7 @@ impl<'a> B<'a> {
         }))
     }
     fn is_inside_brackets(&self, n: N) -> bool {
-        self.t
+        self.syntax
             .ancestors(n)
             .find_map(|p| match self.kind(p) {
                 K::PARENTHESIZED
@@ -434,7 +447,7 @@ impl<'a> B<'a> {
             .unwrap_or(false)
     }
     fn rejects_parentheses(&self, n: N) -> bool {
-        let t = self.t;
+        let t = self.syntax;
         if self.is_inside_brackets(n) {
             return false;
         }
@@ -442,7 +455,7 @@ impl<'a> B<'a> {
         let (mut last, mut annotated, mut cur) = (n, false, Some(n));
         while let Some(x) = cur.filter(|&x| t.start(x) == start && t.kind(x) != K::BLOCK) {
             last = x;
-            annotated |= t.pk(x) == Some(K::ANNOTATED_EXPRESSION);
+            annotated |= t.parent_kind(x) == Some(K::ANNOTATED_EXPRESSION);
             cur = t.parent(x)
         }
         annotated
@@ -487,7 +500,7 @@ impl<'a> B<'a> {
         let (mut cur, mut k) = (self.expr(root), 0);
         while let Some(x) = cur.filter(|&x| self.is_elvis(x)) {
             k += 1;
-            cur = self.t.sig(x).next()
+            cur = self.syntax.sig(x).next()
         }
         k
     }
@@ -498,12 +511,15 @@ impl<'a> B<'a> {
         n
     }
 
-    pub fn logical(&mut self, node: N, o: Logical) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
-        let (mut operands, mut operators, mut comments): (BV<N>, BV<&'a str>, BV<&'a [N]>) =
-            (self.vec(), self.vec(), self.vec());
-        let mut pending: BV<(&'a [N], usize)> = self.vec();
+    pub fn logical(&mut self, node: N, o: Logical) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
+        let (mut operands, mut operators, mut comments): (
+            ArenaVec<N>,
+            ArenaVec<&'a str>,
+            ArenaVec<&'a [N]>,
+        ) = (self.vec(), self.vec(), self.vec());
+        let mut pending: ArenaVec<(&'a [N], usize)> = self.vec();
         let mut next = Some(node);
         loop {
             match next {
@@ -529,7 +545,7 @@ impl<'a> B<'a> {
                 }
             }
         }
-        let id = self.gid();
+        let id = self.new_group();
         let mut docs = self.vec();
         for &x in &operands {
             let y = if t.is_paren_logical(x) {
@@ -549,8 +565,8 @@ impl<'a> B<'a> {
             };
             docs.push(y);
         }
-        let width = if docs.iter().any(|x| x.width == NO) {
-            MAX
+        let width = if docs.iter().any(|x| x.width == HAS_LINE_BREAK) {
+            UNBOUNDED
         } else {
             docs.iter().map(|x| x.width).sum::<i32>()
                 + operators.iter().map(|x| x.len() as i32 + 2).sum::<i32>()
@@ -560,9 +576,9 @@ impl<'a> B<'a> {
         if wide {
             for (i, x) in docs.iter_mut().enumerate() {
                 if t.is_paren_logical(operands[i])
-                    && let Dk::Group(g) = x.k
+                    && let DocKind::Group(g) = x.kind
                 {
-                    *x = d.g(g.with(None))
+                    *x = d.grouped(g.with(None))
                 }
             }
         }
@@ -571,7 +587,7 @@ impl<'a> B<'a> {
         } else {
             match o.break_with {
                 None => line(),
-                Some(b) => d.igb(b, hard(), line(), None),
+                Some(b) => d.if_group_broken(b, hard(), line(), None),
             }
         };
         let mut p = self.vec();
@@ -587,26 +603,32 @@ impl<'a> B<'a> {
         if o.nested {
             return Ok(d.cat(&[first, tail]));
         }
-        let lead = if o.after_equals && wide && !first.hard && first.width != NO {
+        let lead = if o.after_equals && wide && !first.hard && first.width != HAS_LINE_BREAK {
             let w = 1 + first.width + 1 + operators[0].len() as i32;
             let s = d.short(SHORT_SIGNATURE - w, space(), hard(), true);
             match o.breaks_with {
                 None => s,
-                Some(g) => d.igb(g, space(), s, None),
+                Some(g) => d.if_group_broken(g, space(), s, None),
             }
         } else if o.after_equals {
             space()
         } else {
             empty()
         };
-        Ok(d.g(G::new(d.indent(self.cfg.cont, &[lead, first, tail]))
-            .id(Some(id))
-            .with(o.breaks_with)))
+        Ok(d.grouped(
+            Group::new(d.indent(self.cfg.cont, &[lead, first, tail]))
+                .id(Some(id))
+                .with(o.breaks_with),
+        ))
     }
-    pub fn parenthesized_logical(&mut self, n: N, break_with: Option<Gid>) -> R<(D<'a>, Gid)> {
-        let d = self.d;
-        let id = self.gid();
-        let inner = self.t.sig(n).nth(1).unwrap();
+    pub fn parenthesized_logical(
+        &mut self,
+        n: N,
+        break_with: Option<GroupId>,
+    ) -> LayoutResult<(DocRef<'a>, GroupId)> {
+        let d = self.docs;
+        let id = self.new_group();
+        let inner = self.syntax.sig(n).nth(1).unwrap();
         let x = self.logical(
             inner,
             Logical {
@@ -617,20 +639,22 @@ impl<'a> B<'a> {
             },
         )?;
         Ok((
-            d.g(G::new(d.cat(&[
-                d.text("("),
-                d.indent(self.cfg.indent, &[soft(), x]),
-                soft(),
-                d.text(")"),
-            ]))
-            .id(Some(id))
-            .with(break_with)),
+            d.grouped(
+                Group::new(d.cat(&[
+                    d.text("("),
+                    d.indent(self.cfg.indent, &[soft(), x]),
+                    soft(),
+                    d.text(")"),
+                ]))
+                .id(Some(id))
+                .with(break_with),
+            ),
             id,
         ))
     }
-    pub fn parenthesized(&mut self, n: N, id: Gid) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn parenthesized(&mut self, n: N, id: GroupId) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let c = self.sigs(n);
         ensure(c.len() == 3 && !c.iter().any(|&x| t.is_cmt(x)))?;
         if t.is_logical(c[1]) {
@@ -651,22 +675,24 @@ impl<'a> B<'a> {
         ) {
             return Ok(d.cat(&[d.text("("), x, d.text(")")]));
         }
-        Ok(d.g(G::new(d.cat(&[
-            d.text("("),
-            d.indent(self.cfg.indent, &[soft(), x]),
-            soft(),
-            d.text(")"),
-        ]))
-        .force(force)
-        .id(Some(id))))
+        Ok(d.grouped(
+            Group::new(d.cat(&[
+                d.text("("),
+                d.indent(self.cfg.indent, &[soft(), x]),
+                soft(),
+                d.text(")"),
+            ]))
+            .force(force)
+            .id(Some(id)),
+        ))
     }
-    pub fn prefix_expression(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    pub fn prefix_expression(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let c = self.sigs(n);
         ensure(
             c.len() == 2 && self.kind(c[0]) == K::OPERATION_REFERENCE && is_expr(self.kind(c[1])),
         )?;
-        let (op, x) = (self.t.text(c[0]), self.t.text(c[1]).as_bytes()[0]);
+        let (op, x) = (self.syntax.text(c[0]), self.syntax.text(c[1]).as_bytes()[0]);
         let sep = if matches!(x, b'+' | b'-') && *op.as_bytes().last().unwrap() == x {
             space()
         } else {
@@ -675,16 +701,16 @@ impl<'a> B<'a> {
         let e = self.element(c[1]);
         Ok(d.cat(&[d.text(op), sep, e]))
     }
-    pub fn postfix_expression(&mut self, n: N) -> R<D<'a>> {
+    pub fn postfix_expression(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let c = self.sigs(n);
         ensure(
             c.len() == 2 && self.kind(c[1]) == K::OPERATION_REFERENCE && is_expr(self.kind(c[0])),
         )?;
         let x = self.element(c[0]);
-        Ok(self.d.cat(&[x, self.txt(c[1])]))
+        Ok(self.docs.cat(&[x, self.txt(c[1])]))
     }
-    pub fn type_check(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    pub fn type_check(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let c = self.sigs(n);
         ensure(
             c.len() == 3
@@ -697,7 +723,7 @@ impl<'a> B<'a> {
         Ok(d.cat(&[x, space(), self.txt(c[1]), space(), ty]))
     }
     pub fn logical_operand_count(&self, n: N) -> i32 {
-        let t = self.t;
+        let t = self.syntax;
         if t.is_logical(n) {
             let mut it = t.sig(n).filter(|&c| !t.is_cmt(c));
             let a = it.next().unwrap();

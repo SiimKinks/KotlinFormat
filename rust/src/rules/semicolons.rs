@@ -1,13 +1,14 @@
 use super::query::{before_companion_block, starts_lambda, word_sep};
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::has_nl, tree::*};
 use std::collections::HashSet;
 
-pub(super) fn semicolons(t: T, _: &Config, out: &mut Out) {
-    let semis: Vec<N> =
-        t.t.find_kinds(0, [], [K::SEMICOLON])
-            .filter(|&s| removable_semicolon(t, s))
-            .collect();
+pub(super) fn semicolons(t: Syntax, _: &Config, out: &mut Edits) {
+    let semis: Vec<N> = t
+        .tree
+        .find_kinds(0, [], [K::SEMICOLON])
+        .filter(|&s| removable_semicolon(t, s))
+        .collect();
     if semis.is_empty() {
         return;
     }
@@ -24,20 +25,20 @@ pub(super) fn semicolons(t: T, _: &Config, out: &mut Out) {
                 .enumerate()
                 .all(|(i, &c)| c != b';' || starts.contains(&(ls + i)));
         if !alone {
-            let rep = if t.pk(s) == Some(K::THEN) {
+            let rep = if t.parent_kind(s) == Some(K::THEN) {
                 word_sep(t.char_at(at + 1))
             } else if semicolon_ends_line(t, s) || b[ls..at].iter().all(|c| b" \t".contains(c)) {
                 ""
             } else {
                 "\n"
             };
-            out.push(e(at, at + 1, rep));
+            out.push(edit(at, at + 1, rep));
         } else if !b[ls..at].contains(&b';') {
-            out.push(e(ls, (le + 1).min(b.len()), ""))
+            out.push(edit(ls, (le + 1).min(b.len()), ""))
         }
     }
 }
-fn removable_semicolon(t: T, s: N) -> bool {
+fn removable_semicolon(t: Syntax, s: N) -> bool {
     let p = t.parent(s).unwrap();
     let pk = t.kind(p);
     let not_trivia = |x: &N| !t.trivia(*x);
@@ -113,7 +114,7 @@ fn removable_semicolon(t: T, s: N) -> bool {
         _ => false,
     }
 }
-fn semicolon_ends_line(t: T, s: N) -> bool {
+fn semicolon_ends_line(t: Syntax, s: N) -> bool {
     t.leaves_after(s)
         .find(|&x| {
             let k = t.kind(x);

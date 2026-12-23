@@ -1,8 +1,8 @@
 use super::query::before_lambda;
-use super::{Config, Out, e};
+use super::{Config, Edits, edit};
 use crate::{text::unquote, tree::*};
 
-pub(super) fn expression_body(t: T, _: &Config, out: &mut Out) {
+pub(super) fn expression_body(t: Syntax, _: &Config, out: &mut Edits) {
     for d in t.scan([K::FUN, K::PROPERTY_ACCESSOR]) {
         let typed = if t.kind(d) == K::FUN {
             t.type_after_colon(d).is_some()
@@ -29,11 +29,11 @@ pub(super) fn expression_body(t: T, _: &Config, out: &mut Out) {
         if t.comments_in(b).any(|c| !t.all(x).contains(&c)) {
             continue;
         }
-        out.push(e(t.start(b), t.start(x), "= "));
-        out.push(e(t.end(x), t.end(b), ""));
+        out.push(edit(t.start(b), t.start(x), "= "));
+        out.push(edit(t.end(x), t.end(b), ""));
     }
 }
-pub(super) fn redundant_unit(t: T, _: &Config, out: &mut Out) {
+pub(super) fn redundant_unit(t: Syntax, _: &Config, out: &mut Edits) {
     for f in t.scan([K::FUN]) {
         let (Some(ty), Some(ps), Some(b)) =
             (t.type_after_colon(f), t.param_list(f), t.body_block(f))
@@ -54,23 +54,23 @@ pub(super) fn redundant_unit(t: T, _: &Config, out: &mut Out) {
         .filter_map(|p| label_name(t, p))
         .collect();
         labels.extend(t.name(f));
-        if t.t
+        if t.tree
             .find_kinds(b, [K::RETURN], [])
             .any(|r| t.expr(r).is_some() && label_name(t, r).is_none_or(|l| labels.contains(&l)))
         {
             continue;
         }
-        out.push(e(t.end(ps), t.end(ty), ""));
+        out.push(edit(t.end(ps), t.end(ty), ""));
     }
     if !out.is_empty() && t.shadows("Unit", "kotlin.Unit") {
         out.clear()
     }
 }
-fn label_name<'a>(t: T<'a>, n: N) -> Option<&'a str> {
+fn label_name<'a>(t: Syntax<'a>, n: N) -> Option<&'a str> {
     let l = t.child(t.child(n, is_container)?, is_simple_name)?;
     Some(unquote(t.text(t.find(l, K::IDENTIFIER).unwrap_or(l))))
 }
-pub(super) fn redundant_return(t: T, _: &Config, out: &mut Out) {
+pub(super) fn redundant_return(t: Syntax, _: &Config, out: &mut Edits) {
     for d in t.scan([K::FUN, K::SECONDARY_CONSTRUCTOR, K::PROPERTY_ACCESSOR]) {
         let Some(b) = t.body_block(d) else { continue };
         let Some(r) = t
@@ -92,6 +92,6 @@ pub(super) fn redundant_return(t: T, _: &Config, out: &mut Out) {
         let term = std::iter::successors(t.next(r), |&x| t.next(x))
             .find(|&x| !is_ws(t.kind(x)))
             .filter(|&x| t.kind(x) == K::SEMICOLON);
-        out.push(e(t.start(r), t.end(term.unwrap_or(r)), ""));
+        out.push(edit(t.start(r), t.end(term.unwrap_or(r)), ""));
     }
 }

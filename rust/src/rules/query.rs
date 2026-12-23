@@ -1,4 +1,4 @@
-use super::{Edit, e};
+use super::{Edit, edit};
 use crate::{text::has_nl, tree::*};
 
 pub(super) fn soft_keyword(s: &str) -> bool {
@@ -106,9 +106,9 @@ pub(super) fn all_brackets(k: K) -> bool {
 pub(super) fn just_braces(k: K) -> bool {
     matches!(k, K::LBRACE | K::RBRACE)
 }
-impl<'a> T<'a> {
+impl<'a> Syntax<'a> {
     pub fn scan<const X: usize>(self, kinds: [K; X]) -> impl Iterator<Item = N> + 'a {
-        self.t.find_kinds(0, kinds, [])
+        self.tree.find_kinds(0, kinds, [])
     }
     pub(super) fn leaves_after(self, n: N) -> impl Iterator<Item = N> + 'a {
         std::iter::successors(self.next_leaf(n), move |&x| self.next_leaf(x))
@@ -150,18 +150,18 @@ impl<'a> T<'a> {
     }
     pub(super) fn single_branch(self, b: N) -> bool {
         self.parent(b)
-            .is_some_and(|p| is_body_container(self.kind(p)) && self.pk(p) == Some(K::IF))
+            .is_some_and(|p| is_body_container(self.kind(p)) && self.parent_kind(p) == Some(K::IF))
             && self.single(b).is_some()
     }
     pub(super) fn unnested(self, n: N, brackets: fn(K) -> bool) -> Vec<N> {
-        let (mut out, mut depth, mut i, end) = (vec![], 0, n, self.t.subtree_end(n));
+        let (mut out, mut depth, mut i, end) = (vec![], 0, n, self.tree.subtree_end(n));
         while i < end {
             let k = self.kind(i);
             if k == K::STRING_TEMPLATE {
-                i = self.t.subtree_end(i);
+                i = self.tree.subtree_end(i);
                 continue;
             }
-            if self.t.is_token(i) {
+            if self.tree.is_token(i) {
                 if brackets(k) {
                     if matches!(k, K::LPAR | K::LBRACKET | K::LBRACE) {
                         depth += 1
@@ -172,7 +172,7 @@ impl<'a> T<'a> {
                 if depth == 0 {
                     out.push(i)
                 }
-                i = self.t.subtree_end(i);
+                i = self.tree.subtree_end(i);
             } else {
                 i += 1
             }
@@ -183,7 +183,7 @@ impl<'a> T<'a> {
         self.unnested(n, brackets)
             .into_iter()
             .filter(|&x| is_ws(self.kind(x)) && has_nl(self.text(x)))
-            .map(|x| e(self.start(x), self.end(x), " "))
+            .map(|x| edit(self.start(x), self.end(x), " "))
             .collect()
     }
     pub(super) fn has_token(self, n: N, a: K, b: K) -> bool {
@@ -345,10 +345,10 @@ impl<'a> T<'a> {
             && self.containing_class(p).is_none()
             && !self
                 .parent(p)
-                .is_some_and(|b| self.kind(b) == K::BLOCK && self.pk(b) == Some(K::SCRIPT))
+                .is_some_and(|b| self.kind(b) == K::BLOCK && self.parent_kind(b) == Some(K::SCRIPT))
     }
     pub(super) fn comments_in(self, n: N) -> impl Iterator<Item = N> + 'a {
-        self.t.find_kinds(
+        self.tree.find_kinds(
             n,
             [],
             [
@@ -373,13 +373,13 @@ pub(super) fn word_sep(c: Option<char>) -> &'static str {
 pub(super) fn overlaps(a: usize, b: usize, c: usize, d: usize) -> bool {
     a.max(c) <= b.min(d)
 }
-pub(super) fn starts_lambda(t: T, n: N, stop_at_entry: bool) -> bool {
+pub(super) fn starts_lambda(t: Syntax, n: N, stop_at_entry: bool) -> bool {
     let s = t.start(n);
     std::iter::successors(Some(n), |&x| t.parent(x))
         .take_while(|&x| t.start(x) == s && !(stop_at_entry && t.kind(x) == K::WHEN_ENTRY))
         .any(|x| is_lambda(t, x))
 }
-fn is_lambda(t: T, n: N) -> bool {
+fn is_lambda(t: Syntax, n: N) -> bool {
     match t.kind(n) {
         K::LAMBDA_EXPRESSION => true,
         K::LABELED_EXPRESSION | K::ANNOTATED_EXPRESSION => t
@@ -388,21 +388,21 @@ fn is_lambda(t: T, n: N) -> bool {
         _ => false,
     }
 }
-pub(super) fn before_lambda(t: T, n: N) -> bool {
+pub(super) fn before_lambda(t: Syntax, n: N) -> bool {
     t.code_after(n).is_some_and(|x| starts_lambda(t, x, false))
 }
-pub(super) fn before_companion_block(t: T, n: N) -> bool {
+pub(super) fn before_companion_block(t: Syntax, n: N) -> bool {
     t.code_after(n).is_some_and(|x| {
         t.kind(x) == K::COMPANION_KEYWORD
-            && t.parent(x).and_then(|m| t.pk(m)) == Some(K::COMPANION_BLOCK)
+            && t.parent(x).and_then(|m| t.parent_kind(m)) == Some(K::COMPANION_BLOCK)
     })
 }
-pub(super) fn no_labels(t: T, edge: &[N]) -> bool {
+pub(super) fn no_labels(t: Syntax, edge: &[N]) -> bool {
     !edge
         .iter()
         .any(|&x| matches!(t.kind(x), K::ANNOTATED_EXPRESSION | K::LABELED_EXPRESSION))
 }
-pub(super) fn is_value_of(t: T, p: N, n: N) -> bool {
+pub(super) fn is_value_of(t: Syntax, p: N, n: N) -> bool {
     match t.kind(p) {
         K::PROPERTY | K::DESTRUCTURING_DECLARATION => t.after_eq(p) == Some(n),
         K::FUNCTION_LITERAL => false,

@@ -5,7 +5,7 @@ use crate::{
 
 const LONG_CALL_NAME: i32 = 10;
 
-impl<'a> T<'a> {
+impl<'a> Syntax<'a> {
     pub fn inline_comment(self, n: N) -> bool {
         self.leads_item(n) && !self.nl_before(n)
     }
@@ -18,7 +18,7 @@ impl<'a> T<'a> {
     }
     pub fn follows_equals(self, n: N) -> bool {
         if !matches!(
-            self.pk(n),
+            self.parent_kind(n),
             Some(
                 K::FUN
                     | K::PROPERTY

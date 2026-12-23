@@ -1,14 +1,14 @@
 use bumpalo::Bump;
 use kotlinformat::{
-    doc::{D, Dx, blank, hard, line, soft},
+    doc::{DocArena, DocRef, blank, hard, line, soft},
     equiv::difference,
     format::parse,
     printer::Printer,
     text::collapse,
-    tree::T,
+    tree::Syntax,
 };
 
-fn print(max: i32, doc: D) -> String {
+fn print(max: i32, doc: DocRef) -> String {
     let mut printer = Printer::new(max, 0, 0, 0);
     printer.print(doc);
     printer.out
@@ -17,7 +17,7 @@ fn print(max: i32, doc: D) -> String {
 #[test]
 fn groups_break_every_line_only_when_they_do_not_fit() {
     let bump = Bump::new();
-    let d = Dx(&bump);
+    let d = DocArena(&bump);
     let call = d.group(&[
         d.text("foo("),
         d.indent(4, &[soft(), d.text("first,"), line(), d.text("second")]),
@@ -104,11 +104,7 @@ fn trees_are_equivalent_only_when_nothing_but_layout_differs() {
     ];
     let equivalent = cases.map(|(label, before, after, _)| {
         let trees = [before, after].map(|source| parse(source, false).unwrap());
-        let [before, after] = [&trees[0], &trees[1]].map(|tree| T {
-            t: tree,
-            src: tree.text(),
-            script: false,
-        });
+        let [before, after] = [&trees[0], &trees[1]].map(|tree| Syntax::new(tree, false));
         (label, difference(before, after).is_none())
     });
     assert_eq!(

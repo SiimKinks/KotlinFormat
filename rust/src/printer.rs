@@ -12,8 +12,8 @@ pub struct Printer<'a> {
     pending_indent: i32,
     line_indent: i32,
     line_start: usize,
-    docs: Vec<(D<'a>, i32, bool)>,
-    pending: Vec<(D<'a>, bool)>,
+    docs: Vec<(DocRef<'a>, i32, bool)>,
+    pending: Vec<(DocRef<'a>, bool)>,
 }
 impl<'a> Printer<'a> {
     pub fn new(max: i32, groups: u32, marks: u32, capacity: usize) -> Self {
@@ -31,11 +31,11 @@ impl<'a> Printer<'a> {
             pending: Vec::with_capacity(256),
         }
     }
-    pub fn broke(&self, id: Gid) -> bool {
+    pub fn broke(&self, id: GroupId) -> bool {
         self.modes[id as usize] == BREAK
     }
     #[inline]
-    fn any(&self, with: Option<Gid>) -> bool {
+    fn any(&self, with: Option<GroupId>) -> bool {
         with.is_some_and(|w| self.broke(w))
     }
     fn since(&self, id: u32) -> bool {
@@ -46,19 +46,19 @@ impl<'a> Printer<'a> {
         self.max - self.column.max(self.pending_indent)
     }
 
-    pub fn print(&mut self, doc: D<'a>) {
+    pub fn print(&mut self, doc: DocRef<'a>) {
         self.docs.push((doc, 0, true));
         while let Some((cur, indent, br)) = self.docs.pop() {
-            match cur.k {
-                Dk::Cat(p) => self.docs.extend(p.iter().rev().map(|&d| (d, indent, br))),
-                Dk::Text(s) => {
+            match cur.kind {
+                DocKind::Cat(p) => self.docs.extend(p.iter().rev().map(|&d| (d, indent, br))),
+                DocKind::Text(s) => {
                     if !s.is_empty() {
                         self.write_indent();
                         self.out.push_str(s);
                         self.column += cur.width
                     }
                 }
-                Dk::Line(s) => {
+                DocKind::Line(s) => {
                     if br {
                         self.newline(indent)
                     } else if !s.is_empty() {
@@ -67,7 +67,7 @@ impl<'a> Printer<'a> {
                         self.column += cur.width
                     }
                 }
-                Dk::Group(g) => {
+                DocKind::Group(g) => {
                     let flat = !self.any(g.with)
                         && (!br
                             || (!cur.hard
@@ -76,36 +76,37 @@ impl<'a> Printer<'a> {
                                     true,
                                     self.width_left(),
                                     g.last,
-                                    g.aligned.map_or(MAX, |a| indent + a),
+                                    g.aligned.map_or(UNBOUNDED, |a| indent + a),
                                 )));
                     if let Some(id) = g.id {
                         self.modes[id as usize] = if flat { FLAT } else { BREAK }
                     }
                     self.docs.push((g.doc, indent, !flat));
                 }
-                Dk::Indent(n, d) => self.docs.push((d, indent + n, br)),
-                Dk::Hard => self.newline(indent),
-                Dk::Igb { id, brk, flat, .. } => {
-                    self.docs
-                        .push((if self.broke(id) { brk } else { flat }, indent, br))
-                }
-                Dk::Fits {
+                DocKind::Indent(n, d) => self.docs.push((d, indent + n, br)),
+                DocKind::Hard => self.newline(indent),
+                DocKind::IfGroupBroken {
+                    id, broken, flat, ..
+                } => self
+                    .docs
+                    .push((if self.broke(id) { broken } else { flat }, indent, br)),
+                DocKind::Fits {
                     measure,
                     flat,
-                    brk,
+                    broken,
                     with,
                     ..
                 } => {
-                    let f =
-                        !self.any(with) && self.fits(measure, false, self.width_left(), false, MAX);
-                    self.docs.push((if f { flat } else { brk }, indent, br));
+                    let f = !self.any(with)
+                        && self.fits(measure, false, self.width_left(), false, UNBOUNDED);
+                    self.docs.push((if f { flat } else { broken }, indent, br));
                 }
-                Dk::IfBreak(d) => {
+                DocKind::IfBreak(d) => {
                     if br {
                         self.docs.push((d, indent, true))
                     }
                 }
-                Dk::Verb(s) => {
+                DocKind::Verb(s) => {
                     if !s.is_empty() {
                         self.write_indent();
                         self.out.push_str(s);
@@ -119,12 +120,12 @@ impl<'a> Printer<'a> {
                         }
                     }
                 }
-                Dk::Mark(id) => self.marks[id as usize] = self.lines,
-                Dk::Since { id, brk, flat } => {
+                DocKind::Mark(id) => self.marks[id as usize] = self.lines,
+                DocKind::Since { id, broken, flat } => {
                     self.docs
-                        .push((if self.since(id) { brk } else { flat }, indent, br))
+                        .push((if self.since(id) { broken } else { flat }, indent, br))
                 }
-                Dk::AtLine(d) => {
+                DocKind::AtLine(d) => {
                     let i = if self.line_start == self.out.len() {
                         self.pending_indent
                     } else {
@@ -135,10 +136,10 @@ impl<'a> Printer<'a> {
                     };
                     self.docs.push((d, i, br));
                 }
-                Dk::AtCol(d) => self
+                DocKind::AtCol(d) => self
                     .docs
                     .push((d, self.column.max(self.pending_indent), br)),
-                Dk::Short {
+                DocKind::Short {
                     max, short, long, ..
                 } => self.docs.push((
                     if self.pending_indent == 0 && self.column - self.line_indent <= max {
@@ -149,8 +150,8 @@ impl<'a> Printer<'a> {
                     indent,
                     br,
                 )),
-                Dk::ShortFirst { doc, .. } => self.docs.push((doc, indent, br)),
-                Dk::FirstLineEnd | Dk::AlignedEnd => {}
+                DocKind::ShortFirst { doc, .. } => self.docs.push((doc, indent, br)),
+                DocKind::FirstLineEnd | DocKind::AlignedEnd => {}
             }
         }
     }
@@ -183,7 +184,14 @@ impl<'a> Printer<'a> {
         self.max - remaining - self.line_indent <= first
     }
 
-    fn fits(&mut self, doc: D<'a>, rest: bool, width: i32, last: bool, aligned_limit: i32) -> bool {
+    fn fits(
+        &mut self,
+        doc: DocRef<'a>,
+        rest: bool,
+        width: i32,
+        last: bool,
+        aligned_limit: i32,
+    ) -> bool {
         let base = self.pending.len();
         let r = self.measure(doc, base, rest, width, last, aligned_limit);
         self.pending.truncate(base);
@@ -191,7 +199,7 @@ impl<'a> Printer<'a> {
     }
     fn measure(
         &mut self,
-        doc: D<'a>,
+        doc: DocRef<'a>,
         base: usize,
         rest: bool,
         width_: i32,
@@ -221,8 +229,8 @@ impl<'a> Printer<'a> {
                 remaining -= cur.width;
                 continue;
             }
-            match cur.k {
-                Dk::FirstLineEnd => {
+            match cur.kind {
+                DocKind::FirstLineEnd => {
                     if let Some(f) = first
                         && !self.leaves_short(remaining, f)
                     {
@@ -230,17 +238,17 @@ impl<'a> Printer<'a> {
                     }
                     first = None
                 }
-                Dk::AlignedEnd => aligned = None,
-                Dk::Cat(p) => self.pending.extend(p.iter().rev().map(|&d| (d, br))),
-                Dk::Text(_) => remaining -= cur.width,
-                Dk::Line(_) => {
+                DocKind::AlignedEnd => aligned = None,
+                DocKind::Cat(p) => self.pending.extend(p.iter().rev().map(|&d| (d, br))),
+                DocKind::Text(_) => remaining -= cur.width,
+                DocKind::Line(_) => {
                     if br {
                         return first.is_none_or(|f| self.leaves_short(remaining, f));
                     } else {
                         remaining -= cur.width
                     }
                 }
-                Dk::Group(g) => {
+                DocKind::Group(g) => {
                     let b = if cur.hard || self.any(g.with) {
                         true
                     } else if g.last {
@@ -250,8 +258,8 @@ impl<'a> Printer<'a> {
                     };
                     self.pending.push((g.doc, b))
                 }
-                Dk::Indent(_, d) | Dk::AtLine(d) => self.pending.push((d, br)),
-                Dk::Hard => match aligned {
+                DocKind::Indent(_, d) | DocKind::AtLine(d) => self.pending.push((d, br)),
+                DocKind::Hard => match aligned {
                     None => return first.is_none_or(|f| self.leaves_short(remaining, f)),
                     Some(col) => {
                         if let Some(f) = first
@@ -263,39 +271,43 @@ impl<'a> Printer<'a> {
                         remaining = self.max - col
                     }
                 },
-                Dk::Igb { id, brk, flat, und } => {
-                    self.pending.push(match self.modes[id as usize] {
-                        BREAK => (brk, br),
-                        FLAT => (flat, br),
-                        _ => match und {
-                            None => (flat, false),
-                            Some(u) => (u, br),
-                        },
-                    })
-                }
-                Dk::Fits {
+                DocKind::IfGroupBroken {
+                    id,
+                    broken,
+                    flat,
+                    undecided,
+                } => self.pending.push(match self.modes[id as usize] {
+                    BREAK => (broken, br),
+                    FLAT => (flat, br),
+                    _ => match undecided {
+                        None => (flat, false),
+                        Some(u) => (u, br),
+                    },
+                }),
+                DocKind::Fits {
                     measure,
                     flat,
-                    brk,
+                    broken,
                     with,
                     last: l,
                 } => {
                     if self.any(with) {
-                        self.pending.push((brk, br))
-                    } else if (l && !last) || self.fits(measure, false, remaining, false, MAX) {
+                        self.pending.push((broken, br))
+                    } else if (l && !last) || self.fits(measure, false, remaining, false, UNBOUNDED)
+                    {
                         self.pending.push((flat, br))
                     } else if !br {
                         return false;
                     } else {
-                        self.pending.push((brk, true))
+                        self.pending.push((broken, true))
                     }
                 }
-                Dk::IfBreak(d) => {
+                DocKind::IfBreak(d) => {
                     if br {
                         self.pending.push((d, true))
                     }
                 }
-                Dk::Verb(s) => match s.find('\n') {
+                DocKind::Verb(s) => match s.find('\n') {
                     Some(i) => {
                         let w = width(&s[..i]);
                         return remaining >= w
@@ -303,11 +315,11 @@ impl<'a> Printer<'a> {
                     }
                     None => remaining -= cur.width,
                 },
-                Dk::Mark(_) => {}
-                Dk::Since { id, brk, flat } => self
+                DocKind::Mark(_) => {}
+                DocKind::Since { id, broken, flat } => self
                     .pending
-                    .push((if self.since(id) { brk } else { flat }, br)),
-                Dk::AtCol(d) => {
+                    .push((if self.since(id) { broken } else { flat }, br)),
+                DocKind::AtCol(d) => {
                     let col = self.max - remaining;
                     if aligned.is_none() && col > aligned_limit {
                         aligned = Some(col);
@@ -315,7 +327,7 @@ impl<'a> Printer<'a> {
                     }
                     self.pending.push((d, br));
                 }
-                Dk::Short {
+                DocKind::Short {
                     max,
                     short,
                     long,
@@ -328,7 +340,7 @@ impl<'a> Printer<'a> {
                     },
                     br,
                 )),
-                Dk::ShortFirst { max, doc } => {
+                DocKind::ShortFirst { max, doc } => {
                     if first.is_none() {
                         first = Some(max);
                         self.pending.push((&FIRST_LINE_END, br));

@@ -1,4 +1,4 @@
-use super::{Config, Edit, Out, e};
+use super::{Config, Edit, Edits, edit};
 use crate::config::Inference;
 use crate::{
     text::{collapse, unquote, ws_char},
@@ -29,7 +29,7 @@ const FACTORIES: [(&str, &str); 18] = [
 fn factory(name: &str) -> Option<&'static str> {
     FACTORIES.iter().find(|f| f.0 == name).map(|f| f.1)
 }
-fn number_type(t: T, c: N) -> Option<&'static str> {
+fn number_type(t: Syntax, c: N) -> Option<&'static str> {
     let s = t.text(c).replace('_', "");
     match t.kind(c) {
         K::FLOAT_CONSTANT => Some(if s.ends_with(['f', 'F']) {
@@ -60,7 +60,7 @@ fn number_type(t: T, c: N) -> Option<&'static str> {
         _ => None,
     }
 }
-fn literal_type(t: T, x: N) -> Option<&'static str> {
+fn literal_type(t: Syntax, x: N) -> Option<&'static str> {
     match t.kind(x) {
         K::STRING_TEMPLATE => Some("String"),
         K::PREFIX_EXPRESSION => t
@@ -73,7 +73,7 @@ fn literal_type(t: T, x: N) -> Option<&'static str> {
         _ => None,
     }
 }
-pub(super) fn redundant_type(t: T, cfg: &Config, out: &mut Out) {
+pub(super) fn redundant_type(t: Syntax, cfg: &Config, out: &mut Edits) {
     let mut shadowed: Option<Option<HashSet<&str>>> = None;
     for d in t.scan([K::FUN, K::PROPERTY]) {
         let Some(ty) = t.type_after_colon(d) else {
@@ -99,7 +99,7 @@ pub(super) fn redundant_type(t: T, cfg: &Config, out: &mut Out) {
         let Some(x) = x else { continue };
         let p = t.parent(d).unwrap();
         let local = if fun {
-            p != 0 && t.kind(p) != K::CLASS_BODY && t.pk(p) != Some(K::SCRIPT)
+            p != 0 && t.kind(p) != K::CLASS_BODY && t.parent_kind(p) != Some(K::SCRIPT)
         } else {
             t.property_local(d)
         };
@@ -111,7 +111,7 @@ pub(super) fn redundant_type(t: T, cfg: &Config, out: &mut Out) {
             continue;
         }
         let colon = t.find(d, K::COLON).unwrap();
-        let remove = e(t.start(colon), t.end(ty), "");
+        let remove = edit(t.start(colon), t.end(ty), "");
         let declared = collapse(t.text(ty));
         if Some(declared.as_str()) == literal_type(t, x) {
             out.push(remove);
@@ -135,7 +135,7 @@ pub(super) fn redundant_type(t: T, cfg: &Config, out: &mut Out) {
         }
     }
 }
-fn self_typed(t: T, x: N) -> bool {
+fn self_typed(t: Syntax, x: N) -> bool {
     let last = if t.kind(x) == K::DOT_QUALIFIED_EXPRESSION {
         t.selector(x).unwrap_or(x)
     } else {
@@ -152,12 +152,12 @@ fn self_typed(t: T, x: N) -> bool {
     }
 }
 fn named_call<'a>(
-    t: T<'a>,
+    t: Syntax<'a>,
     ty: N,
     x: N,
     shadowed: &mut Option<Option<HashSet<&'a str>>>,
     remove: Edit,
-    out: &mut Out,
+    out: &mut Edits,
     trust: bool,
 ) {
     let Some(ut) = t
@@ -210,10 +210,10 @@ fn named_call<'a>(
         && let Some(da) = da
     {
         out.push(remove);
-        out.push(e(t.end(callee), t.end(callee), da))
+        out.push(edit(t.end(callee), t.end(callee), da))
     }
 }
-fn arguments_infer(t: T, call: N, ut: N, trust: bool) -> bool {
+fn arguments_infer(t: Syntax, call: N, ut: N, trust: bool) -> bool {
     let types: Vec<String> = t.find(ut, K::TYPE_ARGUMENT_LIST).map_or(vec![], |l| {
         t.of(l, K::TYPE_PROJECTION)
             .map(|p| collapse(t.text(p)))
@@ -244,7 +244,7 @@ fn arguments_infer(t: T, call: N, ut: N, trust: bool) -> bool {
         }
     })
 }
-fn shadowed_names<'a>(t: T<'a>) -> Option<HashSet<&'a str>> {
+fn shadowed_names<'a>(t: Syntax<'a>) -> Option<HashSet<&'a str>> {
     let imports: Vec<N> = t
         .import_list()
         .map_or(vec![], |l| t.of(l, K::IMPORT_DIRECTIVE).collect());
@@ -273,7 +273,7 @@ fn shadowed_names<'a>(t: T<'a>) -> Option<HashSet<&'a str>> {
     }
     Some(s)
 }
-pub(super) fn any_bound(t: T, _: &Config, out: &mut Out) {
+pub(super) fn any_bound(t: Syntax, _: &Config, out: &mut Edits) {
     for l in t.scan([K::TYPE_PARAMETER_LIST]) {
         let owner = t.parent(l).unwrap();
         let list = t.find(owner, K::TYPE_CONSTRAINT_LIST);
@@ -313,7 +313,7 @@ pub(super) fn any_bound(t: T, _: &Config, out: &mut Out) {
         let removal = |scope: N, s: usize, z: usize, rep: &str| {
             (!t.comments_in(t.parent(scope).unwrap())
                 .any(|c| s.max(t.start(c)) < z.min(t.end(c))))
-            .then(|| e(s, z, rep))
+            .then(|| edit(s, z, rep))
         };
         for &p in &redundant {
             if let (Some(n), Some(b)) = (t.find(p, K::IDENTIFIER), t.find(p, K::TYPE_REFERENCE)) {

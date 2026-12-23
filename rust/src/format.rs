@@ -14,26 +14,20 @@ use std::{ops::Range, rc::Rc};
 pub fn parse(text: &str, script: bool) -> Result<Rc<Tree>, Failure> {
     crate::parser::parse(text, script).map(Rc::new)
 }
-fn t(tree: &Tree, script: bool) -> T<'_> {
-    T {
-        t: tree,
-        src: tree.text(),
-        script,
-    }
-}
-fn comments(t: T) -> Vec<String> {
-    t.t.find_kinds(
-        0,
-        [],
-        [
-            K::DOC_COMMENT,
-            K::EOL_COMMENT,
-            K::BLOCK_COMMENT,
-            K::SHEBANG_COMMENT,
-        ],
-    )
-    .map(|c| collapse(t.text(c).trim_matches(ws_char)))
-    .collect()
+fn comments(t: Syntax) -> Vec<String> {
+    t.tree
+        .find_kinds(
+            0,
+            [],
+            [
+                K::DOC_COMMENT,
+                K::EOL_COMMENT,
+                K::BLOCK_COMMENT,
+                K::SHEBANG_COMMENT,
+            ],
+        )
+        .map(|c| collapse(t.text(c).trim_matches(ws_char)))
+        .collect()
 }
 fn dedent(s: &str) -> Option<String> {
     let ind = |at: usize| {
@@ -78,12 +72,16 @@ fn dedent(s: &str) -> Option<String> {
         .collect();
     Some(apply(s, &mut edits))
 }
-pub type Rule<'r> = (&'r str, &'r dyn Fn(T, &mut Vec<Edit>));
+pub type Rule<'r> = (&'r str, &'r dyn Fn(Syntax, &mut Vec<Edit>));
 pub fn rewrite(source: &str, script: bool, cfg: &Config) -> Result<Rc<Tree>, Failure> {
     let enabled: Vec<_> = RULES
         .iter()
         .filter(|(id, _)| !cfg.disabled.iter().any(|x| x == id))
-        .map(|&(id, rule)| (id, move |t: T, edits: &mut Vec<Edit>| rule(t, cfg, edits)))
+        .map(|&(id, rule)| {
+            (id, move |t: Syntax, edits: &mut Vec<Edit>| {
+                rule(t, cfg, edits)
+            })
+        })
         .collect();
     let rules: Vec<Rule> = enabled
         .iter()
@@ -111,7 +109,7 @@ pub fn run_rules(
                 break;
             }
             edits.clear();
-            rule(t(&tree, script), &mut edits);
+            rule(Syntax::new(&tree, script), &mut edits);
             if edits.is_empty() {
                 unchanged += 1;
                 continue;
@@ -128,8 +126,10 @@ pub fn run_rules(
             }
             let next = parse(&text, script)
                 .map_err(|m| fail(format!("produced code that does not parse ({m})")))?;
-            let before = keys.take().unwrap_or_else(|| comments(t(&tree, script)));
-            let after = comments(t(&next, script));
+            let before = keys
+                .take()
+                .unwrap_or_else(|| comments(Syntax::new(&tree, script)));
+            let after = comments(Syntax::new(&next, script));
             if before != after {
                 return Err(fail("removed or changed a comment".into()));
             }
@@ -172,7 +172,7 @@ pub fn format_with_diagnostics(
     for _ in 0..32 {
         bump.reset();
         let (text, again, kdoc, fallbacks, anchored) = {
-            let mut b = B::new(t(&cur, script), bump, cfg);
+            let mut b = Layout::new(Syntax::new(&cur, script), bump, cfg);
             let doc = b.build();
             let mut p = Printer::new(
                 cfg.max,
@@ -199,8 +199,9 @@ pub fn format_with_diagnostics(
             parse(&text, script).map_err(|m| format!("output does not parse: {m}"))?
         };
         let moved = |x: &Tree| {
-            let t = t(x, script);
-            t.t.find_kinds(0, [], [K::DOC_COMMENT])
+            let t = Syntax::new(x, script);
+            t.tree
+                .find_kinds(0, [], [K::DOC_COMMENT])
                 .filter(|&d| !t.starts_line(d))
                 .count()
         };
@@ -208,7 +209,9 @@ pub fn format_with_diagnostics(
             cur = out;
             continue;
         }
-        if let Some(d) = equiv::difference(t(&rewritten, script), t(&out, script)) {
+        if let Some(d) =
+            equiv::difference(Syntax::new(&rewritten, script), Syntax::new(&out, script))
+        {
             return Err(format!("output not equivalent: {d}").into());
         }
         return Ok(formatted(text));

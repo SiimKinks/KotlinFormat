@@ -6,15 +6,15 @@ struct Header<'a> {
     comment: bool,
 }
 impl<'a> Header<'a> {
-    fn same_line(&self) -> R<()> {
+    fn same_line(&self) -> LayoutResult<()> {
         ensure(!self.comment)
     }
-    fn append(&mut self, d: D<'a>, ends: bool) {
+    fn append(&mut self, d: DocRef<'a>, ends: bool) {
         self.parts.push(d);
         self.space = true;
         self.comment = ends
     }
-    fn word(&mut self, d: D<'a>, ends: bool) -> R<()> {
+    fn word(&mut self, d: DocRef<'a>, ends: bool) -> LayoutResult<()> {
         self.same_line()?;
         if self.space {
             self.parts.push(space())
@@ -22,21 +22,26 @@ impl<'a> Header<'a> {
         self.append(d, ends);
         Ok(())
     }
-    fn attach(&mut self, d: D<'a>, ends: bool) -> R<()> {
+    fn attach(&mut self, d: DocRef<'a>, ends: bool) -> LayoutResult<()> {
         self.same_line()?;
         self.append(d, ends);
         Ok(())
     }
-    fn line(&mut self, d: D<'a>, ends: bool) -> R<()> {
+    fn line(&mut self, d: DocRef<'a>, ends: bool) -> LayoutResult<()> {
         self.append(d, ends);
         Ok(())
     }
 }
 
-impl<'a> B<'a> {
-    pub fn declaration(&mut self, node: N, own_line: bool, children: Option<&'a [N]>) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+impl<'a> Layout<'a> {
+    pub fn declaration(
+        &mut self,
+        node: N,
+        own_line: bool,
+        children: Option<&'a [N]>,
+    ) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let sig: &'a [N] = match children {
             Some(c) => self.collect(
                 c.iter()
@@ -141,9 +146,9 @@ impl<'a> B<'a> {
         previous: Option<N>,
         own_line: bool,
         after: &'a [N],
-    ) -> R<()> {
-        let d = self.d;
-        let t = self.t;
+    ) -> LayoutResult<()> {
+        let d = self.docs;
+        let t = self.syntax;
         let cfg = self.cfg;
         let k = t.kind(n);
         let parent = t.parent(n);
@@ -203,7 +208,7 @@ impl<'a> B<'a> {
             },
             K::SUPER_TYPE_LIST => {
                 let x = self.super_types(n);
-                if parent.and_then(|p| t.pk(p)) == Some(K::OBJECT_LITERAL) {
+                if parent.and_then(|p| t.parent_kind(p)) == Some(K::OBJECT_LITERAL) {
                     h.attach(x, e)
                 } else {
                     h.word(x, e)
@@ -232,10 +237,13 @@ impl<'a> B<'a> {
                 let inline = k == K::PROPERTY_ACCESSOR && self.is_inline_getter(n);
                 let a = or_verbatim!(self, n, { self.declaration(n, true, None) });
                 if inline {
-                    let id = self.gid();
-                    let l = d.g(G::new(d.indent(cfg.indent, &[line()])).id(Some(id)));
+                    let id = self.new_group();
+                    let l = d.grouped(Group::new(d.indent(cfg.indent, &[line()])).id(Some(id)));
                     h.line(
-                        d.cat(&[l, d.igb(id, d.indent(cfg.indent, &[a]), a, None)]),
+                        d.cat(&[
+                            l,
+                            d.if_group_broken(id, d.indent(cfg.indent, &[a]), a, None),
+                        ]),
                         e,
                     )
                 } else {
@@ -282,7 +290,7 @@ impl<'a> B<'a> {
                 let x = self.type_reference(n);
                 h.word(
                     match ret {
-                        Some(g) => d.igb(g, x, d.flat(x), None),
+                        Some(g) => d.if_group_broken(g, x, d.flat(x), None),
                         None => x,
                     },
                     e,
@@ -374,13 +382,13 @@ impl<'a> B<'a> {
                     };
                     let sep = match params {
                         None => line(),
-                        Some(g) => d.igb(g, line(), line(), Some(space())),
+                        Some(g) => d.if_group_broken(g, line(), line(), Some(space())),
                     };
                     let with = self.broken_super_types.get(&owner).copied();
                     return h.line(
-                        d.g(G {
+                        d.grouped(Group {
                             aligned: Some(cfg.cont + 6),
-                            ..G::new(d.indent(cfg.cont, &[sep, d.text("where")])).with(with)
+                            ..Group::new(d.indent(cfg.cont, &[sep, d.text("where")])).with(with)
                         }),
                         e,
                     );
@@ -392,12 +400,12 @@ impl<'a> B<'a> {
             }
         }
     }
-    fn function_body(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
+    fn function_body(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
         let params = self.body_params;
         let sig = match self.group_of(params) {
             None => empty(),
-            Some(g) => d.igb(
+            Some(g) => d.if_group_broken(
                 g,
                 empty(),
                 empty(),
@@ -440,7 +448,7 @@ impl<'a> B<'a> {
         Ok(d.cat(&[sig, body]))
     }
     fn is_inline_getter(&self, n: N) -> bool {
-        let t = self.t;
+        let t = self.syntax;
         let Some(prop) = t.parent(n).filter(|&p| t.kind(p) == K::PROPERTY) else {
             return false;
         };
@@ -464,8 +472,8 @@ impl<'a> B<'a> {
             && !t.has(prop, K::PROPERTY_DELEGATE)
             && !t.has(prop, K::BACKING_FIELD)
     }
-    pub fn annotated(&mut self, n: N, lambda_id: Option<Gid>) -> R<D<'a>> {
-        let t = self.t;
+    pub fn annotated(&mut self, n: N, lambda_id: Option<GroupId>) -> LayoutResult<DocRef<'a>> {
+        let t = self.syntax;
         let children = self.list(n);
         let bi = children
             .iter()
@@ -473,18 +481,18 @@ impl<'a> B<'a> {
             .ok_or(Unsupported)?;
         let base = children[bi];
         ensure(is_expr(t.kind(base)) && t.kind(base) != K::ANNOTATED_EXPRESSION)?;
-        let own =
-            matches!(t.pk(n), Some(K::BLOCK | K::SCRIPT_INITIALIZER)) || t.starts_initializer(n);
+        let own = matches!(t.parent_kind(n), Some(K::BLOCK | K::SCRIPT_INITIALIZER))
+            || t.starts_initializer(n);
         let m = self.modifier_parts(&children[..bi], own)?;
         let b = match lambda_id {
             None => self.element(base),
             Some(_) => self.trailing_lambda(base, None, None, lambda_id),
         };
-        Ok(self.d.cat(&[m, b]))
+        Ok(self.docs.cat(&[m, b]))
     }
-    fn modifier_parts(&mut self, children: &[N], own_line: bool) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn modifier_parts(&mut self, children: &[N], own_line: bool) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let mut p: Parts<'a> = self.vec();
         let mut last_ann: Option<N> = None;
         let sep = if own_line { hard() } else { space() };
@@ -534,7 +542,7 @@ impl<'a> B<'a> {
         }
         Ok(d.slice(p.into_bump_slice()))
     }
-    fn context_parameters(&mut self, n: N, last: bool) -> D<'a> {
+    fn context_parameters(&mut self, n: N, last: bool) -> DocRef<'a> {
         self.comma_list(
             n,
             |k| matches!(k, K::VALUE_PARAMETER | K::CONTEXT_RECEIVER),
@@ -552,9 +560,9 @@ impl<'a> B<'a> {
             Some(K::CONTEXT_KEYWORD),
         )
     }
-    fn context_receiver(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    fn context_receiver(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         or_verbatim!(self, n, {
             let mut p = self.vec();
             for c in t.sig(n) {
@@ -568,9 +576,9 @@ impl<'a> B<'a> {
             Ok(d.slice(p.into_bump_slice()))
         })
     }
-    pub fn initializer(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    pub fn initializer(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         let cont = self.cfg.cont;
         let first = t.leftmost(n);
         if t.kind(first) == K::ANNOTATED_EXPRESSION && t.starts_initializer(first) {
@@ -597,7 +605,7 @@ impl<'a> B<'a> {
         let same = d.cat(&[space(), x]);
         if matches!(k, K::CALL_EXPRESSION | K::LAMBDA_EXPRESSION)
             && matches!(
-                t.pk(n),
+                t.parent_kind(n),
                 Some(K::PROPERTY | K::BACKING_FIELD | K::DESTRUCTURING_DECLARATION | K::FUN)
             )
         {
@@ -627,8 +635,8 @@ impl<'a> B<'a> {
         }
         d.group(&[d.indent(cont, &[line(), x])])
     }
-    fn wrapped_body(&mut self, n: N) -> D<'a> {
-        let d = self.d;
+    fn wrapped_body(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
         let cont = self.cfg.cont;
         let x = self.element(n);
         let same = d.cat(&[space(), x]);
@@ -653,10 +661,10 @@ impl<'a> B<'a> {
             }
             _ => same,
         };
-        d.igb(id, unwrapped, wrapped, Some(unwrapped))
+        d.if_group_broken(id, unwrapped, wrapped, Some(unwrapped))
     }
-    pub fn parameters(&mut self, n: N) -> D<'a> {
-        let t = self.t;
+    pub fn parameters(&mut self, n: N) -> DocRef<'a> {
+        let t = self.syntax;
         let params = || t.of(n, K::VALUE_PARAMETER);
         let force = params().nth(1).is_some() && params().any(|p| self.declares_something(p));
         let id = self.param_group(n);
@@ -672,7 +680,7 @@ impl<'a> B<'a> {
         )
     }
     fn declares_something(&self, p: N) -> bool {
-        let t = self.t;
+        let t = self.syntax;
         let ty = t
             .find(p, K::TYPE_REFERENCE)
             .and_then(|r| t.child(r, is_type_element))
@@ -694,20 +702,20 @@ impl<'a> B<'a> {
                         .any(|a| t.has(a, K::ANNOTATION_ENTRY))
             })
     }
-    pub fn parameter(&mut self, n: N) -> D<'a> {
+    pub fn parameter(&mut self, n: N) -> DocRef<'a> {
         or_verbatim!(self, n, { self.declaration(n, false, None) })
     }
 
-    fn super_types(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    fn super_types(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         let owner = t.parent(n).unwrap();
         let group = if is_class(t.kind(owner)) {
             self.constructor_group(owner)
         } else {
             None
         };
-        let literal = t.pk(owner) == Some(K::OBJECT_LITERAL);
+        let literal = t.parent_kind(owner) == Some(K::OBJECT_LITERAL);
         let sig: &[N] = self.collect(t.kids(n).filter(|&c| !is_ws(t.kind(c))));
         let entry = |c: N| is_super_entry(t.kind(c));
         let entries: &[N] = self.collect(sig.iter().copied().filter(|&c| entry(c)));
@@ -753,7 +761,7 @@ impl<'a> B<'a> {
                 } else {
                     match group {
                         None => line(),
-                        Some(g) => d.igb(g, hard(), space(), None),
+                        Some(g) => d.if_group_broken(g, hard(), space(), None),
                     }
                 });
                 let x = self.comments_then(&cs[k..], if inline { space() } else { hard() });
@@ -762,19 +770,19 @@ impl<'a> B<'a> {
             let x = self.super_type_entry(e);
             p.push(d.at_line(x));
         }
-        let id = self.gid();
+        let id = self.new_group();
         if !literal && entries.len() > 1 {
             self.broken_super_types
                 .insert(owner, if commented { id } else { group.unwrap_or(id) });
         }
-        d.g(G::new(d.indent(self.cfg.cont, &[d.slice(p.into_bump_slice())])).id(Some(id)))
+        d.grouped(Group::new(d.indent(self.cfg.cont, &[d.slice(p.into_bump_slice())])).id(Some(id)))
     }
-    pub fn type_reference(&mut self, n: N) -> D<'a> {
+    pub fn type_reference(&mut self, n: N) -> DocRef<'a> {
         or_verbatim!(self, n, { self.type_element(n) })
     }
-    fn type_element(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn type_element(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let mut p = self.vec();
         for c in t.sig(n) {
             let k = t.kind(c);
@@ -793,7 +801,7 @@ impl<'a> B<'a> {
                     d.cat(&[x, space()])
                 }
                 K::VALUE_PARAMETER_LIST => {
-                    let last = t.parent(n).and_then(|p| t.pk(p)) == Some(K::FUNCTION_TYPE)
+                    let last = t.parent(n).and_then(|p| t.parent_kind(p)) == Some(K::FUNCTION_TYPE)
                         || t.ancestors(n).any(|a| is_super_entry(t.kind(a)));
                     self.comma_list(
                         c,
@@ -817,7 +825,7 @@ impl<'a> B<'a> {
         }
         Ok(d.slice(p.into_bump_slice()))
     }
-    pub fn type_list(&mut self, n: N) -> D<'a> {
+    pub fn type_list(&mut self, n: N) -> DocRef<'a> {
         self.comma_list(
             n,
             |k| matches!(k, K::TYPE_PROJECTION | K::TYPE_PARAMETER),
@@ -829,9 +837,9 @@ impl<'a> B<'a> {
             None,
         )
     }
-    fn type_constraints(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn type_constraints(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let c = self.sigs(n);
         let cm = |i: usize| t.is_cmt(c[i]);
         let after = |i: usize| {
@@ -889,9 +897,9 @@ impl<'a> B<'a> {
         }
         Ok(d.at_col(d.slice(p.into_bump_slice())))
     }
-    fn type_part(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    fn type_part(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         or_verbatim!(self, n, {
             let mut p = self.vec();
             for c in t.sig(n) {
@@ -911,9 +919,9 @@ impl<'a> B<'a> {
             Ok(d.slice(p.into_bump_slice()))
         })
     }
-    fn destructuring_entries(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    fn destructuring_entries(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let c = self.sigs(n);
         let open = c.iter().position(|&x| t.kind(x) == K::LPAR);
         let close = c.iter().position(|&x| t.kind(x) == K::RPAR);
@@ -946,9 +954,9 @@ impl<'a> B<'a> {
         p.push(d.text(")"));
         Ok(d.slice(p.into_bump_slice()))
     }
-    pub fn annotation(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    pub fn annotation(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         or_verbatim!(self, n, {
             ensure(matches!(t.kind(n), K::ANNOTATION_ENTRY | K::ANNOTATION))?;
             let mut p = self.vec();
@@ -972,14 +980,14 @@ impl<'a> B<'a> {
             Ok(d.slice(p.into_bump_slice()))
         })
     }
-    fn constructor_callee(&mut self, n: N) -> R<D<'a>> {
+    fn constructor_callee(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let s = self.sigs(n);
         ensure(s.len() == 1 && self.kind(s[0]) == K::TYPE_REFERENCE)?;
         Ok(self.type_reference(s[0]))
     }
-    fn super_type_entry(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    fn super_type_entry(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         or_verbatim!(self, n, {
             let mut p = self.vec();
             for c in t.sig(n) {
@@ -1005,14 +1013,14 @@ impl<'a> B<'a> {
             Ok(d.slice(p.into_bump_slice()))
         })
     }
-    pub fn object_literal(&mut self, n: N) -> R<D<'a>> {
+    pub fn object_literal(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let s = self.sigs(n);
         ensure(s.len() == 1 && self.kind(s[0]) == K::OBJECT_DECLARATION)?;
         self.declaration(s[0], false, None)
     }
-    pub fn enum_entry(&mut self, n: N) -> R<D<'a>> {
-        let d = self.d;
-        let t = self.t;
+    pub fn enum_entry(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
+        let d = self.docs;
+        let t = self.syntax;
         let children = self.list(n);
         let code = &children[..self.enum_entry_code_size(children)];
         let z = code
@@ -1052,15 +1060,15 @@ impl<'a> B<'a> {
         };
         Ok(d.cat(&[body, comma, semi]))
     }
-    pub fn script_body(&mut self, n: N) -> R<D<'a>> {
+    pub fn script_body(&mut self, n: N) -> LayoutResult<DocRef<'a>> {
         let b = self.find(n, K::BLOCK).ok_or(Unsupported)?;
         let l = self.list(b);
         let p = self.members(l, |b, n| Ok(b.element(n)), |_, _| false, false)?;
-        Ok(self.d.slice(p.into_bump_slice()))
+        Ok(self.docs.slice(p.into_bump_slice()))
     }
-    pub fn imports(&mut self, n: N) -> D<'a> {
-        let d = self.d;
-        let t = self.t;
+    pub fn imports(&mut self, n: N) -> DocRef<'a> {
+        let d = self.docs;
+        let t = self.syntax;
         if t.any_comment(n) {
             return self.verbatim(n);
         }
