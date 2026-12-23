@@ -2520,9 +2520,6 @@ after a statement.
 
 - **Layout coverage.** Nodes without a layout are still copied through (see [Unsupported nodes](#unsupported-nodes));
   the `corpus` example ranks what remains. The corpus has none left, so new ones come from code it doesn't cover yet.
-- **Split long strings.** Not decided yet: a string past the line limit could split at a space into `"…" +` and `"…"`,
-  as authors do by hand. It would make layout change tokens and need a matching safety check, it can't be undone when
-  the code later moves, and it makes messages harder to find by searching.
 - **Semantic fixes.** The formatter only sees syntax: it resolves no names and knows no types, so it is fast,
   deterministic and needs no classpath. Rewrites that need types belong in a separate, opt-in command, `fix` below,
   built on the K2 Kotlin Analysis API: removing any type that equals the inferred one, expanding `*` imports into
