@@ -12,6 +12,7 @@ pub enum Item<'a> {
     Close,
     Leaf(K, &'a str),
     Comment(K, String),
+    IfComment(K, String),
     Raw(K, String),
     Annotation(String),
 }
@@ -153,6 +154,9 @@ fn trimmed(t: Syntax, n: N, margin: bool) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+fn after_code(out: &[Item], skip: fn(&Item) -> bool) -> usize {
+    out.iter().rposition(|x| !skip(x)).map_or(0, |i| i + 1)
+}
 pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
     let mut out = Vec::with_capacity(t.tree.len());
     let mut anns: Vec<String> = vec![];
@@ -174,7 +178,8 @@ pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
         .is_some();
     while let Some(p) = st.pop() {
         let Step::Visit(n) = p else {
-            out.push(Item::Close);
+            let at = after_code(&out, |x| matches!(x, Item::Comment(..)));
+            out.insert(at, Item::Close);
             continue;
         };
         let k = t.kind(n);
@@ -189,7 +194,7 @@ pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
         if !cc.is_empty() {
             let mut ks: Vec<_> = cc.iter().map(|&c| key(t, c)).collect();
             ks.sort_by(|a, b| (a.0 as u16, &a.1).cmp(&(b.0 as u16, &b.1)));
-            out.extend(ks.into_iter().map(|(k, s)| Item::Comment(k, s)));
+            out.extend(ks.into_iter().map(|(k, s)| Item::IfComment(k, s)));
             pooled.extend(cc)
         } else if pooled.contains(&n) {
             continue;
@@ -213,7 +218,8 @@ pub fn flatten<'a>(t: Syntax<'a>) -> Vec<Item<'a>> {
             anns.push(collapse(t.text(n).trim_matches(ws_char)))
         } else if is_comment(k) {
             let (k, s) = key(t, n);
-            out.push(Item::Comment(k, s))
+            let at = after_code(&out, |x| matches!(x, Item::Open(_)));
+            out.insert(at, Item::Comment(k, s))
         } else if let Some(trim) = t.raw_string_trim(n) {
             out.push(Item::Raw(k, trimmed(t, n, trim == "trimMargin")));
             st.extend(

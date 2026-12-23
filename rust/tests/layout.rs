@@ -101,6 +101,12 @@ fn trees_are_equivalent_only_when_nothing_but_layout_differs() {
             "// because\n@A\nfun f() {}\n",
             false,
         ),
+        (
+            "comment moves into the next statement",
+            "fun f() {\n  val a = 1 /* a */\n  if (x) /* b */ g()\n}",
+            "fun f() {\n  val a = 1\n  if (x) { /* b */ g() /* a */ }\n}",
+            false,
+        ),
     ];
     let equivalent = cases.map(|(label, before, after, _)| {
         let trees = [before, after].map(|source| parse(source, false).unwrap());

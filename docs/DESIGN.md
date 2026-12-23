@@ -75,7 +75,9 @@ the comparison on the fixtures and on real code, and change the version the pars
   equal to the bare statement, and a chain of infix calls in parentheses as equal to the bare chain, so the braces and
   parentheses layout adds are the only token changes it accepts. A `//` comment next to an annotation may also move, but
   its text must stay the same. A raw string that is the receiver of `.trimIndent()` or `.trimMargin()` is compared by
-  the value that call returns.
+  the value that call returns. Whether the parser put a comment inside the node next to it or beside that node doesn't
+  count, because it depends on line breaks: in `{ /* first */ val a = 1` the comment is a sibling of the property, and
+  on a line of its own above the property it is part of it.
 - Output that doesn't parse fails formatting. The position in the message refers to the formatted output.
 - A rule that produces unparseable code, removes or changes a comment, or still makes edits in the last of 10 passes
   fails formatting. The message names the rule.
