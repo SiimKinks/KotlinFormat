@@ -2679,9 +2679,10 @@ doesn't match is an error.
 
 ### Bundled executables
 
-The Gradle and IntelliJ plugins bundle the command for macOS and Linux on x64 and ARM64 and for Windows on x64, and run
-the one for the computer. The Linux executables are linked statically with musl, so they need no particular C library or
-distribution. Any other platform needs a `kotlinformat` command built there, set as described for each plugin.
+The Gradle and IntelliJ plugins bundle the command for macOS and Linux on x64 and ARM64, and run the one for the
+computer. The Linux executables are linked statically with musl, so they need no particular C library or distribution.
+Any other platform needs a `kotlinformat` command built there, set as described for each plugin. Windows is one of them:
+it is not tested or released, but a build from source works out its own platform and bundles the command for it.
 
 ### IntelliJ plugin
 

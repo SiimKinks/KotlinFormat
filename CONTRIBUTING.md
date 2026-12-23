@@ -28,8 +28,8 @@ cargo test --locked --manifest-path rust/Cargo.toml
 
 The plugins' builds bundle the executable for the computer they run on. To bundle all supported platforms, pass
 `-Pkotlinformat.binaries=<dir>` with a directory that holds `linux-arm64/kotlinformat`, `linux-x64/kotlinformat`,
-`macos-arm64/kotlinformat`, `macos-x64/kotlinformat` and `windows-x64/kotlinformat.exe`. The build fails when one is
-missing. Every CI run keeps these files as its artifacts.
+`macos-arm64/kotlinformat` and `macos-x64/kotlinformat`. The build fails when one is missing. Every CI run keeps these
+files as its artifacts.
 
 The version of the formatter and both plugins is the `version` in `rust/Cargo.toml`. After changing it, run
 `cargo update --workspace --offline` in `rust/`, which updates `Cargo.lock` to match. Builds with `--locked` fail until
@@ -66,8 +66,8 @@ separate from that training set.
 - the `corpus` check and the syntax tree comparison on a pinned commit of kotlinx.coroutines
 - `./gradlew build`, which includes the check that this repository is formatted, and the IDE plugin's tests and build,
   with the executables of all platforms bundled
-- the Gradle plugin's tests on Apple silicon and Windows as well. The Rust tests for Apple silicon run in that job too,
-  and its executable is built on an Intel Mac, so no other job waits for one of GitHub's scarce Apple silicon machines
+- the Gradle plugin's tests on Apple silicon as well. The Rust tests for Apple silicon run in that job too, and its
+  executable is built on an Intel Mac, so no other job waits for one of GitHub's scarce Apple silicon machines
 
 It pins the Rust version in `RUSTUP_TOOLCHAIN`. `verifyPlugin` doesn't run in CI.
 
@@ -85,7 +85,7 @@ failed jobs and the release continues.
 
 | File | Contents |
 |---|---|
-| `kotlinformat-<version>-<platform>.tar.gz`, `.zip` for Windows | The command for one platform |
+| `kotlinformat-<version>-<platform>.tar.gz` | The command for one platform |
 | `kotlinformat-<version>-all-platforms.zip` | The commands for all platforms, for `-Pkotlinformat.binaries` |
 | `kotlinformat-intellij-<version>.zip` | The IDE plugin |
 | `SHA256SUMS` | Checksums of the files above |

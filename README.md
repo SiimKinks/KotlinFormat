@@ -90,14 +90,15 @@ in the chain and condition on its own line.
 
 ## Requirements
 
-- The command needs nothing installed. It runs on macOS and Linux on x64 and ARM64, and on Windows on x64.
+- The command needs nothing installed. It runs on macOS and Linux, on x64 and ARM64. Windows is not tested or released,
+  but you can [build the command from source](CONTRIBUTING.md) there.
 - Gradle plugin: Gradle 9 or newer, running on JDK 21 or newer.
 - IDE plugin: IntelliJ IDEA or Android Studio 2025.1 or newer. It needs no JDK and no installed command.
 
 ## Quick start
 
 Each [release](https://github.com/SiimKinks/KotlinFormat/releases) has an archive with the command for every platform:
-`macos-arm64` (Apple silicon), `macos-x64`, `linux-arm64`, `linux-x64` and `windows-x64`.
+`macos-arm64` (Apple silicon), `macos-x64`, `linux-arm64` and `linux-x64`.
 
 ```sh
 version=<latest version>
@@ -195,8 +196,8 @@ changed.
 The Gradle property `kotlinformat.executable` makes both tasks run another `kotlinformat` command, for example
 `./gradlew kotlinformatCheck -Pkotlinformat.executable=/absolute/path/to/kotlinformat`.
 
-On a platform without a bundled executable, build the command from source and set `kotlinformat.executable` in the Gradle
-properties to its absolute path.
+On a platform without a bundled executable, such as Windows, build the command from source and set
+`kotlinformat.executable` to its absolute path in that computer's `~/.gradle/gradle.properties`.
 
 ### New Kotlin versions
 

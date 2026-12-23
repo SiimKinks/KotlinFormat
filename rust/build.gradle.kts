@@ -2,13 +2,7 @@ import java.io.ByteArrayOutputStream
 
 plugins { base }
 
-val platforms = listOf(
-  "linux-arm64",
-  "linux-x64",
-  "macos-arm64",
-  "macos-x64",
-  "windows-x64"
-)
+val platforms = listOf("linux-arm64", "linux-x64", "macos-arm64", "macos-x64")
 
 fun executable(platform: String) = when {
   platform.startsWith("windows") -> "kotlinformat.exe"

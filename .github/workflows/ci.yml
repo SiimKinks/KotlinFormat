@@ -42,17 +42,10 @@ jobs:
           - platform: macos-arm64
             os: macos-15-intel
             target: aarch64-apple-darwin
-          - platform: windows-x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            executable: kotlinformat.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
-      # Without this, the executable needs the Visual C++ runtime to be installed.
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-      EXECUTABLE: ${{ matrix.executable || 'kotlinformat' }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install --profile minimal --target "$CARGO_BUILD_TARGET" "$RUSTUP_TOOLCHAIN"
@@ -62,7 +55,7 @@ jobs:
       - name: Collect the executable
         run: |
           mkdir -p "binaries/${{ matrix.platform }}"
-          cp "rust/target/$CARGO_BUILD_TARGET/release/$EXECUTABLE" "binaries/${{ matrix.platform }}/"
+          cp "rust/target/$CARGO_BUILD_TARGET/release/kotlinformat" "binaries/${{ matrix.platform }}/"
       - uses: actions/upload-artifact@v7
         with:
           name: kotlinformat-${{ matrix.platform }}
@@ -131,17 +124,9 @@ jobs:
       - run: ./gradlew build -Pkotlinformat.binaries=binaries
 
   gradle-plugin:
-    name: Gradle plugin (${{ matrix.platform }})
+    name: Gradle plugin (macos-arm64)
     needs: rust
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: macos-arm64
-            os: macos-latest
-          - platform: windows-x64
-            os: windows-latest
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -158,7 +143,7 @@ jobs:
             25
           cache: gradle
       - run: ./gradlew :gradle-plugin:test -Pkotlinformat.binaries=binaries
-      - if: ${{ !cancelled() && matrix.platform == 'macos-arm64' }}
+      - if: ${{ !cancelled() }}
         run: |
           rustup toolchain install --profile minimal "$RUSTUP_TOOLCHAIN"
           cargo test --locked --no-fail-fast --manifest-path rust/Cargo.toml
