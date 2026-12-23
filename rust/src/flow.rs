@@ -428,6 +428,47 @@ impl<'a> Layout<'a> {
         }
         Ok(d.slice(p.into_bump_slice()))
     }
+    fn braces_would_split(&self, n: N) -> bool {
+        let t = self.syntax;
+        t.kids(n).any(|c| {
+            if t.is_cmt(c) {
+                let own_line = t.kind(c) == K::EOL_COMMENT || t.nl_before(c) || t.nl_after(c);
+                return own_line
+                    && t.next_code(c).is_some_and(|x| match t.kind(x) {
+                        K::TYPE_ARGUMENT_LIST | K::VALUE_ARGUMENT_LIST | K::INDICES => true,
+                        K::LAMBDA_ARGUMENT => !t.kids(n).any(|a| {
+                            a < c
+                                && matches!(
+                                    t.kind(a),
+                                    K::TYPE_ARGUMENT_LIST
+                                        | K::VALUE_ARGUMENT_LIST
+                                        | K::LAMBDA_ARGUMENT
+                                )
+                        }),
+                        K::COLONCOLON | K::QUEST => is_expr(t.kind(n)),
+                        K::OPERATION_REFERENCE => {
+                            !matches!(t.text(x), "&&" | "||" | "?:" | "as" | "as?")
+                        }
+                        _ => t.kind(n) == K::RETURN,
+                    });
+            }
+            !matches!(
+                t.kind(c),
+                K::PARENTHESIZED
+                    | K::VALUE_ARGUMENT_LIST
+                    | K::VALUE_PARAMETER_LIST
+                    | K::COLLECTION_LITERAL_EXPRESSION
+                    | K::INDICES
+                    | K::CONDITION
+                    | K::LOOP_RANGE
+                    | K::LAMBDA_EXPRESSION
+                    | K::BLOCK
+                    | K::CLASS_BODY
+                    | K::WHEN
+                    | K::STRING_TEMPLATE
+            ) && self.braces_would_split(c)
+        })
+    }
     fn branch(
         &mut self,
         e: N,
@@ -442,6 +483,7 @@ impl<'a> Layout<'a> {
             return self.block(e);
         }
         ensure(self.unlabeled(e).is_none_or(|b| self.kind(b) != K::BLOCK))?;
+        ensure(!self.braces_would_split(e))?;
         self.brace_groups.push(id);
         let doc = self.element(e);
         let o = self.spaced_comments(opening.as_slice());

@@ -27,6 +27,7 @@ struct Parser<'a> {
     bodies: Vec<usize>,
     depth: usize,
     limit: Option<usize>,
+    joins_lines: bool,
 }
 pub fn parse(src: &str, script: bool) -> Result<Tree, Failure> {
     let error = |at: usize| {
@@ -70,6 +71,7 @@ pub fn parse(src: &str, script: bool) -> Result<Tree, Failure> {
         bodies: vec![],
         depth: 0,
         limit: None,
+        joins_lines: false,
     };
     p.file(script).map_err(error)?;
     p.trivia();
@@ -173,6 +175,9 @@ impl Parser<'_> {
         self.at(self.i).start
     }
     fn nl(&self) -> bool {
+        !self.joins_lines && self.starts_line()
+    }
+    fn starts_line(&self) -> bool {
         let end = self.sig.get(self.i).copied().unwrap_or(self.tokens.len());
         self.i > 0
             && self.tokens[self.sig[self.i - 1] + 1..end]
@@ -455,7 +460,7 @@ impl Parser<'_> {
                 if !script {
                     return Err(self.pos());
                 }
-                self.expr(0, false)?;
+                self.expr(0)?;
                 self.done(b, SCRIPT_INITIALIZER)
             }
         }
@@ -501,11 +506,7 @@ impl Parser<'_> {
             self.user_type()?;
             self.done(c, TYPE_REFERENCE);
             self.done(c, CONSTRUCTOR_CALLEE);
-            if self.k() == LPAR
-                && !self.nl()
-                && (!ty || self.adjacent())
-                && !self.function_type_ahead()
-            {
+            if self.k() == LPAR && (!ty || self.adjacent()) && !self.function_type_ahead() {
                 self.args()?
             }
             self.done(a, ANNOTATION_ENTRY);
@@ -806,7 +807,7 @@ impl Parser<'_> {
                     return Err(self.pos());
                 }
                 if self.eat(EQ) {
-                    self.expr(0, true)?
+                    self.bracketed()?
                 }
             }
             self.done(a, VALUE_PARAMETER);
@@ -913,7 +914,7 @@ impl Parser<'_> {
         if k != FUN_KEYWORD && matches!(self.k(), LPAR | LBRACKET) && !self.receiver_parens() {
             self.destructure()?;
             self.need(EQ)?;
-            self.expr(0, false)?;
+            self.expr(0)?;
             return Ok(DESTRUCTURING_DECLARATION);
         }
         self.receiver()?;
@@ -932,11 +933,11 @@ impl Parser<'_> {
         if block {
             self.block()?
         } else if self.eat(EQ) {
-            self.expr(0, false)?
+            self.expr(0)?
         } else if k != FUN_KEYWORD && self.k() == BY_KEYWORD {
             let d = self.mark();
             self.bump();
-            self.expr(0, false)?;
+            self.expr(0)?;
             self.done(d, PROPERTY_DELEGATE)
         }
         let semicolon = !block && (!local || k == FUN_KEYWORD) && self.eat(SEMICOLON);
@@ -1080,7 +1081,7 @@ impl Parser<'_> {
                     self.ty()?
                 }
                 if self.eat(EQ) {
-                    self.expr(0, false)?;
+                    self.expr(0)?;
                     self.eat(SEMICOLON);
                 } else if self.k() == LBRACE {
                     self.block()?
@@ -1097,7 +1098,7 @@ impl Parser<'_> {
             self.ty()?
         }
         if self.eat(EQ) {
-            self.expr(0, false)?
+            self.expr(0)?
         }
         self.eat(SEMICOLON);
         Ok(())
@@ -1148,7 +1149,7 @@ impl Parser<'_> {
                     self.args()?;
                     SUPER_TYPE_CALL_ENTRY
                 } else if self.eat(BY_KEYWORD) {
-                    self.expression(0, false, false)?;
+                    self.expression(0, false)?;
                     DELEGATED_SUPER_TYPE_ENTRY
                 } else {
                     SUPER_TYPE_ENTRY
@@ -1163,6 +1164,9 @@ impl Parser<'_> {
         Ok(())
     }
     fn class_body(&mut self, en: bool) -> ParseResult {
+        self.joining(false, |p| p.members(en))
+    }
+    fn members(&mut self, en: bool) -> ParseResult {
         let m = self.mark();
         self.need(LBRACE)?;
         if en {
@@ -1253,15 +1257,18 @@ impl Parser<'_> {
             self.annotation(false)?
         }
         if self.i > m.index && self.nl() {
-            self.expr(0, false)?;
+            self.expr(0)?;
             self.done(m, ANNOTATED_EXPRESSION)
         } else {
             self.reset(m);
-            self.expr(0, false)?
+            self.expr(0)?
         }
         Ok(())
     }
     fn statements(&mut self) -> ParseResult {
+        self.joining(false, Self::separate_statements)
+    }
+    fn separate_statements(&mut self) -> ParseResult {
         while self.k() != RBRACE {
             if self.eat(SEMICOLON) {
                 continue;
@@ -1272,7 +1279,7 @@ impl Parser<'_> {
                 let a = self.mark();
                 self.destructure()?;
                 self.need(EQ)?;
-                self.expr(0, false)?;
+                self.expr(0)?;
                 self.trivia();
                 self.close(a, DESTRUCTURING_DECLARATION, true, false)
             } else if !self.declaration(false, true)? {
@@ -1295,7 +1302,7 @@ impl Parser<'_> {
                 self.bump()
             }
             self.eat(MUL);
-            self.expr(0, true)?;
+            self.bracketed()?;
             self.done(a, VALUE_ARGUMENT);
             if !self.eat(COMMA) {
                 break;
@@ -1431,7 +1438,7 @@ impl Parser<'_> {
                 }
                 LONG_TEMPLATE_ENTRY_START => {
                     self.bump();
-                    self.expr(0, true)?;
+                    self.bracketed()?;
                     self.need(LONG_TEMPLATE_ENTRY_END)?;
                     LONG_STRING_TEMPLATE_ENTRY
                 }
@@ -1443,25 +1450,34 @@ impl Parser<'_> {
         self.done(m, STRING_TEMPLATE);
         Ok(())
     }
-    fn expr(&mut self, min: u8, joined: bool) -> ParseResult {
-        self.expression(min, joined, true)
+    fn joining<T>(&mut self, lines: bool, parse: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = std::mem::replace(&mut self.joins_lines, lines);
+        let result = parse(self);
+        self.joins_lines = outer;
+        result
     }
-    fn expression(&mut self, min: u8, joined: bool, lambda: bool) -> ParseResult {
+    fn bracketed(&mut self) -> ParseResult {
+        self.joining(true, |p| p.expr(0))
+    }
+    fn expr(&mut self, min: u8) -> ParseResult {
+        self.expression(min, true)
+    }
+    fn expression(&mut self, min: u8, lambda: bool) -> ParseResult {
         if self.depth >= 128 {
             return Err(self.pos());
         }
         self.depth += 1;
-        let r = self.binary(min, joined, lambda);
+        let r = self.binary(min, lambda);
         self.depth -= 1;
         r
     }
-    fn binary(&mut self, min: u8, joined: bool, lambda: bool) -> ParseResult {
+    fn binary(&mut self, min: u8, lambda: bool) -> ParseResult {
         let m = self.mark();
-        self.atom(joined)?;
-        self.suffix(m, joined, lambda)?;
+        self.atom()?;
+        self.suffix(m, lambda)?;
         loop {
             let k = self.k();
-            if !joined && self.nl() && !matches!(k, ANDAND | OROR | ELVIS | AS_KEYWORD | AS_SAFE) {
+            if self.nl() && !matches!(k, ANDAND | OROR | ELVIS | AS_KEYWORD | AS_SAFE) {
                 break;
             }
             let prec = match k {
@@ -1497,17 +1513,17 @@ impl Parser<'_> {
                     IS_EXPRESSION
                 }
             } else {
-                self.expression(prec + 1, joined, lambda)?;
+                self.expression(prec + 1, lambda)?;
                 BINARY_EXPRESSION
             };
             self.done(m, kind)
         }
         Ok(())
     }
-    fn suffix(&mut self, m: Mark, joined: bool, lambda: bool) -> ParseResult {
+    fn suffix(&mut self, m: Mark, lambda: bool) -> ParseResult {
         loop {
             let k = self.k();
-            if !joined && self.nl() && !matches!(k, DOT | SAFE_ACCESS | ERROR_SAFE_ACCESS) {
+            if self.nl() && !matches!(k, DOT | SAFE_ACCESS | ERROR_SAFE_ACCESS) {
                 break;
             }
             match k {
@@ -1515,11 +1531,11 @@ impl Parser<'_> {
                     self.bump();
                     let a = self.mark();
                     if self.k() == LPAR {
-                        self.atom(joined)?
+                        self.atom()?
                     } else {
                         self.reference()?
                     }
-                    self.call(a, joined, lambda)?;
+                    self.call(a, lambda)?;
                     self.done(
                         m,
                         if k == DOT {
@@ -1556,7 +1572,7 @@ impl Parser<'_> {
                     self.done(m, POSTFIX_EXPRESSION)
                 }
                 _ => {
-                    if !self.call(m, joined, lambda)? {
+                    if !self.call(m, lambda)? {
                         break;
                     }
                 }
@@ -1564,19 +1580,21 @@ impl Parser<'_> {
         }
         Ok(())
     }
-    fn call(&mut self, m: Mark, joined: bool, lambda: bool) -> ParseResult<bool> {
+    fn call(&mut self, m: Mark, lambda: bool) -> ParseResult<bool> {
         let i = self.i;
         if self.k() == LT {
             let a = self.mark();
-            if self.types(false).is_err() || name(self.k()) && self.next() != AT && !self.nl() {
+            if self.types(false).is_err()
+                || name(self.k()) && self.next() != AT && !self.starts_line()
+            {
                 self.reset(a);
                 return Ok(false);
             }
         }
-        if self.k() == LPAR && (joined || !self.nl()) {
+        if self.k() == LPAR && !self.nl() {
             self.args()?
         }
-        while lambda && (self.i != i || joined || !self.nl()) {
+        while lambda && (self.i != i || !self.nl()) {
             let start = self.here();
             let a = self.mark();
             if !self.braces(false)? {
@@ -1592,14 +1610,14 @@ impl Parser<'_> {
     }
     fn values(&mut self, end: K) -> ParseResult {
         while self.k() != end {
-            self.expr(0, true)?;
+            self.bracketed()?;
             if !self.eat(COMMA) {
                 break;
             }
         }
         self.need(end)
     }
-    fn atom(&mut self, joined: bool) -> ParseResult {
+    fn atom(&mut self) -> ParseResult {
         let m = self.mark();
         let k = self.k();
         if k == CONTEXT_KEYWORD && self.next() == LPAR && self.declaration(false, true)? {
@@ -1621,7 +1639,7 @@ impl Parser<'_> {
             LBRACE => return self.lambda(),
             LPAR => {
                 self.bump();
-                self.expr(0, true)?;
+                self.bracketed()?;
                 self.need(RPAR)?;
                 PARENTHESIZED
             }
@@ -1631,13 +1649,13 @@ impl Parser<'_> {
                 COLLECTION_LITERAL_EXPRESSION
             }
             EXCLEXCL => {
-                self.double_negation(m, joined)?;
+                self.double_negation(m)?;
                 PREFIX_EXPRESSION
             }
             PLUS | MINUS | EXCL | MINUSMINUS | PLUSPLUS => {
                 self.bump();
                 self.done(m, OPERATION_REFERENCE);
-                self.expr(13, joined)?;
+                self.expr(13)?;
                 PREFIX_EXPRESSION
             }
             COLONCOLON => {
@@ -1661,7 +1679,7 @@ impl Parser<'_> {
             }
             THROW_KEYWORD => {
                 self.bump();
-                self.expr(0, joined)?;
+                self.expr(0)?;
                 THROW
             }
             BREAK_KEYWORD | CONTINUE_KEYWORD => {
@@ -1672,8 +1690,8 @@ impl Parser<'_> {
             RETURN_KEYWORD => {
                 self.bump();
                 self.label_qualifier()?;
-                if self.returns_value(joined) {
-                    self.expr(0, joined)?
+                if self.returns_value() {
+                    self.expr(0)?
                 }
                 RETURN
             }
@@ -1729,7 +1747,7 @@ impl Parser<'_> {
                     self.declaration(false, true)?;
                     return Ok(());
                 }
-                self.expr(13, joined)?;
+                self.expr(13)?;
                 ANNOTATED_EXPRESSION
             }
             x if name(x)
@@ -1740,7 +1758,7 @@ impl Parser<'_> {
                 self.bump();
                 self.done(m, LABEL);
                 self.done(m, LABEL_QUALIFIER);
-                self.expr(13, joined)?;
+                self.expr(13)?;
                 LABELED_EXPRESSION
             }
             _ => return self.reference(),
@@ -1748,7 +1766,7 @@ impl Parser<'_> {
         self.done(m, kind);
         Ok(())
     }
-    fn double_negation(&mut self, m: Mark, joined: bool) -> ParseResult {
+    fn double_negation(&mut self, m: Mark) -> ParseResult {
         let i = self.pos();
         self.trivia();
         self.i += 1;
@@ -1768,7 +1786,7 @@ impl Parser<'_> {
         self.events
             .push(Event::Leaf(EXCL, Span((i + 1) as _, (i + 2) as _)));
         self.events.push(Event::End);
-        self.expr(13, joined)?;
+        self.expr(13)?;
         self.events.insert(
             inner,
             Event::Open(
@@ -1793,8 +1811,8 @@ impl Parser<'_> {
         self.done(a, LABEL_QUALIFIER);
         Ok(())
     }
-    fn returns_value(&self, joined: bool) -> bool {
-        (joined || !self.nl())
+    fn returns_value(&self) -> bool {
+        !self.nl()
             && !matches!(
                 self.k(),
                 RBRACE
@@ -1826,7 +1844,7 @@ impl Parser<'_> {
         self.done(a, VALUE_PARAMETER);
         self.need(IN_KEYWORD)?;
         let b = self.mark();
-        self.expr(0, true)?;
+        self.bracketed()?;
         self.done(b, LOOP_RANGE);
         self.need(RPAR)?;
         self.body(BODY)?;
@@ -1856,7 +1874,7 @@ impl Parser<'_> {
     fn condition(&mut self) -> ParseResult {
         self.need(LPAR)?;
         let a = self.mark();
-        self.expr(0, true)?;
+        self.bracketed()?;
         self.done(a, CONDITION);
         self.need(RPAR)
     }
@@ -1875,12 +1893,20 @@ impl Parser<'_> {
         let m = self.mark();
         self.bump();
         if self.eat(LPAR) {
-            if !matches!(self.k(), VAL_KEYWORD | AT) || !self.declaration(false, true)? {
-                self.expr(0, true)?
+            if !matches!(self.k(), VAL_KEYWORD | AT)
+                || !self.joining(true, |p| p.declaration(false, true))?
+            {
+                self.bracketed()?
             }
             self.need(RPAR)?
         }
         self.need(LBRACE)?;
+        self.joining(false, Self::when_entries)?;
+        self.bump();
+        self.done(m, WHEN);
+        Ok(())
+    }
+    fn when_entries(&mut self) -> ParseResult {
         while self.k() != RBRACE {
             let a = self.mark();
             if !self.eat(ELSE_KEYWORD) {
@@ -1895,11 +1921,11 @@ impl Parser<'_> {
                         IN_KEYWORD | NOT_IN => {
                             self.bump();
                             self.done(b, OPERATION_REFERENCE);
-                            self.expr(0, false)?;
+                            self.expr(0)?;
                             WHEN_CONDITION_IN_RANGE
                         }
                         _ => {
-                            self.expr(0, false)?;
+                            self.expr(0)?;
                             WHEN_CONDITION_EXPRESSION
                         }
                     };
@@ -1912,7 +1938,7 @@ impl Parser<'_> {
             if self.k() == IF_KEYWORD {
                 let g = self.mark();
                 self.bump();
-                self.expr(0, false)?;
+                self.expr(0)?;
                 self.done(g, WHEN_ENTRY_GUARD)
             }
             self.need(ARROW)?;
@@ -1922,8 +1948,6 @@ impl Parser<'_> {
             self.done(a, WHEN_ENTRY);
             self.eat(SEMICOLON);
         }
-        self.bump();
-        self.done(m, WHEN);
         Ok(())
     }
 }

@@ -2115,7 +2115,9 @@ are added. A comment after the condition opens the branch, as `{ // comment` or 
 the end of a branch's line stays at the end of that line inside the braces, and so does one after the last branch,
 except in a `when` entry's block, where it stays after `}`. A comment on its own line before `else` moves to the top of
 the branch it introduces. An inline `/* … */` after `else` stays there, as `} else /* comment */ {`. Comments inside
-the condition, or around a branch that already has braces other than that inline one, leave the `if` copied through.
+the condition, or around a branch that already has braces other than that inline one, leave the `if` copied through. So
+does a comment that ends a line in the middle of a branch inside brackets, where the code only continues on the next
+line because of the brackets, as in `run(if (a) b // comment` above `or c else d)`: braces would split that branch.
 
 ```kotlin
 if (!iterator.hasNext()) return null
