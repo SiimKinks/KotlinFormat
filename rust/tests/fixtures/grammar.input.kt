@@ -30,6 +30,8 @@ fun (Receiver.() -> Unit).functionReceiver() {}
 val (() -> Unit).size get() = 1
 fun <T> List<T?.() -> Unit>.runAll(x: T) {}
 
+fun @Handler({ fun Scope?.nested() {} }) Receiver.annotated() {}
+
 class Accessors { var x = 1; private set
     var w: Int = 1 @VisibleForTesting internal set
     val y: Int

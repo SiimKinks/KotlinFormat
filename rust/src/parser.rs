@@ -26,6 +26,7 @@ struct Parser<'a> {
     events: Vec<Event>,
     bodies: Vec<usize>,
     depth: usize,
+    limit: Option<usize>,
 }
 pub fn parse(src: &str, script: bool) -> Result<Tree, Failure> {
     let error = |at: usize| {
@@ -68,6 +69,7 @@ pub fn parse(src: &str, script: bool) -> Result<Tree, Failure> {
         events: vec![],
         bodies: vec![],
         depth: 0,
+        limit: None,
     };
     p.file(script).map_err(error)?;
     p.trivia();
@@ -147,14 +149,19 @@ fn name(k: K) -> bool {
 }
 impl Parser<'_> {
     fn at(&self, i: usize) -> Token {
-        self.sig.get(i).map_or(
+        let end = self.src.len();
+        let token = self.sig.get(i).map_or(
             Token {
                 kind: EOF,
-                start: self.src.len(),
-                end: self.src.len(),
+                start: end,
+                end,
             },
             |&j| self.tokens[j],
-        )
+        );
+        if self.limit == Some(token.start) {
+            return Token { kind: EOF, ..token };
+        }
+        token
     }
     fn k(&self) -> K {
         self.at(self.i).kind
@@ -821,7 +828,6 @@ impl Parser<'_> {
             return Ok(false);
         }
         let comments = member || !local && !self.script;
-        let en = (m.index..self.i).any(|j| self.at(j).kind == ENUM_KEYWORD);
         let k = self.k();
         if local && k == OBJECT_KEYWORD && matches!(self.next(), COLON | LBRACE) {
             self.reset(m);
@@ -829,218 +835,15 @@ impl Parser<'_> {
         }
         let kind = match k {
             CLASS_KEYWORD | INTERFACE_KEYWORD | OBJECT_KEYWORD => {
-                self.bump();
-                if k != OBJECT_KEYWORD || name(self.k()) {
-                    self.id()?
-                }
-                if self.k() == LT {
-                    self.types(true)?
-                }
-                if self.k() == LPAR
-                    || self.k() == CONSTRUCTOR_KEYWORD
-                    || self.k() == AT
-                    || is_modifier(self.k())
-                {
-                    let a = self.mark();
-                    self.mods()?;
-                    if self.eat(CONSTRUCTOR_KEYWORD) || self.k() == LPAR {
-                        self.parameters(false, true)?;
-                        self.done(a, PRIMARY_CONSTRUCTOR)
-                    } else {
-                        self.reset(a)
-                    }
-                }
-                self.supers()?;
-                self.constraints()?;
-                if self.k() == LBRACE {
-                    self.class_body(en)?
-                }
+                let is_enum = (m.index..self.i).any(|j| self.at(j).kind == ENUM_KEYWORD);
+                self.class_or_object(is_enum)?;
                 if k == OBJECT_KEYWORD {
                     OBJECT_DECLARATION
                 } else {
                     CLASS
                 }
             }
-            FUN_KEYWORD | VAL_KEYWORD | VAR_KEYWORD => {
-                self.bump();
-                if self.k() == LT {
-                    self.types(true)?
-                }
-                if k != FUN_KEYWORD
-                    && matches!(self.k(), LPAR | LBRACKET)
-                    && !self.receiver_parens()
-                {
-                    self.destructure()?;
-                    self.need(EQ)?;
-                    self.expr(0, false)?;
-                    self.trivia();
-                    self.close(m, DESTRUCTURING_DECLARATION, true, comments);
-                    return Ok(true);
-                }
-                if self.k() == AT
-                    || matches!(self.next(), DOT | LT | SAFE_ACCESS | QUEST)
-                    || self.receiver_parens()
-                {
-                    let mut j = self.i;
-                    while self.at(j).kind == AT {
-                        j += 1;
-                        if self.at(j).kind == LBRACKET {
-                            j = self.skip(j);
-                            continue;
-                        }
-                        j += 1;
-                        while matches!(self.at(j).kind, COLON | DOT) {
-                            j += 2
-                        }
-                        if self.at(j).kind == LPAR && self.at(j - 1).end == self.at(j).start {
-                            j = self.skip(j)
-                        }
-                    }
-                    let first = j;
-                    let mut level = 0;
-                    let mut dot = None;
-                    loop {
-                        let t = self.at(j).kind;
-                        if level == 0
-                            && j > first
-                            && matches!(
-                                t,
-                                LPAR | COLON
-                                    | EQ
-                                    | LBRACE
-                                    | RBRACE
-                                    | SEMICOLON
-                                    | COMMA
-                                    | BY_KEYWORD
-                                    | FUN_KEYWORD
-                                    | VAL_KEYWORD
-                                    | VAR_KEYWORD
-                            )
-                        {
-                            break;
-                        }
-                        if t == EOF {
-                            break;
-                        }
-                        if level == 0 && matches!(t, DOT | SAFE_ACCESS) {
-                            dot = Some(j)
-                        }
-                        match t {
-                            LT | LPAR => level += 1,
-                            GT | RPAR => level -= 1,
-                            _ => (),
-                        }
-                        j += 1
-                    }
-                    if let Some(mut end) = dot {
-                        if self.at(end).kind == SAFE_ACCESS {
-                            self.split_safe_access(end);
-                            end += 1
-                        }
-                        let mut j = self.i;
-                        while j < end {
-                            if self.at(j).kind == SAFE_ACCESS && self.at(j + 1).kind == LPAR {
-                                self.split_safe_access(j);
-                                end += 1
-                            }
-                            j += 1
-                        }
-                        let save = self.sig[end];
-                        self.tokens[save].kind = EOF;
-                        let result = self.ty();
-                        self.tokens[save].kind = DOT;
-                        result?;
-                        if self.i != end {
-                            return Err(self.pos());
-                        }
-                        self.bump()
-                    }
-                }
-                let named = self.k() != LPAR || k != FUN_KEYWORD;
-                if named {
-                    self.id()?
-                }
-                if k == FUN_KEYWORD {
-                    self.parameters(false, named)?
-                }
-                if self.eat(COLON) {
-                    self.ty()?
-                }
-                self.constraints()?;
-                let block = k == FUN_KEYWORD && self.k() == LBRACE;
-                if block {
-                    self.block()?
-                } else if self.eat(EQ) {
-                    self.expr(0, false)?
-                } else if k != FUN_KEYWORD && self.k() == BY_KEYWORD {
-                    let d = self.mark();
-                    self.bump();
-                    self.expr(0, false)?;
-                    self.done(d, PROPERTY_DELEGATE)
-                }
-                let semicolon = !block && (!local || k == FUN_KEYWORD) && self.eat(SEMICOLON);
-                if !local && k != FUN_KEYWORD && !(semicolon && self.nl()) {
-                    let mut getter = false;
-                    let mut setter = false;
-                    loop {
-                        let b = self.mark();
-                        if self.mods().is_err() {
-                            self.reset(b);
-                            break;
-                        }
-                        if self.k() == FIELD_KEYWORD && matches!(self.next(), EQ | COLON) {
-                            self.bump();
-                            if self.eat(COLON) {
-                                self.ty()?
-                            }
-                            if self.eat(EQ) {
-                                self.expr(0, false)?
-                            }
-                            self.eat(SEMICOLON);
-                            self.trivia();
-                            self.done(b, BACKING_FIELD);
-                            continue;
-                        }
-                        if self.next() == DOT
-                            || self.k() == GET_KEYWORD && getter
-                            || self.k() == SET_KEYWORD && setter
-                            || !matches!(self.k(), GET_KEYWORD | SET_KEYWORD)
-                            || self.k() == SET_KEYWORD
-                                && self.next() == LPAR
-                                && !name(self.at(self.i + 2).kind)
-                                && self.at(self.i + 2).kind != AT
-                        {
-                            self.reset(b);
-                            break;
-                        }
-                        getter |= self.k() == GET_KEYWORD;
-                        setter |= self.k() == SET_KEYWORD;
-                        self.bump();
-                        if self.k() == LPAR {
-                            self.parameters(false, false)?;
-                            if self.eat(COLON) {
-                                self.ty()?
-                            }
-                            if self.eat(EQ) {
-                                self.expr(0, false)?;
-                                self.eat(SEMICOLON);
-                            } else if self.k() == LBRACE {
-                                self.block()?
-                            }
-                        }
-                        self.trivia();
-                        self.done(b, PROPERTY_ACCESSOR)
-                    }
-                    let end = self.eat(SEMICOLON)
-                        || self.at(self.i - 1).kind == SEMICOLON
-                        || self.nl()
-                        || matches!(self.k(), RBRACE | EOF);
-                    if !end {
-                        return Err(self.pos());
-                    }
-                }
-                if k == FUN_KEYWORD { FUN } else { PROPERTY }
-            }
+            FUN_KEYWORD | VAL_KEYWORD | VAR_KEYWORD => self.function_or_property(local)?,
             TYPE_ALIAS_KEYWORD => {
                 self.bump();
                 self.id()?;
@@ -1058,21 +861,7 @@ impl Parser<'_> {
                 CLASS_INITIALIZER
             }
             CONSTRUCTOR_KEYWORD if member => {
-                self.bump();
-                self.parameters(false, true)?;
-                if self.eat(COLON) {
-                    let a = self.mark();
-                    if !matches!(self.k(), THIS_KEYWORD | SUPER_KEYWORD) {
-                        return Err(self.pos());
-                    }
-                    self.bump();
-                    self.done(a, CONSTRUCTOR_DELEGATION_REFERENCE);
-                    self.args()?;
-                    self.done(a, CONSTRUCTOR_DELEGATION_CALL)
-                }
-                if self.k() == LBRACE {
-                    self.block()?
-                }
+                self.secondary_constructor()?;
                 SECONDARY_CONSTRUCTOR
             }
             _ => {
@@ -1081,8 +870,255 @@ impl Parser<'_> {
             }
         };
         self.trivia();
-        self.close(m, kind, true, kind != PROPERTY || comments);
+        let comments = comments || !matches!(kind, PROPERTY | DESTRUCTURING_DECLARATION);
+        self.close(m, kind, true, comments);
         Ok(true)
+    }
+    fn class_or_object(&mut self, is_enum: bool) -> ParseResult {
+        let k = self.k();
+        self.bump();
+        if k != OBJECT_KEYWORD || name(self.k()) {
+            self.id()?
+        }
+        if self.k() == LT {
+            self.types(true)?
+        }
+        if self.k() == LPAR
+            || self.k() == CONSTRUCTOR_KEYWORD
+            || self.k() == AT
+            || is_modifier(self.k())
+        {
+            let a = self.mark();
+            self.mods()?;
+            if self.eat(CONSTRUCTOR_KEYWORD) || self.k() == LPAR {
+                self.parameters(false, true)?;
+                self.done(a, PRIMARY_CONSTRUCTOR)
+            } else {
+                self.reset(a)
+            }
+        }
+        self.supers()?;
+        self.constraints()?;
+        if self.k() == LBRACE {
+            self.class_body(is_enum)?
+        }
+        Ok(())
+    }
+    fn function_or_property(&mut self, local: bool) -> ParseResult<K> {
+        let k = self.k();
+        self.bump();
+        if self.k() == LT {
+            self.types(true)?
+        }
+        if k != FUN_KEYWORD && matches!(self.k(), LPAR | LBRACKET) && !self.receiver_parens() {
+            self.destructure()?;
+            self.need(EQ)?;
+            self.expr(0, false)?;
+            return Ok(DESTRUCTURING_DECLARATION);
+        }
+        self.receiver()?;
+        let named = self.k() != LPAR || k != FUN_KEYWORD;
+        if named {
+            self.id()?
+        }
+        if k == FUN_KEYWORD {
+            self.parameters(false, named)?
+        }
+        if self.eat(COLON) {
+            self.ty()?
+        }
+        self.constraints()?;
+        let block = k == FUN_KEYWORD && self.k() == LBRACE;
+        if block {
+            self.block()?
+        } else if self.eat(EQ) {
+            self.expr(0, false)?
+        } else if k != FUN_KEYWORD && self.k() == BY_KEYWORD {
+            let d = self.mark();
+            self.bump();
+            self.expr(0, false)?;
+            self.done(d, PROPERTY_DELEGATE)
+        }
+        let semicolon = !block && (!local || k == FUN_KEYWORD) && self.eat(SEMICOLON);
+        if k == FUN_KEYWORD {
+            return Ok(FUN);
+        }
+        if !local && !(semicolon && self.nl()) {
+            self.accessors()?;
+            let end = self.eat(SEMICOLON)
+                || self.at(self.i - 1).kind == SEMICOLON
+                || self.nl()
+                || matches!(self.k(), RBRACE | EOF);
+            if !end {
+                return Err(self.pos());
+            }
+        }
+        Ok(PROPERTY)
+    }
+    fn receiver(&mut self) -> ParseResult {
+        if self.k() != AT
+            && !matches!(self.next(), DOT | LT | SAFE_ACCESS | QUEST)
+            && !self.receiver_parens()
+        {
+            return Ok(());
+        }
+        let Some(mut dot) = self.find_receiver_dot() else {
+            return Ok(());
+        };
+        if self.at(dot).kind == SAFE_ACCESS {
+            self.split_safe_access(dot);
+            dot += 1
+        }
+        let limit = self.at(dot).start;
+        let mut j = self.i;
+        while self.at(j).start < limit {
+            if self.at(j).kind == SAFE_ACCESS && self.at(j + 1).kind == LPAR {
+                self.split_safe_access(j)
+            }
+            j += 1
+        }
+        let outer = self.limit.replace(limit);
+        let result = self.ty();
+        self.limit = outer;
+        result?;
+        if self.pos() != limit {
+            return Err(self.pos());
+        }
+        self.bump();
+        Ok(())
+    }
+    fn find_receiver_dot(&self) -> Option<usize> {
+        let first = self.skip_annotations(self.i);
+        let mut j = first;
+        let mut level = 0;
+        let mut dot = None;
+        loop {
+            let t = self.at(j).kind;
+            if level == 0
+                && j > first
+                && matches!(
+                    t,
+                    LPAR | COLON
+                        | EQ
+                        | LBRACE
+                        | RBRACE
+                        | SEMICOLON
+                        | COMMA
+                        | BY_KEYWORD
+                        | FUN_KEYWORD
+                        | VAL_KEYWORD
+                        | VAR_KEYWORD
+                )
+            {
+                break;
+            }
+            if t == EOF {
+                break;
+            }
+            if level == 0 && matches!(t, DOT | SAFE_ACCESS) {
+                dot = Some(j)
+            }
+            match t {
+                LT | LPAR => level += 1,
+                GT | RPAR => level -= 1,
+                _ => (),
+            }
+            j += 1
+        }
+        dot
+    }
+    fn skip_annotations(&self, mut j: usize) -> usize {
+        while self.at(j).kind == AT {
+            j += 1;
+            if self.at(j).kind == LBRACKET {
+                j = self.skip(j);
+                continue;
+            }
+            j += 1;
+            while matches!(self.at(j).kind, COLON | DOT) {
+                j += 2
+            }
+            if self.at(j).kind == LPAR && self.at(j - 1).end == self.at(j).start {
+                j = self.skip(j)
+            }
+        }
+        j
+    }
+    fn accessors(&mut self) -> ParseResult {
+        let mut getter = false;
+        let mut setter = false;
+        loop {
+            let b = self.mark();
+            if self.mods().is_err() {
+                self.reset(b);
+                break;
+            }
+            if self.k() == FIELD_KEYWORD && matches!(self.next(), EQ | COLON) {
+                self.backing_field()?;
+                self.trivia();
+                self.done(b, BACKING_FIELD);
+                continue;
+            }
+            if self.next() == DOT
+                || self.k() == GET_KEYWORD && getter
+                || self.k() == SET_KEYWORD && setter
+                || !matches!(self.k(), GET_KEYWORD | SET_KEYWORD)
+                || self.k() == SET_KEYWORD
+                    && self.next() == LPAR
+                    && !name(self.at(self.i + 2).kind)
+                    && self.at(self.i + 2).kind != AT
+            {
+                self.reset(b);
+                break;
+            }
+            getter |= self.k() == GET_KEYWORD;
+            setter |= self.k() == SET_KEYWORD;
+            self.bump();
+            if self.k() == LPAR {
+                self.parameters(false, false)?;
+                if self.eat(COLON) {
+                    self.ty()?
+                }
+                if self.eat(EQ) {
+                    self.expr(0, false)?;
+                    self.eat(SEMICOLON);
+                } else if self.k() == LBRACE {
+                    self.block()?
+                }
+            }
+            self.trivia();
+            self.done(b, PROPERTY_ACCESSOR)
+        }
+        Ok(())
+    }
+    fn backing_field(&mut self) -> ParseResult {
+        self.bump();
+        if self.eat(COLON) {
+            self.ty()?
+        }
+        if self.eat(EQ) {
+            self.expr(0, false)?
+        }
+        self.eat(SEMICOLON);
+        Ok(())
+    }
+    fn secondary_constructor(&mut self) -> ParseResult {
+        self.bump();
+        self.parameters(false, true)?;
+        if self.eat(COLON) {
+            let a = self.mark();
+            if !matches!(self.k(), THIS_KEYWORD | SUPER_KEYWORD) {
+                return Err(self.pos());
+            }
+            self.bump();
+            self.done(a, CONSTRUCTOR_DELEGATION_REFERENCE);
+            self.args()?;
+            self.done(a, CONSTRUCTOR_DELEGATION_CALL)
+        }
+        if self.k() == LBRACE {
+            self.block()?
+        }
+        Ok(())
     }
     fn constraints(&mut self) -> ParseResult {
         if self.eat(WHERE_KEYWORD) {
@@ -1595,34 +1631,7 @@ impl Parser<'_> {
                 COLLECTION_LITERAL_EXPRESSION
             }
             EXCLEXCL => {
-                let i = self.pos();
-                self.trivia();
-                self.i += 1;
-                self.raw += 1;
-                self.events
-                    .push(Event::Leaf(EXCL, Span(i as _, (i + 1) as _)));
-                self.events.insert(
-                    m.event,
-                    Event::Open(OPERATION_REFERENCE, Span(i as _, (i + 1) as _)),
-                );
-                self.events.push(Event::End);
-                let inner = self.events.len();
-                self.events.push(Event::Open(
-                    OPERATION_REFERENCE,
-                    Span((i + 1) as _, (i + 2) as _),
-                ));
-                self.events
-                    .push(Event::Leaf(EXCL, Span((i + 1) as _, (i + 2) as _)));
-                self.events.push(Event::End);
-                self.expr(13, joined)?;
-                self.events.insert(
-                    inner,
-                    Event::Open(
-                        PREFIX_EXPRESSION,
-                        Span((i + 1) as _, self.at(self.i - 1).end as _),
-                    ),
-                );
-                self.events.push(Event::End);
+                self.double_negation(m, joined)?;
                 PREFIX_EXPRESSION
             }
             PLUS | MINUS | EXCL | MINUSMINUS | PLUSPLUS => {
@@ -1636,51 +1645,37 @@ impl Parser<'_> {
                 self.reference()?;
                 CALLABLE_REFERENCE_EXPRESSION
             }
-            THIS_KEYWORD | SUPER_KEYWORD | RETURN_KEYWORD | BREAK_KEYWORD | CONTINUE_KEYWORD
-            | THROW_KEYWORD => {
+            THIS_KEYWORD | SUPER_KEYWORD => {
                 self.bump();
-                if matches!(k, THIS_KEYWORD | SUPER_KEYWORD) {
-                    self.done(m, REFERENCE_EXPRESSION);
-                    if k == SUPER_KEYWORD && self.eat(LT) {
-                        self.ty()?;
-                        self.need(GT)?
-                    }
+                self.done(m, REFERENCE_EXPRESSION);
+                if k == SUPER_KEYWORD && self.eat(LT) {
+                    self.ty()?;
+                    self.need(GT)?
                 }
-                if k != THROW_KEYWORD && self.k() == AT && !self.nl() {
-                    if !self.adjacent() {
-                        return Err(self.pos());
-                    }
-                    let a = self.mark();
-                    self.bump();
-                    self.id()?;
-                    self.done(a, LABEL);
-                    self.done(a, LABEL_QUALIFIER)
+                self.label_qualifier()?;
+                if k == THIS_KEYWORD {
+                    THIS_EXPRESSION
+                } else {
+                    SUPER_EXPRESSION
                 }
-                if k == THROW_KEYWORD
-                    || k == RETURN_KEYWORD
-                        && (joined || !self.nl())
-                        && !matches!(
-                            self.k(),
-                            RBRACE
-                                | RPAR
-                                | RBRACKET
-                                | COMMA
-                                | SEMICOLON
-                                | EOF
-                                | ELSE_KEYWORD
-                                | LONG_TEMPLATE_ENTRY_END
-                        )
-                {
+            }
+            THROW_KEYWORD => {
+                self.bump();
+                self.expr(0, joined)?;
+                THROW
+            }
+            BREAK_KEYWORD | CONTINUE_KEYWORD => {
+                self.bump();
+                self.label_qualifier()?;
+                if k == BREAK_KEYWORD { BREAK } else { CONTINUE }
+            }
+            RETURN_KEYWORD => {
+                self.bump();
+                self.label_qualifier()?;
+                if self.returns_value(joined) {
                     self.expr(0, joined)?
                 }
-                match k {
-                    THIS_KEYWORD => THIS_EXPRESSION,
-                    SUPER_KEYWORD => SUPER_EXPRESSION,
-                    RETURN_KEYWORD => RETURN,
-                    BREAK_KEYWORD => BREAK,
-                    CONTINUE_KEYWORD => CONTINUE,
-                    _ => THROW,
-                }
+                RETURN
             }
             IF_KEYWORD => {
                 self.bump();
@@ -1707,49 +1702,11 @@ impl Parser<'_> {
                 DO_WHILE
             }
             FOR_KEYWORD => {
-                self.bump();
-                self.need(LPAR)?;
-                let a = self.mark();
-                if matches!(self.k(), LPAR | LBRACKET) {
-                    self.destructure()?;
-                    self.done(a, DESTRUCTURING_DECLARATION)
-                } else {
-                    if self.next() != IN_KEYWORD {
-                        self.mods()?
-                    }
-                    self.id()?;
-                    if self.eat(COLON) {
-                        self.ty()?
-                    }
-                }
-                self.done(a, VALUE_PARAMETER);
-                self.need(IN_KEYWORD)?;
-                let b = self.mark();
-                self.expr(0, true)?;
-                self.done(b, LOOP_RANGE);
-                self.need(RPAR)?;
-                self.body(BODY)?;
+                self.for_loop()?;
                 FOR
             }
             TRY_KEYWORD => {
-                self.bump();
-                self.block()?;
-                if !matches!(self.k(), CATCH_KEYWORD | FINALLY_KEYWORD) {
-                    return Err(self.pos());
-                }
-                while self.k() == CATCH_KEYWORD {
-                    let a = self.mark();
-                    self.bump();
-                    self.parameters(false, false)?;
-                    self.block()?;
-                    self.done(a, CATCH)
-                }
-                if self.k() == FINALLY_KEYWORD {
-                    let a = self.mark();
-                    self.bump();
-                    self.block()?;
-                    self.done(a, FINALLY)
-                }
+                self.try_expression()?;
                 TRY
             }
             OBJECT_KEYWORD => {
@@ -1789,6 +1746,111 @@ impl Parser<'_> {
             _ => return self.reference(),
         };
         self.done(m, kind);
+        Ok(())
+    }
+    fn double_negation(&mut self, m: Mark, joined: bool) -> ParseResult {
+        let i = self.pos();
+        self.trivia();
+        self.i += 1;
+        self.raw += 1;
+        self.events
+            .push(Event::Leaf(EXCL, Span(i as _, (i + 1) as _)));
+        self.events.insert(
+            m.event,
+            Event::Open(OPERATION_REFERENCE, Span(i as _, (i + 1) as _)),
+        );
+        self.events.push(Event::End);
+        let inner = self.events.len();
+        self.events.push(Event::Open(
+            OPERATION_REFERENCE,
+            Span((i + 1) as _, (i + 2) as _),
+        ));
+        self.events
+            .push(Event::Leaf(EXCL, Span((i + 1) as _, (i + 2) as _)));
+        self.events.push(Event::End);
+        self.expr(13, joined)?;
+        self.events.insert(
+            inner,
+            Event::Open(
+                PREFIX_EXPRESSION,
+                Span((i + 1) as _, self.at(self.i - 1).end as _),
+            ),
+        );
+        self.events.push(Event::End);
+        Ok(())
+    }
+    fn label_qualifier(&mut self) -> ParseResult {
+        if self.k() != AT || self.nl() {
+            return Ok(());
+        }
+        if !self.adjacent() {
+            return Err(self.pos());
+        }
+        let a = self.mark();
+        self.bump();
+        self.id()?;
+        self.done(a, LABEL);
+        self.done(a, LABEL_QUALIFIER);
+        Ok(())
+    }
+    fn returns_value(&self, joined: bool) -> bool {
+        (joined || !self.nl())
+            && !matches!(
+                self.k(),
+                RBRACE
+                    | RPAR
+                    | RBRACKET
+                    | COMMA
+                    | SEMICOLON
+                    | EOF
+                    | ELSE_KEYWORD
+                    | LONG_TEMPLATE_ENTRY_END
+            )
+    }
+    fn for_loop(&mut self) -> ParseResult {
+        self.bump();
+        self.need(LPAR)?;
+        let a = self.mark();
+        if matches!(self.k(), LPAR | LBRACKET) {
+            self.destructure()?;
+            self.done(a, DESTRUCTURING_DECLARATION)
+        } else {
+            if self.next() != IN_KEYWORD {
+                self.mods()?
+            }
+            self.id()?;
+            if self.eat(COLON) {
+                self.ty()?
+            }
+        }
+        self.done(a, VALUE_PARAMETER);
+        self.need(IN_KEYWORD)?;
+        let b = self.mark();
+        self.expr(0, true)?;
+        self.done(b, LOOP_RANGE);
+        self.need(RPAR)?;
+        self.body(BODY)?;
+        Ok(())
+    }
+    fn try_expression(&mut self) -> ParseResult {
+        self.bump();
+        self.block()?;
+        if !matches!(self.k(), CATCH_KEYWORD | FINALLY_KEYWORD) {
+            return Err(self.pos());
+        }
+        while self.k() == CATCH_KEYWORD {
+            let a = self.mark();
+            self.bump();
+            self.parameters(false, false)?;
+            self.block()?;
+            self.done(a, CATCH)
+        }
+        if self.k() == FINALLY_KEYWORD {
+            let a = self.mark();
+            self.bump();
+            self.block()?;
+            self.done(a, FINALLY)
+        }
         Ok(())
     }
     fn condition(&mut self) -> ParseResult {
