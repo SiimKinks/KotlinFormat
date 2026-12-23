@@ -120,6 +120,29 @@ class DocumentedTooWide(
   val id: Long
 )
 
+class LongCommentAfterAnnotation(
+  @Id
+  val id: Long,
+  @Column(belongsToIndex = "relationship_lookup_by_account") // This comment is long enough to take its line past the limit ok.
+  val account: Account
+)
+
+class CommentAfterTooWide(
+  @Id
+  val id: Long,
+  @Column(belongsToIndex = "relationship_lookup_by_account")
+  val legacyApiIdentifier: Long, // Kept for the old API, remove later.
+  val name: String
+)
+
+class CommentsBeforeTooWide(
+  @Id
+  val id: Long,
+  /** The account. */
+  /* alias */ @Column(belongsToIndex = "relationship_lookup_by_account")
+  val relationshipIdentifierOfTheAcco: RelationshipIdentifier
+)
+
 class CommentedPair(
   /** The first value. */
   @Id
@@ -183,3 +206,14 @@ val anonymous = fun(
   @C
   y: Int
 ) = x + y
+
+class BlockCommentBeforeComma(
+  @Column("legacy_api_identifier") val legacyApiIdentifier: Long /* old */
+  // This column is kept for compatibility with the previous schema.
+)
+
+class CommentsAroundComma(
+  @Id val id: Int,
+  @Column("legacy_api_identifier") val legacyApiIdentifier: Long // old
+  // This column is kept for compatibility with the previous schema.
+)

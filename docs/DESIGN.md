@@ -946,8 +946,8 @@ way. That happens as soon as one parameter in the list
   line,
 - has an annotation whose arguments always break, such as one with more than one named argument,
 - has a comment after its annotation, which then goes where it does [in a declaration](#comments), or
-- doesn't fit on one line together with its annotation and any `/* … */` in front of it there, measured up to a line
-  break its default value always has.
+- doesn't fit on one line together with its annotation and the comments on that line, measured up to a line break its
+  default value always has.
 
 This holds for functions, anonymous functions and constructors. Annotations on the parameters of a setter, a `catch`, a
 function type or a context parameter list always stay inline.
@@ -2511,6 +2511,9 @@ fun testBufferDropLatestOverrideBuffer() = checkConflate(1, BufferOverflow.DROP_
 @Suppress("MULTIPLE_DEFAULTS_INHERITED_FROM_SUPERTYPES_DEPRECATION_WARNING")
 final override fun cancel(cause: Throwable?): Boolean
 ```
+
+On a parameter such a comment stays after its annotation even past the limit, because its place decides whether the
+annotations in the list go on [their own lines](#parameter-lists).
 
 A `/* … */` comment between an annotation and code on the same line goes on its own line below the annotation, the
 same as one written on its own line there, while one that ends the annotation's line stays at its end. This holds for

@@ -531,9 +531,17 @@ impl<'a> Layout<'a> {
                     .last()
                     .copied()
                     .filter(|_| attached && t.is(last_ann, K::ANNOTATION_ENTRY));
+                let in_parameter = last_ann
+                    .and_then(|a| t.parent(a))
+                    .and_then(|m| t.parent_kind(m))
+                    == Some(K::VALUE_PARAMETER);
                 let x = self.comment(c);
                 let doc = match ann {
                     _ if !attached => x,
+                    Some(a) if eol && !a.hard && in_parameter => {
+                        p.pop();
+                        d.cat(&[d.fits(a, d.flat(a), a), space(), x])
+                    }
                     Some(a) if eol && !a.hard => {
                         p.pop();
                         let same = d.cat(&[a, space(), x]);
@@ -778,28 +786,71 @@ impl<'a> Layout<'a> {
             if annotations[i].is_empty() {
                 continue;
             }
-            let line = if t.first(p).is_some_and(|c| t.is_cmt(c)) {
-                let code = self.collect(t.kids(p).skip_while(|&c| t.kind(c) != K::MODIFIER_LIST));
-                or_verbatim!(self, p, { self.declaration(p, false, Some(code)) })
+            let kids = self.sigs(p);
+            let first = kids
+                .iter()
+                .take_while(|&&c| t.is_cmt(c))
+                .enumerate()
+                .filter(|&(_, &c)| !t.leads_item(c))
+                .last()
+                .map_or(0, |(k, _)| k + 1);
+            let line = if first > 0 {
+                or_verbatim!(self, p, {
+                    self.declaration(p, false, Some(&kids[first..]))
+                })
             } else {
                 docs[i]
             };
-            let mut comments = vec![];
-            let mut previous = t.prev(p);
-            while let Some(c) = previous.filter(|&c| is_ws(t.kind(c)) || t.leads_item(c)) {
-                if t.is_cmt(c) {
-                    comments.push(c)
-                }
-                previous = t.prev(c)
-            }
-            comments.reverse();
-            let comments = self.comments_then(&comments, space());
+            let (before, after) = self.line_comments(p);
+            let before = self.comments_then(&before, space());
+            let after = self.spaced_comments(&after);
             let comma = i + 1 < params.len() || self.cfg.trailing_commas;
             let comma = d.text(if comma { "," } else { "" });
-            let line = d.cat(&[comments, line, comma]);
+            let line = d.cat(&[before, line, comma, after]);
             decision = d.fits(line, decision, own_lines);
         }
         (docs, Some(decision))
+    }
+    fn line_comments(&self, p: N) -> (Vec<N>, Vec<N>) {
+        let t = self.syntax;
+        let siblings = self.sigs(t.parent(p).unwrap());
+        let at = siblings.iter().position(|&c| c == p).unwrap();
+        let mut before: Vec<N> = siblings[..at]
+            .iter()
+            .rev()
+            .copied()
+            .take_while(|&c| t.leads_item(c))
+            .collect();
+        before.reverse();
+        let rest = &siblings[at + 1..];
+        let is_last = !rest.iter().any(|&c| t.kind(c) == K::VALUE_PARAMETER);
+        let line_ended = |k: usize| {
+            rest[..k].iter().enumerate().any(|(i, &c)| {
+                let separated = !is_last && t.is(rest.get(i + 1).copied(), K::COMMA);
+                t.is_cmt(c)
+                    && (t.kind(c) == K::EOL_COMMENT
+                        || t.nl_after(c)
+                        || (t.kind(c) == K::DOC_COMMENT && !separated))
+            })
+        };
+        let leads_next = |k: usize| {
+            rest[..k].iter().any(|&c| t.kind(c) == K::COMMA)
+                && rest[k..]
+                    .iter()
+                    .find(|&&c| !t.leads_item(c))
+                    .is_some_and(|&c| t.kind(c) == K::VALUE_PARAMETER)
+        };
+        let after = rest
+            .iter()
+            .enumerate()
+            .take_while(|&(k, &c)| {
+                !line_ended(k)
+                    && (t.kind(c) == K::COMMA || (t.is_cmt(c) && !t.nl_before(c) && !leads_next(k)))
+            })
+            .map(|(_, &c)| c)
+            .filter(|&c| t.is_cmt(c))
+            .collect();
+        (before, after)
     }
     fn has_comment_after_annotation(&self, p: N) -> bool {
         let t = self.syntax;
