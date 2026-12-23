@@ -15,11 +15,10 @@ pub(super) fn empty_class_body(t: Syntax, _: &Config, out: &mut Edits) {
         {
             continue;
         }
-        out.push(edit(
-            t.start(t.prev(b).filter(|&p| is_ws(t.kind(p))).unwrap_or(b)),
-            t.end(b),
-            "",
-        ));
+        let space = t.prev(b).filter(|&p| {
+            is_ws(t.kind(p)) && !t.prev_leaf(p).is_some_and(|c| t.kind(c) == K::EOL_COMMENT)
+        });
+        out.push(edit(t.start(space.unwrap_or(b)), t.end(b), ""));
     }
 }
 fn constructor_start(t: Syntax, c: N) -> Option<usize> {

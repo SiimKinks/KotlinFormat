@@ -271,6 +271,8 @@ zero-argument calls such as `emptyList()`, whose type arguments may come only fr
 callable references, `if`, `when`, `try` and operators, whose types may depend on the declared type or widen; or
 expressions that refer to the declaration itself, which would make inference recursive.
 
+A type with a comment in the removed text stays, so no comment is lost.
+
 A property whose getter declares a return type keeps its own type until
 [`redundantAccessorType`](#redundantaccessortype) has removed the getter's, which it does when the two are written the
 same. The property's type then goes or stays by the rules above, so both of these end the same way:
@@ -295,6 +297,8 @@ Object expressions keep theirs, because Kotlin requires it: `object : Marker {}`
 `companion {}`, whose `companion` would otherwise become a modifier of the next declaration, a declaration followed by a
 statement that starts with a lambda, which would otherwise become its body, and a declaration followed by a companion
 block, whose `companion` would otherwise become part of its header.
+
+The line break after a `//` comment before the body stays, so the comment doesn't swallow the code that follows.
 
 ### `sortImports`
 

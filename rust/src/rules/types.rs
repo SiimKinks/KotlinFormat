@@ -111,6 +111,9 @@ pub(super) fn redundant_type(t: Syntax, cfg: &Config, out: &mut Edits) {
             continue;
         }
         let colon = t.find(d, K::COLON).unwrap();
+        if (colon..t.tree.subtree_end(ty)).any(|n| t.is_cmt(n)) {
+            continue;
+        }
         let remove = edit(t.start(colon), t.end(ty), "");
         let declared = collapse(t.text(ty));
         if Some(declared.as_str()) == literal_type(t, x) {
