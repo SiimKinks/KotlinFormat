@@ -77,11 +77,12 @@ Change the version from `<version>-SNAPSHOT` to `<version>` and push it to `main
 
 1. tags that commit `v<version>` and creates a GitHub release with the files below, which CI built and tested in the same
    run
-2. commits the next version, `1.0.1-SNAPSHOT` after `1.0.0`, to `main`, so pull before you continue
+2. commits the Homebrew formula for the release, `Formula/kotlinformat.rb`, and the next version, `1.0.1-SNAPSHOT` after
+   `1.0.0`, to `main`, so pull before you continue
 
-A version with a suffix, such as `1.0.0-rc.1`, becomes a prerelease and is followed by `1.0.0-SNAPSHOT`. A version that
-already has a tag is never released again. When a job fails, for example because GitHub had no machine for it, re-run the
-failed jobs and the release continues.
+A version with a suffix, such as `1.0.0-rc.1`, becomes a prerelease and is followed by `1.0.0-SNAPSHOT`. Once the formula
+has a stable version, prereleases don't change it. A version that already has a tag is never released again. When a job
+fails, for example because GitHub had no machine for it, re-run the failed jobs and the release continues.
 
 | File | Contents |
 |---|---|
@@ -91,7 +92,8 @@ failed jobs and the release continues.
 | `SHA256SUMS` | Checksums of the files above |
 
 Every CI run builds these files and keeps them as its `release` artifact, so a run on a snapshot version shows what a
-release would contain.
+release would contain. Each run also installs the command from these files with Homebrew, through a formula written by the
+same script, `.github/scripts/formula.sh`.
 
 ## Testing
 

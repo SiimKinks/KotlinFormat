@@ -214,9 +214,33 @@ jobs:
           path: release
           if-no-files-found: error
 
+  homebrew:
+    name: Homebrew formula
+    needs: package
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Install the command from a tap
+        run: |
+          mkdir -p tap/Formula
+          .github/scripts/formula.sh "$VERSION" release "file://$PWD/release" >tap/Formula/kotlinformat.rb
+          git init -q tap
+          git -C tap add .
+          git -C tap -c user.name=CI -c user.email=ci@localhost commit -qm Formula
+          brew tap siimkinks/kotlinformat "$PWD/tap"
+          brew install siimkinks/kotlinformat/kotlinformat
+          test "$("$(brew --prefix)/bin/kotlinformat" --version)" = "kotlinformat $VERSION"
+
   release:
     name: Release
-    needs: [package, rust-lint, real-code, gradle, gradle-plugin]
+    needs: [package, homebrew, rust-lint, real-code, gradle, gradle-plugin]
     if: github.ref == 'refs/heads/main' && needs.package.outputs.unreleased == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -237,11 +261,18 @@ jobs:
           options=()
           if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
           gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "$VERSION" --generate-notes "${options[@]}"
-      - name: Start the next snapshot version
+      - name: Update the Homebrew formula and start the next snapshot version
         run: |
           git pull --ff-only origin main
           if ! grep -qx "version = \"$VERSION\"" rust/Cargo.toml; then exit; fi
           next=$(.github/scripts/next-version.sh "$VERSION")
+          formula=Formula/kotlinformat.rb
+          # `brew upgrade` must not move anyone from a stable version to a prerelease.
+          if [[ "$VERSION" != *-* ]] || ! grep -qs '^  version "[^-]*"$' "$formula"; then
+            mkdir -p Formula
+            .github/scripts/formula.sh "$VERSION" release >"$formula"
+            git add "$formula"
+          fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -am "Start $next"

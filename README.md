@@ -97,8 +97,17 @@ in the chain and condition on its own line.
 
 ## Quick start
 
-Each [release](https://github.com/SiimKinks/KotlinFormat/releases) has an archive with the command for every platform:
-`macos-arm64` (Apple silicon), `macos-x64`, `linux-arm64` and `linux-x64`.
+Install the command with [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew tap siimkinks/kotlinformat https://github.com/SiimKinks/KotlinFormat
+brew install siimkinks/kotlinformat/kotlinformat
+
+kotlinformat --check path/to/project/
+```
+
+Or download it. Each [release](https://github.com/SiimKinks/KotlinFormat/releases) has an archive with the command for
+every platform: `macos-arm64` (Apple silicon), `macos-x64`, `linux-arm64` and `linux-x64`.
 
 ```sh
 version=<latest version>
